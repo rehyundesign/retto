@@ -253,3 +253,22 @@ test('ping 에 답이 없으면 소켓을 끊고 다시 잇는다', async () => 
   assert.equal(integration.connectionState, 'reconnecting');
   integration.stop();
 });
+
+test('내 답장 — 같은 대화 · 스레드에 직접 쓰면 그때까지의 알림을 읽은 것으로 본다', () => {
+  const integration = new slack.SlackIntegration({ store: { read: () => null } });
+  integration.userID = 'U_ME'; integration.teamID = 'T123';
+  integration.accept(event({ ts: '1800000000.000010' }));
+  integration.accept(event({ ts: '1800000000.000020', thread: '1800000000.000005' }));
+  integration.accept(event({ ts: '1800000000.000040', thread: '1800000000.000005' }));
+  assert.equal(integration.notices.length, 3);
+  integration.accept(event({ ts: '1800000000.000030', thread: '1800000000.000005', user: 'U_ME' }));
+  assert.deepEqual(integration.notices.map((n) => n.timestamp), ['1800000000.000010', '1800000000.000040'], '그 스레드의 이전 답글만 해제');
+  integration.accept(event({ ts: '1800000000.000050', user: 'U_ME', subtype: 'channel_join' }));
+  assert.equal(integration.notices.length, 2, '시스템 이벤트는 읽음 신호가 아니다');
+  integration.accept(event({ ts: '1800000000.000011', user: 'U_ME' }));
+  assert.deepEqual(integration.notices.map((n) => n.timestamp), ['1800000000.000040'], 'DM 답장은 별도 스레드를 지우지 않는다');
+  integration.accept(event({ ts: '1800000000.000009' }));
+  assert.equal(integration.notices.length, 1, '내 답장보다 이른 메시지가 늦게 와도 다시 띄우지 않는다');
+  assert.equal(slack.ownMessageRead(event({ user: 'U_OTHER' }), 'U_ME', 'T123'), null);
+  assert.equal(slack.ownMessageRead(event({ user: 'U_ME' }), '', 'T123'), null, '인증 전에는 판정하지 않는다');
+});

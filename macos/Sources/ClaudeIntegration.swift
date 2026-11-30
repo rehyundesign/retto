@@ -259,7 +259,7 @@ enum ClaudeIntegration {
     static func lastNews(in sessions: [StatePayload]) -> [NewsChannel: Date] {
         var latest: [NewsChannel: Date] = [:]
         for payload in sessions {
-            guard let channel = NewsChannel.of(client: payload.client, source: payload.source),
+            guard let channel = NewsChannel.of(client: payload.effectiveClient, source: payload.source),
                   let milliseconds = payload.updatedAtMs, milliseconds > 0 else { continue }
             let seen = Date(timeIntervalSince1970: milliseconds / 1000)
             if let known = latest[channel], known >= seen { continue }

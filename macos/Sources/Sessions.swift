@@ -153,12 +153,21 @@ struct StatePayload: Decodable, Equatable {
     /// 훅 없이 찾은 Orca 의 Codex 스레드. Orca 는 자기가 띄운 Codex 의 훅을 끄므로 롤아웃 첫 줄의
     /// originator 로 판정한다. 파일에는 쓰지 않고 화면 상태에서만 쓴다.
     var orcaHosted: Bool? = nil
+    /// 훅이 그대로 적어 둔 `CLAUDE_CODE_ENTRYPOINT`.
+    var entrypoint: String? = nil
 
     var petState: PetState { PetState(rawValue: state) ?? .idle }
     /// Orca 에서 띄운 세션인가. 누르면 Orca 의 그 탭으로 간다.
+    ///
+    /// 0.11.1 이전 훅은 Orca 채팅을 `client: claude` 로 적었다. 새 훅이 그 세션에서 한 번 돌기 전까지는
+    /// 그 기록이 남아 있어서, entrypoint `orca` 도 함께 본다. 안 보면 그런 세션을 누를 때 Claude 앱이 열렸다.
     var isOrca: Bool {
-        client == "orca" || orcaHosted == true
+        effectiveClient == "orca" || orcaHosted == true
             || !(orcaSessionId ?? "").isEmpty || !(orcaTerminalHandle ?? "").isEmpty
+    }
+    /// 클릭·상태 판정에 쓰는 클라이언트. 이전 훅이 남긴 `claude` + entrypoint `orca` 는 `orca` 로 읽는다.
+    var effectiveClient: String? {
+        entrypoint == "orca" && client == "claude" ? "orca" : client
     }
     var id: String { sessionId ?? "" }
     /// 레지스트리에서는 제품별 접두어를 붙이지만 딥링크에는 원래 세션 id가 들어간다.

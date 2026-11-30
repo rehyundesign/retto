@@ -99,19 +99,28 @@ function authorizedEvent(payload, userID, teamID) {
   return event && event.type === 'message' ? event : null;
 }
 
-function parseNotice(payload, userID, teamID) {
+function parseNotice(payload, userID, teamID, allowingOwnMessage = false) {
   const event = authorizedEvent(payload, userID, teamID);
   if (!event || event.hidden === true) return null;
   if (event.subtype != null && !['file_share', 'bot_message', 'thread_broadcast', 'me_message'].includes(event.subtype)) return null;
   if (typeof event.channel !== 'string' || typeof event.ts !== 'string' || !TS.test(event.ts) || typeof event.text !== 'string') return null;
   const user = event.user || event.bot_id || '';
-  if (!user || user === userID) return null;
+  if (!user || (user === userID && !allowingOwnMessage)) return null;
   return {
     team: teamID, channel: event.channel, timestamp: event.ts, user, text: event.text,
     isDM: ['im', 'mpim'].includes(event.channel_type), isMention: event.text.includes(`<@${userID}>`),
     senderName: event.username || null, isGroupDM: event.channel_type === 'mpim',
     threadTimestamp: event.thread_ts || null, revisionTimestamp: event.edited?.ts || null
   };
+}
+
+/// 내가 Slack에 직접 쓴 메시지(SlackNotice.ownMessageRead). Slack은 글을 쓴 대화·스레드의 읽음 위치를 그 글로 옮기므로
+/// 같은 대상의 이전 알림을 읽은 것으로 본다.
+function ownMessageRead(payload, userID, teamID) {
+  if (!userID) return null;
+  const own = parseNotice(payload, userID, teamID, true);
+  if (!own || own.user !== userID) return null;
+  return { target: noticeReadTarget(own), timestamp: own.timestamp };
 }
 
 function matches(notice, preferences) {
@@ -413,6 +422,15 @@ class SlackIntegration {
 
   accept(payload) {
     if (this.inbox.applyMessageChange(payload, this.userID, this.teamID, this.preferences)) { this.onChange(); return; }
+    const own = ownMessageRead(payload, this.userID, this.teamID);
+    if (own) {
+      if (this.inbox.applyReadMarker(own.timestamp, own.target)) {
+        const live = new Set(this.notices.map((n) => readTargetKey(noticeReadTarget(n))));
+        for (const key of [...this.readSyncIssues.keys()]) if (!live.has(key)) this.readSyncIssues.delete(key);
+        this.onChange();
+      }
+      return;
+    }
     const notice = parseNotice(payload, this.userID, this.teamID);
     if (!notice || !this.inbox.accept(notice, this.preferences)) return;
     this.onChange();
@@ -565,6 +583,7 @@ module.exports = {
   fileStore,
   groupNotices,
   matches,
+  ownMessageRead,
   nativeMessageURL,
   noticeId,
   noticePayload,

@@ -122,5 +122,49 @@ func checkSlackReadSyncIntegration(_ check: (Bool, String) -> Void) {
     check(integration.dismissNotices(Set(integration.notices.map(\.id))) && integration.payloads.isEmpty,
           "successful Slack open clears both message and grouped bubble")
     integration.stop(); session.invalidateAndCancel()
+
+    // 서버 읽음 위치가 없어도 내가 Slack에서 같은 대화·스레드에 답하면 그 시점까지 해제한다.
+    let ownConfig = URLSessionConfiguration.ephemeral
+    ownConfig.protocolClasses = [SlackReadFixtureProtocol.self]
+    let ownSession = URLSession(configuration: ownConfig)
+    let replying = SlackIntegration(session: ownSession,
+        loadCredentials: { SlackCredentials(userToken: "xoxp-synthetic-fixture", appToken: "xapp-synthetic-fixture") },
+        preferences: SlackPreferences())
+    SlackReadFixtureProtocol.reset("missing_marker")
+    replying.restore()
+    _ = wait(2, until: { if case .failed = replying.connectionState { return true }; return false })
+    func message(_ ts: String, user: String, thread: String? = nil, subtype: String? = nil, hidden: Bool = false) -> [String: Any] {
+        var payload = event
+        var body = event["event"] as! [String: Any]
+        body["ts"] = ts; body["user"] = user; body["text"] = "synthetic own reply fixture"
+        if let thread { body["thread_ts"] = thread }
+        if let subtype { body["subtype"] = subtype }
+        if hidden { body["hidden"] = true }
+        payload["event"] = body
+        return payload
+    }
+    replying.accept(message("1800000000.000010", user: "U_FIXTURE_OTHER"))
+    replying.accept(message("1800000000.000020", user: "U_FIXTURE_OTHER", thread: "1800000000.000005"))
+    replying.accept(message("1800000000.000040", user: "U_FIXTURE_OTHER", thread: "1800000000.000005"))
+    check(replying.notices.count == 3, "own reply fixture: DM and thread notices retained")
+    replying.accept(message("1800000000.000030", user: "U_FIXTURE_ME", thread: "1800000000.000005"))
+    check(Set(replying.notices.map(\.timestamp)) == ["1800000000.000010", "1800000000.000040"],
+          "own thread reply clears only earlier replies in that thread")
+    replying.accept(message("1800000000.000050", user: "U_FIXTURE_ME", subtype: "channel_join"))
+    check(replying.notices.count == 2, "own system event is not a read signal")
+    replying.accept(message("1800000000.000060", user: "U_FIXTURE_ME", hidden: true))
+    check(replying.notices.count == 2, "own hidden event is not a read signal")
+    replying.accept(message("1800000000.000011", user: "U_FIXTURE_ME"))
+    check(replying.notices.map(\.timestamp) == ["1800000000.000040"], "own DM message clears the DM but not a separate thread")
+    replying.accept(message("1800000000.000009", user: "U_FIXTURE_OTHER"))
+    check(replying.notices.count == 1, "late delivery older than own reply stays read")
+    let history = replying.readHistory
+    check(history.filter { $0["result"] == "own-message" }.count == 2, "own reply read is recorded in read history")
+    let ownMetadata = String(data: try! JSONSerialization.data(withJSONObject: replying.diagnosticsSnapshot), encoding: .utf8)!
+    check(!ownMetadata.contains("synthetic own reply fixture"), "read history excludes message text")
+    // 이름 조회 작업이 끝난 뒤 세션을 닫는다. 해제된 세션에 요청을 만들면 Foundation 이 예외를 던진다.
+    RunLoop.main.run(until: Date().addingTimeInterval(0.5))
+    replying.stop(); ownSession.invalidateAndCancel()
+
     check(UserDefaults.standard.data(forKey: "RettoSlackPreferences") == defaultsBefore, "HTTP fixtures preserve user preferences")
 }
