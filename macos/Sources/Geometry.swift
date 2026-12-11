@@ -391,4 +391,18 @@ func cornerOrigin(corner: PetCorner, size: NSSize, visible: NSRect) -> NSPoint? 
     return NSPoint(x: x, y: y)
 }
 
+/// 저장된 창 자리를 화면 안으로 옮긴 좌표. 가장 많이 겹친 화면의 보이는 영역 안에 창 전체가 들어가게 함.
+/// 어느 화면과도 겹치지 않으면 nil. 호출하는 쪽이 기본 자리를 씀.
+/// 조금만 걸쳐도 통과시키던 예전 검사로는 창이 화면 아래로 260pt 빠진 채 복원되어 레토가 안 보였음(2026-12-11).
+func onScreenOrigin(for frame: NSRect, visibleFrames: [NSRect]) -> NSPoint? {
+    func overlap(_ visible: NSRect) -> CGFloat {
+        let shared = visible.intersection(frame)
+        return shared.isNull ? 0 : shared.width * shared.height
+    }
+    guard let visible = visibleFrames.max(by: { overlap($0) < overlap($1) }), overlap(visible) > 0 else { return nil }
+    let x = min(max(frame.minX, visible.minX), visible.maxX - frame.width)
+    let y = min(max(frame.minY, visible.minY), visible.maxY - frame.height)
+    return NSPoint(x: x, y: y)
+}
+
 func allowsGazeForTask(displayed: PetState, reported: PetState?) -> Bool { gazeStates.contains(displayed) }

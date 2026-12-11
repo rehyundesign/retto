@@ -1063,7 +1063,14 @@ final class RettoView: NSView {
             }
         }
 
-        guard !dragged else { return }
+        if dragged, let window {
+            // 화면 가장자리 밖으로 끌어 놓으면 다음 실행 때도 그 자리로 복원되어 레토가 안 보임. 놓는 순간 화면 안으로 옮김.
+            if let origin = onScreenOrigin(for: window.frame, visibleFrames: NSScreen.screens.map(\.visibleFrame)),
+               origin != window.frame.origin {
+                window.setFrameOrigin(origin)
+            }
+            return
+        }
 
         switch target {
         case .badge:
