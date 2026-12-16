@@ -55,15 +55,11 @@ enum AmuRanFrames {
     }()
     private static func draw(_ key: String, in rect: NSRect, effect: Bool = false) -> Bool {
         let cache = effect ? effects : characters, name = key as NSString
-        let image: NSImage
-        if let cached = cache.object(forKey: name) { image = cached }
-        else {
-            guard let url = resource(key), let loaded = NSImage(contentsOf: url) else { return false }
-            image = loaded; cache.setObject(image, forKey: name, cost: Int(image.size.width * image.size.height) * 4)
+        return ScaledFrameCache.draw(named: "amu-ran/" + key, in: rect) {
+            if let cached = cache.object(forKey: name) { return cached }
+            guard let url = resource(key), let loaded = NSImage(contentsOf: url) else { return nil }
+            cache.setObject(loaded, forKey: name, cost: Int(loaded.size.width * loaded.size.height) * 4); return loaded
         }
-        image.draw(in: rect, from: NSRect(origin: .zero, size: image.size), operation: .sourceOver,
-                   fraction: 1, respectFlipped: false, hints: [.interpolation: NSImageInterpolation.high])
-        return true
     }
     static func drawCharacter(row: Int, frame: Int, in rect: NSRect, poseTime: Double? = nil, workingKey: String = "spade", completionKey: String = "sera1") -> Bool {
         if row != 9 && row != 10, AmuApproved.key(row:row) != nil {

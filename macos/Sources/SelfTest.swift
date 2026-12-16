@@ -800,6 +800,12 @@ func runSelfTest() -> Int32 {
         && cornerOrigin(corner: .topRight, size: boxTest, visible: visibleTest) == NSPoint(x: 776, y: 476)
         && PetCorner.bottomRight.anchorsToBottom && !PetCorner.topRight.anchorsToBottom
         && PetCorner.allCases.count == 5
+        // 화면 아래로 빠진 창은 화면 안으로, 이미 안에 있으면 그대로, 어디와도 안 겹치면 nil.
+        && onScreenOrigin(for: NSRect(x: 58, y: -260, width: 334, height: 320), visibleFrames: [NSRect(x: 0, y: 0, width: 1512, height: 949)]) == NSPoint(x: 58, y: 0)
+        && onScreenOrigin(for: NSRect(x: 300, y: 200, width: 200, height: 150), visibleFrames: [visibleTest]) == NSPoint(x: 300, y: 200)
+        && onScreenOrigin(for: NSRect(x: 950, y: 600, width: 200, height: 150), visibleFrames: [visibleTest]) == NSPoint(x: 800, y: 500)
+        && onScreenOrigin(for: NSRect(x: 5000, y: 5000, width: 200, height: 150), visibleFrames: [visibleTest]) == nil
+        && onScreenOrigin(for: NSRect(x: 1400, y: 100, width: 334, height: 320), visibleFrames: [NSRect(x: 0, y: 0, width: 1512, height: 949), NSRect(x: 1512, y: 308, width: 1200, height: 1920)]) == NSPoint(x: 1178, y: 100)
 
     // 창 제목으로 "그 세션을 보고 있다" 를 알아내는지. 짧은 폴더 이름에 낚이지 않아야 한다.
     let lookingOK = windowShowsSession(windowTitle: "백오피스 기획 — planning", sessionTitle: "백오피스 기획", folderName: "planning")

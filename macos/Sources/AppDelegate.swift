@@ -907,7 +907,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
            defaults.object(forKey: "RettoClaudePetOriginY") != nil {
             let saved = NSPoint(x: defaults.double(forKey: "RettoClaudePetOriginX"), y: defaults.double(forKey: "RettoClaudePetOriginY"))
             let savedFrame = NSRect(origin: saved, size: size)
-            if NSScreen.screens.contains(where: { $0.visibleFrame.intersects(savedFrame) }) { return saved }
+            if let origin = onScreenOrigin(for: savedFrame, visibleFrames: NSScreen.screens.map(\.visibleFrame)) { return origin }
         }
         return defaultOrigin(for: size)
     }
@@ -1741,7 +1741,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let screens = NSScreen.screens.map(\.visibleFrame)
         if pinnedCorner != .free {
             applyPinnedCorner()
-        } else if !screens.contains(where: { $0.intersects(panel.frame) }) {
+        } else if let origin = onScreenOrigin(for: panel.frame, visibleFrames: screens) {
+            // 모니터를 빼거나 배치를 바꾸면 창이 화면 가장자리에 걸친 채 남음. 전부 보이게 안으로 옮김.
+            guard origin != panel.frame.origin else { return }
+            isRepositioning = true
+            panel.setFrameOrigin(origin)
+            isRepositioning = false
+            UserDefaults.standard.set(origin.x, forKey: "RettoClaudePetOriginX")
+            UserDefaults.standard.set(origin.y, forKey: "RettoClaudePetOriginY")
+        } else {
             resetPosition()
         }
     }

@@ -15,6 +15,8 @@ final class RettoView: NSView {
             if oldValue == .classic && oldValue != skin { ClassicGrown.removeCachedImages() }
 
             if oldValue != skin {
+                ScaledFrameCache.removeAll()
+                petDirtyBounds = .null
                 switch oldValue {
                 case .angelWings: AngelSkin.cache.removeAllObjects(); AngelInteractions.cache.removeAllObjects()
                 case .hachupingping: HachupingSkin.purge()
@@ -59,6 +61,11 @@ final class RettoView: NSView {
     func setAmuRanSpriteOnlyForPreview() { amuRanSpriteOnlyPreview = true }
     func refreshAmuApprovedVariant() { clearGaze(); frameIndex=0; completedCycles=0; restartAnimation(); needsDisplay=true }
     private var classicGrownEpoch = ProcessInfo.processInfo.systemUptime
+    private var lastTimedDisplayKey: [Int]?
+    /// 캐릭터와 효과가 지금까지 그려진 영역의 합. 타이머로 다시 그릴 때 이 영역만 갱신함.
+    /// 비어 있으면 창 전체를 다시 그림. 스킨이나 창 크기가 바뀌면 비움.
+    private var petDirtyBounds: NSRect = .null
+    private var petDirtyBoundsSize: NSSize = .zero
     private var hachupingPolicy = HachupingSkin.Policy()
     private var hachupingEpoch = ProcessInfo.processInfo.systemUptime
     private var hachupingEffectsEpoch = ProcessInfo.processInfo.systemUptime
@@ -546,7 +553,7 @@ final class RettoView: NSView {
             }
         }
         if skin == .hana {
-            needsDisplay = true
+            requestTimedDisplay()
             if let window, window.isVisible {
                 let cursor = NSEvent.mouseLocation
                 if let previous = hanaLastMouseLocation, hypot(cursor.x - previous.x, cursor.y - previous.y) > 0.5 {
@@ -563,7 +570,7 @@ final class RettoView: NSView {
             if hasActiveGaze || sample == nil || sample != angelLastDisplaySample { needsDisplay = true }
             angelLastDisplaySample = sample
         }
-        if skin == .hachupingping || skin == .howl || skin == .amuRan || skin == .jeanne { needsDisplay = true }
+        if skin == .hachupingping || skin == .howl || skin == .amuRan || skin == .jeanne { requestTimedDisplay() }
         guard dragRun != nil || !hasActiveGaze, let animation = currentAnimation else { return }
         if skin == .angelWings,AngelSkin.available,dragRun == nil || AngelInteractions.hasFlight {
             let elapsed=nowUptime-angelEpoch
@@ -618,7 +625,74 @@ final class RettoView: NSView {
             restartAnimation()
             return
         }
-        if skin != .angelWings { needsDisplay = true }
+        if skin != .angelWings { requestTimedDisplay() }
+    }
+
+    /// 애니메이션 타이머가 다시 그리기를 요청하는 곳. 보일 그림이 그대로면 다시 그리지 않음.
+    /// 타이머는 60fps 인데 그림은 0.05~0.4초마다 바뀜. 같은 그림을 매번 다시 그리면 448x640 프레임 축소와
+    /// 그림자 계산이 초당 60번 돌아 CPU 를 30~50% 씀(2026-12-16).
+    private func requestTimedDisplay() {
+        guard let key = timedDisplayKey() else { needsDisplay = true; return }
+        guard key != lastTimedDisplayKey else { return }
+        lastTimedDisplayKey = key
+        // 캐릭터와 효과만 바뀌므로 그 영역만 갱신함. 말풍선과 글자는 다시 그리지 않아도 됨.
+        // 영역 밖으로 처음 나가는 그림은 이번 그리기에서 영역이 넓어져 다음 프레임부터 보임(0.05초 안팎).
+        if petDirtyBounds.isNull || petDirtyBoundsSize != bounds.size {
+            needsDisplay = true
+        } else {
+            setNeedsDisplay(petDirtyBounds.intersection(bounds))
+        }
+    }
+
+    /// 지금 그릴 캐릭터 프레임과 효과 프레임을 정하는 값. draw() 의 행 선택과 각 스킨의 효과 시계를 그대로 따름.
+    /// nil 이면 매번 다시 그림. 크리스마스처럼 효과 위치를 시간으로 연속 계산하는 스킨이 해당됨.
+    private func timedDisplayKey() -> [Int]? {
+        let row: Int
+        if let dragRun, let run = dragRunAnimations[dragRun] {
+            row = run.row
+        } else if let direction = lookDirection, hasActiveGaze {
+            row = direction < 8 ? 9 : 10
+        } else {
+            guard let animation = animationCatalog[visibleState] else { return nil }
+            row = visibleState == .sleeping && spriteLayout.rows == 11 ? 0 : animation.row
+        }
+        var key = [row, frameIndex, completedCycles, lookDirection ?? -1, hasActiveGaze ? 1 : 0,
+                   visibleState.hashValue, dragRun?.hashValue ?? -1]
+        switch skin {
+        case .classic:
+            guard ClassicGrown.available else { return nil }
+        case .howl:
+            key.append(howlCookingB ? 1 : 0)
+            key.append(HowlSkin.state(row: row, cookingB: howlCookingB).map { HowlSkin.effectIndex($0, time: nowUptime - howlEpoch) } ?? -1)
+        case .hachupingping:
+            let effectKey = hasActiveGaze && dragRun == nil ? "gaze" : hachupingKey
+            key.append(effectKey.hashValue)
+            key.append(HachupingSkin.effectIndex(effectKey, time: nowUptime - hachupingEffectsEpoch))
+        case .jeanne:
+            key.append(JeanneSkin.state(row: row == 9 || row == 10 ? 0 : row).map { JeanneSkin.effectIndex($0, time: nowUptime - jeanneEpoch) } ?? -1)
+        case .pichiPitch:
+            key.append(PichiSkin.effectIndex(row: row, time: nowUptime - pichiEpoch))
+        case .chocolatHeart:
+            key.append(ChocolatHeart.effectFrame(time: nowUptime - chocolatEpoch))
+        case .hana:
+            key.append(HanaMotion.effectFrame(time: nowUptime - christmasEffectsStart))
+        case .amuRan:
+            // 승인 장면은 장면, 뒤, 앞 레이어가 모두 자세 시계의 같은 샘플(0.04초 간격)을 씀.
+            // 끌기, 시선은 동반 캐릭터가 사인 곡선으로 계속 움직여서 매번 그림.
+            guard dragRun == nil, !hasActiveGaze, AmuApproved.available else { return nil }
+            let effectRow = AmuRanMotion.row(state: visibleState, drag: nil)
+            guard let sceneKey = AmuApproved.key(row: row, workingKey: amuChoice.working, completionKey: amuChoice.completion),
+                  let effectKey = AmuApproved.key(row: effectRow, workingKey: amuChoice.working, completionKey: amuChoice.completion)
+            else { return nil }
+            let poseTime = nowUptime - amuRanPoseEpoch
+            key.append(sceneKey.hashValue)
+            key.append(effectKey.hashValue)
+            key.append(AmuApproved.sample(key: sceneKey, time: poseTime))
+            key.append(AmuApproved.sample(key: effectKey, time: poseTime))
+        default:
+            return nil
+        }
+        return key
     }
 
     /// 몸통을 눌렀을 때의 반응. 코덱스 펫이 마우스를 올릴 때 쓰는 jumping 을 클릭 반응으로 쓴다.
@@ -1063,7 +1137,14 @@ final class RettoView: NSView {
             }
         }
 
-        guard !dragged else { return }
+        if dragged, let window {
+            // 화면 가장자리 밖으로 끌어 놓으면 다음 실행 때도 그 자리로 복원되어 레토가 안 보임. 놓는 순간 화면 안으로 옮김.
+            if let origin = onScreenOrigin(for: window.frame, visibleFrames: NSScreen.screens.map(\.visibleFrame)),
+               origin != window.frame.origin {
+                window.setFrameOrigin(origin)
+            }
+            return
+        }
 
         switch target {
         case .badge:
@@ -1123,6 +1204,12 @@ final class RettoView: NSView {
         if !(skin == .angelWings && dragRun != nil && AngelInteractions.hasFlight) {
             drawGroundShadow(petRect: petRect, scale: uiScale)
         }
+        ScaledFrameCache.drawnBounds = .null
+        if !(skin == .angelWings && dragRun != nil && AngelInteractions.hasFlight) {
+            let shadowWidth = petRect.width * 0.42
+            ScaledFrameCache.drawnBounds = NSRect(x: petRect.midX - shadowWidth / 2, y: petRect.minY + 8 * uiScale - shadowWidth * 0.1,
+                                                  width: shadowWidth, height: shadowWidth * 0.2)
+        }
 
         let amuRect = AmuApproved.registeredRect(row:row,in:petRect,workingKey:amuChoice.working,completionKey:amuChoice.completion)
         let amuEffectsRect = AmuApproved.registeredRect(row:AmuRanMotion.row(state:visibleState,drag:dragRun),in:petRect,workingKey:amuChoice.working,completionKey:amuChoice.completion)
@@ -1152,11 +1239,10 @@ final class RettoView: NSView {
             ChocolatHeart.drawEffects(row: row, time: chocolatPreviewTime ?? (nowUptime - chocolatEpoch), front: false, in: petRect)
         }
         NSGraphicsContext.saveGraphicsState()
-        let shadow = NSShadow()
-        shadow.shadowColor = skin == .angelWings && AngelSkin.available ? NSColor.clear:NSColor.black.withAlphaComponent(0.16)
-        shadow.shadowBlurRadius = 5 * uiScale
-        shadow.shadowOffset = NSSize(width: 0, height: -2 * uiScale)
-        shadow.set()
+        // 몸에 아주 얕은 그림자. 매번 흐림을 계산하지 않도록 줄인 프레임에 미리 합쳐 둠(ScaledFrameCache).
+        // 천사 날개는 그림자를 쓰지 않음.
+        ScaledFrameCache.characterShadow = skin == .angelWings && AngelSkin.available ? nil
+            : ScaledFrameCache.Shadow(blur: 5 * uiScale, offsetY: -2 * uiScale, alpha: 0.16)
         if skin == .angelWings,AngelSkin.available,dragRun == nil || AngelInteractions.hasFlight {
             let t=angelPreviewTime ?? (nowUptime-angelEpoch)
             if hasActiveGaze,let d=lookDirection {
@@ -1184,8 +1270,9 @@ final class RettoView: NSView {
         } else if skin == .chocolatHeart {
             ChocolatHeart.drawCharacter(row: row, frame: column, in: petRect)
         } else if skin != .hana || !HanaFrameCache.drawCharacter(row: row, frame: column, in: petRect) {
-            spriteSheet.draw(in: petRect, from: sourceRect, operation: .sourceOver, fraction: 1, respectFlipped: false, hints: [.interpolation: NSImageInterpolation.high])
+            ScaledFrameCache.draw(spriteSheet, in: petRect, from: sourceRect)
         }
+        ScaledFrameCache.characterShadow = nil
         NSGraphicsContext.restoreGraphicsState()
 
         if skin == .christmas {
@@ -1208,7 +1295,14 @@ final class RettoView: NSView {
         if skin == .hachupingping { HachupingSkin.drawEffects(key:hachuDrawKey,time:hachuTime,front:true,in:petRect) }
         if visibleState == .sleeping && skin != .angelWings && skin != .hachupingping && skin != .howl && skin != .amuRan && skin != .jeanne && skin != .hana && skin != .chocolatHeart && skin != .pichiPitch {
             drawSleepBreath(petRect: petRect, scale: uiScale)
+            // z 세 개가 떠오르는 범위. 가장 큰 글자 22pt, 최대 26pt 상승, 옆으로 12pt 이동.
+            let origin = NSPoint(x: petRect.midX + petRect.width * 0.20, y: petRect.maxY - petRect.height * 0.30)
+            ScaledFrameCache.drawnBounds = ScaledFrameCache.drawnBounds.union(
+                NSRect(x: origin.x - 4 * uiScale, y: origin.y - 4 * uiScale, width: 60 * uiScale, height: 64 * uiScale))
         }
+        // 이번에 그린 캐릭터 영역을 쌓아 둠. 다음 타이머 갱신의 범위가 됨.
+        if petDirtyBoundsSize != bounds.size { petDirtyBounds = .null; petDirtyBoundsSize = bounds.size }
+        petDirtyBounds = petDirtyBounds.union(ScaledFrameCache.drawnBounds.union(petRect).insetBy(dx: -2, dy: -2))
 
         if !exportSpriteOnly, skin != .amuRan || !amuRanSpriteOnlyPreview { drawStatusRibbon(statusAnimation, layout: layout) }
     }
@@ -1495,8 +1589,22 @@ final class RettoView: NSView {
     /// "백오피스 조직별 화면 목업…" 이 둘이면 어느 쪽인지 알 수 없다.
     /// 앞뒤를 남기고 가운데를 줄여 무엇에 관한 세션인지와 어떤 세션인지를 함께 보인다.
     /// 뒤가 앞보다 더 잘 갈라서(대개 앞은 프로젝트, 뒤는 하는 일) 뒤에 조금 더 준다.
+    /// 말풍선 글자 줄이기 결과. 같은 글자, 폭, 글꼴이면 다시 계산하지 않음.
+    /// 예전에는 애니메이션 프레임마다 글자 폭을 수십 번 다시 재서 그리기 시간의 20% 안팎을 씀(2026-12-16).
+    private var fittedLineMemo: [String: NSString] = [:]
+
     private func fittedSingleLine(_ text: String, maxWidth: CGFloat, attributes: [NSAttributedString.Key: Any]) -> NSString {
         guard maxWidth > 0 else { return "" as NSString }
+        let font = attributes[.font] as? NSFont
+        let memoKey = "\(text)|\(maxWidth)|\(font?.fontName ?? "-")|\(font?.pointSize ?? 0)|\(String(describing: attributes[.kern]))|\(String(describing: attributes[.paragraphStyle]))"
+        if let cached = fittedLineMemo[memoKey] { return cached }
+        let result = computeFittedSingleLine(text, maxWidth: maxWidth, attributes: attributes)
+        if fittedLineMemo.count > 256 { fittedLineMemo.removeAll() }
+        fittedLineMemo[memoKey] = result
+        return result
+    }
+
+    private func computeFittedSingleLine(_ text: String, maxWidth: CGFloat, attributes: [NSAttributedString.Key: Any]) -> NSString {
         func width(_ candidate: String) -> CGFloat {
             (candidate as NSString).size(withAttributes: attributes).width
         }

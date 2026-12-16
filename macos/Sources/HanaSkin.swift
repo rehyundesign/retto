@@ -55,10 +55,8 @@ enum HanaFrameCache {
     }
     static var placeholder: NSImage { NSImage(size: NSSize(width: 7168, height: 7680)) }
     static func drawCharacter(row: Int, frame: Int, in rect: NSRect) -> Bool {
-        guard let image = image("character-\(row)-\(frame)", character: true) else { return false }
-        image.draw(in: HanaGrounding.rect(row:row,in:rect), from: NSRect(origin: .zero, size: image.size), operation: .sourceOver,
-                   fraction: 1, respectFlipped: false, hints: [.interpolation: NSImageInterpolation.high])
-        return true
+        let name = "character-\(row)-\(frame)"
+        return ScaledFrameCache.draw(named: "hana/" + name, in: HanaGrounding.rect(row:row,in:rect)) { image(name, character: true) }
     }
 }
 
@@ -68,9 +66,8 @@ final class HanaEffectLayers {
         let id = HanaMotion.id(state: state, drag: drag)
         let frame = HanaMotion.effectFrame(time: time)
         let layer = isFront ? "front" : "back"
-        guard let image = HanaFrameCache.image("\(id)-\(layer)-\(frame)") else { return }
-        image.draw(in: HanaGrounding.rect(row:HanaGrounding.effectRow(state:state,drag:drag),in:rect), from: NSRect(origin: .zero, size: image.size), operation: .sourceOver,
-                   fraction: 1, respectFlipped: false, hints: [.interpolation: NSImageInterpolation.high])
+        let name = "\(id)-\(layer)-\(frame)"
+        ScaledFrameCache.draw(named: "hana/" + name, in: HanaGrounding.rect(row:HanaGrounding.effectRow(state:state,drag:drag),in:rect)) { HanaFrameCache.image(name) }
     }
 }
 

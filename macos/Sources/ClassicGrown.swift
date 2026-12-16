@@ -73,14 +73,11 @@ enum ClassicGrown {
         return image
     }
     @discardableResult static func draw(row: Int, frame: Int, in rect: NSRect) -> Bool {
-        guard let image = image(row: row, frame: frame) else { return false }
         // Shared seated/gait camera preserves pose displacements. Sleep has its own floor.
         // Align the approved source floor with the existing native ground shadow.
         let sourceFloor: CGFloat = row == 11 ? 607 : 593
         let grounded = rect.offsetBy(dx: 0, dy: -rect.height * (628 - sourceFloor) / 640)
-        image.draw(in: grounded, from: NSRect(origin: .zero, size: image.size), operation: .sourceOver,
-                   fraction: 1, respectFlipped: false, hints: [.interpolation: NSImageInterpolation.high])
-        return true
+        return ScaledFrameCache.draw(named: "classic/\(row)/\(frame)", in: grounded) { image(row: row, frame: frame) }
     }
     static func selfTest() -> Bool {
         guard available else { return false }

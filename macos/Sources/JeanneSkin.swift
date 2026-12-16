@@ -53,7 +53,8 @@ enum JeanneSkin {
     static func drawEffects(row: Int, frame: Int, time: Double, front: Bool, in rect: NSRect) {
         guard let s = state(row: row == 9 || row == 10 ? 0 : row) else { return }
         let e = s.effects[effectIndex(s, time: time)]
-        image(front ? e.front : e.back)?.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: false, hints: [.interpolation: NSImageInterpolation.high])
+        let f = front ? e.front : e.back
+        ScaledFrameCache.draw(named: "jeanne/" + f, in: rect) { image(f) }
 
     }
     static func validateEffects() -> Bool {
@@ -72,7 +73,7 @@ enum JeanneSkin {
         let file: String
         if row == 9 || row == 10 { file = "gaze-\((row-9)*8+frame).png" }
         else { guard let s = state(row: row) else { return }; file = s.files[frame % s.files.count] }
-        image(file)?.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: false, hints: [.interpolation: NSImageInterpolation.high])
+        ScaledFrameCache.draw(named: "jeanne/" + file, in: rect) { image(file) }
     }
     static func validate() -> Bool {
         guard let m = manifest, m.states.count == 10 else { print("Jeanne validation failure at line \(#line)"); return false }
