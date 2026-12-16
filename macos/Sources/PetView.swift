@@ -633,7 +633,7 @@ final class RettoView: NSView {
     }
 
     /// 지금 그릴 캐릭터 프레임과 효과 프레임을 정하는 값. draw() 의 행 선택과 각 스킨의 효과 시계를 그대로 따름.
-    /// nil 이면 매번 다시 그림. 아무, 크리스마스처럼 효과가 여러 시계로 움직이는 스킨이 해당됨.
+    /// nil 이면 매번 다시 그림. 크리스마스처럼 효과 위치를 시간으로 연속 계산하는 스킨이 해당됨.
     private func timedDisplayKey() -> [Int]? {
         let row: Int
         if let dragRun, let run = dragRunAnimations[dragRun] {
@@ -664,6 +664,19 @@ final class RettoView: NSView {
             key.append(ChocolatHeart.effectFrame(time: nowUptime - chocolatEpoch))
         case .hana:
             key.append(HanaMotion.effectFrame(time: nowUptime - christmasEffectsStart))
+        case .amuRan:
+            // 승인 장면은 장면, 뒤, 앞 레이어가 모두 자세 시계의 같은 샘플(0.04초 간격)을 씀.
+            // 끌기, 시선은 동반 캐릭터가 사인 곡선으로 계속 움직여서 매번 그림.
+            guard dragRun == nil, !hasActiveGaze, AmuApproved.available else { return nil }
+            let effectRow = AmuRanMotion.row(state: visibleState, drag: nil)
+            guard let sceneKey = AmuApproved.key(row: row, workingKey: amuChoice.working, completionKey: amuChoice.completion),
+                  let effectKey = AmuApproved.key(row: effectRow, workingKey: amuChoice.working, completionKey: amuChoice.completion)
+            else { return nil }
+            let poseTime = nowUptime - amuRanPoseEpoch
+            key.append(sceneKey.hashValue)
+            key.append(effectKey.hashValue)
+            key.append(AmuApproved.sample(key: sceneKey, time: poseTime))
+            key.append(AmuApproved.sample(key: effectKey, time: poseTime))
         default:
             return nil
         }
