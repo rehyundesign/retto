@@ -16,6 +16,7 @@ final class RettoView: NSView {
 
             if oldValue != skin {
                 ScaledFrameCache.removeAll()
+                petDirtyBounds = .null
                 switch oldValue {
                 case .angelWings: AngelSkin.cache.removeAllObjects(); AngelInteractions.cache.removeAllObjects()
                 case .hachupingping: HachupingSkin.purge()
@@ -61,6 +62,10 @@ final class RettoView: NSView {
     func refreshAmuApprovedVariant() { clearGaze(); frameIndex=0; completedCycles=0; restartAnimation(); needsDisplay=true }
     private var classicGrownEpoch = ProcessInfo.processInfo.systemUptime
     private var lastTimedDisplayKey: [Int]?
+    /// 캐릭터와 효과가 지금까지 그려진 영역의 합. 타이머로 다시 그릴 때 이 영역만 갱신함.
+    /// 비어 있으면 창 전체를 다시 그림. 스킨이나 창 크기가 바뀌면 비움.
+    private var petDirtyBounds: NSRect = .null
+    private var petDirtyBoundsSize: NSSize = .zero
     private var hachupingPolicy = HachupingSkin.Policy()
     private var hachupingEpoch = ProcessInfo.processInfo.systemUptime
     private var hachupingEffectsEpoch = ProcessInfo.processInfo.systemUptime
@@ -630,7 +635,13 @@ final class RettoView: NSView {
         guard let key = timedDisplayKey() else { needsDisplay = true; return }
         guard key != lastTimedDisplayKey else { return }
         lastTimedDisplayKey = key
-        needsDisplay = true
+        // 캐릭터와 효과만 바뀌므로 그 영역만 갱신함. 말풍선과 글자는 다시 그리지 않아도 됨.
+        // 영역 밖으로 처음 나가는 그림은 이번 그리기에서 영역이 넓어져 다음 프레임부터 보임(0.05초 안팎).
+        if petDirtyBounds.isNull || petDirtyBoundsSize != bounds.size {
+            needsDisplay = true
+        } else {
+            setNeedsDisplay(petDirtyBounds.intersection(bounds))
+        }
     }
 
     /// 지금 그릴 캐릭터 프레임과 효과 프레임을 정하는 값. draw() 의 행 선택과 각 스킨의 효과 시계를 그대로 따름.
@@ -1193,6 +1204,12 @@ final class RettoView: NSView {
         if !(skin == .angelWings && dragRun != nil && AngelInteractions.hasFlight) {
             drawGroundShadow(petRect: petRect, scale: uiScale)
         }
+        ScaledFrameCache.drawnBounds = .null
+        if !(skin == .angelWings && dragRun != nil && AngelInteractions.hasFlight) {
+            let shadowWidth = petRect.width * 0.42
+            ScaledFrameCache.drawnBounds = NSRect(x: petRect.midX - shadowWidth / 2, y: petRect.minY + 8 * uiScale - shadowWidth * 0.1,
+                                                  width: shadowWidth, height: shadowWidth * 0.2)
+        }
 
         let amuRect = AmuApproved.registeredRect(row:row,in:petRect,workingKey:amuChoice.working,completionKey:amuChoice.completion)
         let amuEffectsRect = AmuApproved.registeredRect(row:AmuRanMotion.row(state:visibleState,drag:dragRun),in:petRect,workingKey:amuChoice.working,completionKey:amuChoice.completion)
@@ -1278,7 +1295,14 @@ final class RettoView: NSView {
         if skin == .hachupingping { HachupingSkin.drawEffects(key:hachuDrawKey,time:hachuTime,front:true,in:petRect) }
         if visibleState == .sleeping && skin != .angelWings && skin != .hachupingping && skin != .howl && skin != .amuRan && skin != .jeanne && skin != .hana && skin != .chocolatHeart && skin != .pichiPitch {
             drawSleepBreath(petRect: petRect, scale: uiScale)
+            // z 세 개가 떠오르는 범위. 가장 큰 글자 22pt, 최대 26pt 상승, 옆으로 12pt 이동.
+            let origin = NSPoint(x: petRect.midX + petRect.width * 0.20, y: petRect.maxY - petRect.height * 0.30)
+            ScaledFrameCache.drawnBounds = ScaledFrameCache.drawnBounds.union(
+                NSRect(x: origin.x - 4 * uiScale, y: origin.y - 4 * uiScale, width: 60 * uiScale, height: 64 * uiScale))
         }
+        // 이번에 그린 캐릭터 영역을 쌓아 둠. 다음 타이머 갱신의 범위가 됨.
+        if petDirtyBoundsSize != bounds.size { petDirtyBounds = .null; petDirtyBoundsSize = bounds.size }
+        petDirtyBounds = petDirtyBounds.union(ScaledFrameCache.drawnBounds.union(petRect).insetBy(dx: -2, dy: -2))
 
         if !exportSpriteOnly, skin != .amuRan || !amuRanSpriteOnlyPreview { drawStatusRibbon(statusAnimation, layout: layout) }
     }
@@ -1565,8 +1589,22 @@ final class RettoView: NSView {
     /// "백오피스 조직별 화면 목업…" 이 둘이면 어느 쪽인지 알 수 없다.
     /// 앞뒤를 남기고 가운데를 줄여 무엇에 관한 세션인지와 어떤 세션인지를 함께 보인다.
     /// 뒤가 앞보다 더 잘 갈라서(대개 앞은 프로젝트, 뒤는 하는 일) 뒤에 조금 더 준다.
+    /// 말풍선 글자 줄이기 결과. 같은 글자, 폭, 글꼴이면 다시 계산하지 않음.
+    /// 예전에는 애니메이션 프레임마다 글자 폭을 수십 번 다시 재서 그리기 시간의 20% 안팎을 씀(2026-12-16).
+    private var fittedLineMemo: [String: NSString] = [:]
+
     private func fittedSingleLine(_ text: String, maxWidth: CGFloat, attributes: [NSAttributedString.Key: Any]) -> NSString {
         guard maxWidth > 0 else { return "" as NSString }
+        let font = attributes[.font] as? NSFont
+        let memoKey = "\(text)|\(maxWidth)|\(font?.fontName ?? "-")|\(font?.pointSize ?? 0)|\(String(describing: attributes[.kern]))|\(String(describing: attributes[.paragraphStyle]))"
+        if let cached = fittedLineMemo[memoKey] { return cached }
+        let result = computeFittedSingleLine(text, maxWidth: maxWidth, attributes: attributes)
+        if fittedLineMemo.count > 256 { fittedLineMemo.removeAll() }
+        fittedLineMemo[memoKey] = result
+        return result
+    }
+
+    private func computeFittedSingleLine(_ text: String, maxWidth: CGFloat, attributes: [NSAttributedString.Key: Any]) -> NSString {
         func width(_ candidate: String) -> CGFloat {
             (candidate as NSString).size(withAttributes: attributes).width
         }

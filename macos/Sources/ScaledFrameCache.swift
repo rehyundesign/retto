@@ -16,6 +16,8 @@ enum ScaledFrameCache {
         let alpha: CGFloat
     }
     static var characterShadow: Shadow?
+    /// 이번 그리기에서 프레임을 찍은 영역의 합. PetView 가 다음에 다시 그릴 범위를 정할 때 씀.
+    static var drawnBounds: NSRect = .null
 
     /// 줄인 프레임 보관 한도. 투명한 테두리를 잘라 저장해서 효과 레이어는 대부분 원래 크기보다 훨씬 작음.
     static let byteLimit = 96 * 1024 * 1024
@@ -130,6 +132,7 @@ enum ScaledFrameCache {
         let origin = cg.convertToUserSpace(CGPoint(x: corner.x.rounded(), y: corner.y.rounded()))
         let target = NSRect(x: origin.x + CGFloat(frame.x) / g.scaleX, y: origin.y + CGFloat(frame.y) / g.scaleY,
                             width: CGFloat(frame.width) / g.scaleX, height: CGFloat(frame.height) / g.scaleY)
+        drawnBounds = drawnBounds.union(target)
         NSGraphicsContext.saveGraphicsState()
         NSShadow().set()
         image.draw(in: target, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: false,
@@ -181,6 +184,8 @@ enum ScaledFrameCache {
     }
 
     private static func drawDirect(_ image: NSImage, in rect: NSRect, from source: NSRect, shadow: Shadow?) {
+        let spread = shadow.map { $0.blur * 2 + abs($0.offsetY) } ?? 0
+        drawnBounds = drawnBounds.union(rect.insetBy(dx: -spread, dy: -spread))
         NSGraphicsContext.saveGraphicsState()
         if let shadow {
             let ns = NSShadow()
