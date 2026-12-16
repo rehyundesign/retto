@@ -30,15 +30,15 @@ enum ChocolatHeart {
         guard let url=Bundle.main.url(forResource:name,withExtension:"webp",subdirectory:"ChocolatHeartFrames"),let image=NSImage(contentsOf:url) else { return nil }
         cache.setObject(image,forKey:name as NSString,cost:Int(image.size.width*image.size.height)*4);return image
     }
-    static func draw(_ image: NSImage?, in rect: NSRect) {
-        image?.draw(in:rect,from:.zero,operation:.sourceOver,fraction:1,respectFlipped:false,hints:[.interpolation:NSImageInterpolation.high])
+    static func draw(_ name: String, in rect: NSRect) {
+        ScaledFrameCache.draw(named: "chocolat/" + name, in: rect) { image(name) }
     }
     static func drawCharacter(row: Int, frame: Int, in rect: NSRect) {
-        draw(image("character-\(row)-\(frame)"),in:rect)
+        draw("character-\(row)-\(frame)",in:rect)
     }
     static func drawEffects(row: Int, time: TimeInterval, front: Bool, in rect: NSRect) {
         guard let index=rows.firstIndex(of:row) else { return }
-        draw(image("\(names[index])-\(front ? "front":"back")-\(effectFrame(time:time))"),in:rect)
+        draw("\(names[index])-\(front ? "front":"back")-\(effectFrame(time:time))",in:rect)
     }
     static func effectFrame(time: TimeInterval) -> Int { Int(max(0,time)*speed*20)%256 }
     static func validate() -> Bool {

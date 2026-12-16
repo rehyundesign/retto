@@ -84,8 +84,8 @@ enum HachupingSkin {
         print("Drag fit: both directions 132%, equal axes, shared ground, other states unchanged")
         return true
     }
-    static func drawCharacter(key:String,frame:Int,in rect:NSRect){guard let m=motion(key)else{return};image(m.files[max(0,frame)%m.files.count])?.draw(in:fitted(key,in:rect),from:.zero,operation:.sourceOver,fraction:1,respectFlipped:false,hints:[.interpolation:NSImageInterpolation.high])}
-    static func drawEffects(key:String,time:Double,front:Bool,in rect:NSRect){guard let m=motion(key),!m.effects.isEmpty else{return};let e=m.effects[effectIndex(key,time:time)];image(front ? e.front:e.back)?.draw(in:fitted(key,in:rect),from:.zero,operation:.sourceOver,fraction:1,respectFlipped:false,hints:[.interpolation:NSImageInterpolation.high])}
+    static func drawCharacter(key:String,frame:Int,in rect:NSRect){guard let m=motion(key)else{return};let f=m.files[max(0,frame)%m.files.count];ScaledFrameCache.draw(named:"hachuping/"+f,in:fitted(key,in:rect)){image(f)}}
+    static func drawEffects(key:String,time:Double,front:Bool,in rect:NSRect){guard let m=motion(key),!m.effects.isEmpty else{return};let e=m.effects[effectIndex(key,time:time)];let f=front ? e.front:e.back;ScaledFrameCache.draw(named:"hachuping/"+f,in:fitted(key,in:rect)){image(f)}}
     static func validate()->Bool {
         guard available,let m=manifest,validateDragFit() else{return false}
         var p=Policy(),previous="";var seen=Set<String>()

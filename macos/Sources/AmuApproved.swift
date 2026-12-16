@@ -137,14 +137,11 @@ enum AmuApproved {
             guard draw(key:key,layer:"props",time:time,in:rect,root:root) else { return false }
         }
         let name = "\(key)-\(layer)-\(sample(key:key,time:time))", token = name as NSString
-        let image: NSImage
-        if let cached = cache.object(forKey:token) { image = cached }
-        else {
-            guard let loaded = NSImage(contentsOf:root.appendingPathComponent(name+".png")) else { return false }
-            image = loaded; cache.setObject(image,forKey:token,cost:448*640*4)
+        return ScaledFrameCache.draw(named: "amu-approved/" + name, in: rect) {
+            if let cached = cache.object(forKey:token) { return cached }
+            guard let loaded = NSImage(contentsOf:root.appendingPathComponent(name+".png")) else { return nil }
+            cache.setObject(loaded,forKey:token,cost:448*640*4); return loaded
         }
-        image.draw(in:rect,from:NSRect(origin:.zero,size:image.size),operation:.sourceOver,fraction:1,respectFlipped:false,hints:[.interpolation:NSImageInterpolation.high])
-        return true
     }
     static func validate() -> Bool {
         guard available, let m = manifest, validateChoices(), validateRegistration() else { return false }

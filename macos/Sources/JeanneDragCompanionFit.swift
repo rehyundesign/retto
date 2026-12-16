@@ -134,13 +134,13 @@ enum JeanneDragCompanionFit {
     }
     static func draw(_ original: NSImage, frame: Int, key: String, in rect: NSRect) -> Bool {
         guard let p = parts(original,frame:frame,key:key) else { return false }
-        p.body.draw(in:rect,from:.zero,operation:.sourceOver,fraction:1,respectFlipped:false,hints:[.interpolation:NSImageInterpolation.high])
+        ScaledFrameCache.draw(p.body, in: rect)
         let anchor = CGPoint(x:rect.minX+p.anchor.x/448*rect.width,y:rect.maxY-p.anchor.y/640*rect.height)
         let unscaled = CGRect(x:rect.minX+p.bounds.minX/448*rect.width,y:rect.maxY-p.bounds.maxY/640*rect.height,
                               width:p.bounds.width/448*rect.width,height:p.bounds.height/640*rect.height)
         let fitted = CGRect(x:anchor.x+(unscaled.minX-anchor.x)*p.scale,y:anchor.y+(unscaled.minY-anchor.y)*p.scale,
                             width:unscaled.width*p.scale,height:unscaled.height*p.scale)
-        p.companion.draw(in:fitted,from:.zero,operation:.sourceOver,fraction:1,respectFlipped:false,hints:[.interpolation:NSImageInterpolation.high])
+        ScaledFrameCache.draw(p.companion, in: fitted)
         return true
     }
     static func validate(_ images: [(String, NSImage)], verbose: Bool = false) -> Bool {

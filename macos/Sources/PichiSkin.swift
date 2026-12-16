@@ -44,18 +44,17 @@ enum PichiSkin {
         i.size = NSSize(width: 224, height: 320)
         cache.setObject(i, forKey: file as NSString, cost: Int(i.size.width * i.size.height) * 4); return i
     }
-    static func draw(_ image: NSImage?, in rect: NSRect) {
-        guard let image else { return }
-        image.draw(in: rect, from: NSRect(origin: .zero, size: image.size), operation: .sourceOver, fraction: 1, respectFlipped: false, hints: [.interpolation: NSImageInterpolation.high])
+    static func draw(_ file: String, in rect: NSRect) {
+        ScaledFrameCache.draw(named: "pichi/" + file, in: rect) { image(file) }
     }
     static func drawCharacter(row: Int, frame: Int, in rect: NSRect) {
         guard let s = state(row: row), s.cells.indices.contains(frame) else { return }
-        draw(image(s.cells[frame].file), in: rect)
+        draw(s.cells[frame].file, in: rect)
     }
     static func drawEffects(row: Int, time: Double, front: Bool, in rect: NSRect) {
         guard let s = state(row: row), !s.effects.isEmpty else { return }
         let i = effectIndex(row: row, time: time)
-        draw(image(front ? s.effects[i].front.file : s.effects[i].back.file), in: rect)
+        draw(front ? s.effects[i].front.file : s.effects[i].back.file, in: rect)
     }
     static func effectIndex(row: Int, time: Double) -> Int {
         guard let s = state(row: row), !s.effects.isEmpty else { return -1 }

@@ -15,6 +15,7 @@ final class RettoView: NSView {
             if oldValue == .classic && oldValue != skin { ClassicGrown.removeCachedImages() }
 
             if oldValue != skin {
+                ScaledFrameCache.removeAll()
                 switch oldValue {
                 case .angelWings: AngelSkin.cache.removeAllObjects(); AngelInteractions.cache.removeAllObjects()
                 case .hachupingping: HachupingSkin.purge()
@@ -1221,11 +1222,10 @@ final class RettoView: NSView {
             ChocolatHeart.drawEffects(row: row, time: chocolatPreviewTime ?? (nowUptime - chocolatEpoch), front: false, in: petRect)
         }
         NSGraphicsContext.saveGraphicsState()
-        let shadow = NSShadow()
-        shadow.shadowColor = skin == .angelWings && AngelSkin.available ? NSColor.clear:NSColor.black.withAlphaComponent(0.16)
-        shadow.shadowBlurRadius = 5 * uiScale
-        shadow.shadowOffset = NSSize(width: 0, height: -2 * uiScale)
-        shadow.set()
+        // 몸에 아주 얕은 그림자. 매번 흐림을 계산하지 않도록 줄인 프레임에 미리 합쳐 둠(ScaledFrameCache).
+        // 천사 날개는 그림자를 쓰지 않음.
+        ScaledFrameCache.characterShadow = skin == .angelWings && AngelSkin.available ? nil
+            : ScaledFrameCache.Shadow(blur: 5 * uiScale, offsetY: -2 * uiScale, alpha: 0.16)
         if skin == .angelWings,AngelSkin.available,dragRun == nil || AngelInteractions.hasFlight {
             let t=angelPreviewTime ?? (nowUptime-angelEpoch)
             if hasActiveGaze,let d=lookDirection {
@@ -1253,8 +1253,9 @@ final class RettoView: NSView {
         } else if skin == .chocolatHeart {
             ChocolatHeart.drawCharacter(row: row, frame: column, in: petRect)
         } else if skin != .hana || !HanaFrameCache.drawCharacter(row: row, frame: column, in: petRect) {
-            spriteSheet.draw(in: petRect, from: sourceRect, operation: .sourceOver, fraction: 1, respectFlipped: false, hints: [.interpolation: NSImageInterpolation.high])
+            ScaledFrameCache.draw(spriteSheet, in: petRect, from: sourceRect)
         }
+        ScaledFrameCache.characterShadow = nil
         NSGraphicsContext.restoreGraphicsState()
 
         if skin == .christmas {

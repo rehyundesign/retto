@@ -60,7 +60,7 @@ enum HowlSkin {
     static func fitted(_ s:State,_ rect:NSRect)->NSRect { rect.offsetBy(dx:0,dy:-s.offsetY/320*rect.height) }
     static func drawCharacter(row:Int,frame:Int,cookingB:Bool,in rect:NSRect){
         guard let s=state(row:row,cookingB:cookingB)else{return}
-        image(s.files[max(0,frame)%16])?.draw(in:fitted(s,rect),from:.zero,operation:.sourceOver,fraction:1,respectFlipped:false,hints:[.interpolation:NSImageInterpolation.high])
+        let f=s.files[max(0,frame)%16];ScaledFrameCache.draw(named:"howl/"+f,in:fitted(s,rect)){image(f)}
     }
     static func effectIndex(_ s:State,time:Double)->Int {
         guard time.isFinite else{return 0}
@@ -71,7 +71,7 @@ enum HowlSkin {
         let e=s.effects[effectIndex(s,time:time)];var target=fitted(s,rect)
         // Foreground light follows the actual held pose; the background keeps its clock.
         if front {let p=s.anchors[max(0,frame)%16];target=target.offsetBy(dx:(p[0]-e.anchor[0])/224*rect.width,dy:-(p[1]-e.anchor[1])/320*rect.height)}
-        image(front ? e.front : e.back)?.draw(in:target,from:.zero,operation:.sourceOver,fraction:1,respectFlipped:false,hints:[.interpolation:NSImageInterpolation.high])
+        let f=front ? e.front : e.back;ScaledFrameCache.draw(named:"howl/"+f,in:target){image(f)}
     }
     static func validate()->Bool {
         guard available,let m=manifest else{return false}
