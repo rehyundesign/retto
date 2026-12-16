@@ -38,9 +38,9 @@ enum ChocolatHeart {
     }
     static func drawEffects(row: Int, time: TimeInterval, front: Bool, in rect: NSRect) {
         guard let index=rows.firstIndex(of:row) else { return }
-        let frame=Int(max(0,time)*speed*20)%256
-        draw(image("\(names[index])-\(front ? "front":"back")-\(frame)"),in:rect)
+        draw(image("\(names[index])-\(front ? "front":"back")-\(effectFrame(time:time))"),in:rect)
     }
+    static func effectFrame(time: TimeInterval) -> Int { Int(max(0,time)*speed*20)%256 }
     static func validate() -> Bool {
         for (i,row) in rows.enumerated() {
             for frame in 0..<counts[i] { if image("character-\(row)-\(frame)")==nil { return false } }

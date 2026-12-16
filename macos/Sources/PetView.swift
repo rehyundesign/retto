@@ -59,6 +59,7 @@ final class RettoView: NSView {
     func setAmuRanSpriteOnlyForPreview() { amuRanSpriteOnlyPreview = true }
     func refreshAmuApprovedVariant() { clearGaze(); frameIndex=0; completedCycles=0; restartAnimation(); needsDisplay=true }
     private var classicGrownEpoch = ProcessInfo.processInfo.systemUptime
+    private var lastTimedDisplayKey: [Int]?
     private var hachupingPolicy = HachupingSkin.Policy()
     private var hachupingEpoch = ProcessInfo.processInfo.systemUptime
     private var hachupingEffectsEpoch = ProcessInfo.processInfo.systemUptime
@@ -546,7 +547,7 @@ final class RettoView: NSView {
             }
         }
         if skin == .hana {
-            needsDisplay = true
+            requestTimedDisplay()
             if let window, window.isVisible {
                 let cursor = NSEvent.mouseLocation
                 if let previous = hanaLastMouseLocation, hypot(cursor.x - previous.x, cursor.y - previous.y) > 0.5 {
@@ -563,7 +564,7 @@ final class RettoView: NSView {
             if hasActiveGaze || sample == nil || sample != angelLastDisplaySample { needsDisplay = true }
             angelLastDisplaySample = sample
         }
-        if skin == .hachupingping || skin == .howl || skin == .amuRan || skin == .jeanne { needsDisplay = true }
+        if skin == .hachupingping || skin == .howl || skin == .amuRan || skin == .jeanne { requestTimedDisplay() }
         guard dragRun != nil || !hasActiveGaze, let animation = currentAnimation else { return }
         if skin == .angelWings,AngelSkin.available,dragRun == nil || AngelInteractions.hasFlight {
             let elapsed=nowUptime-angelEpoch
@@ -618,7 +619,55 @@ final class RettoView: NSView {
             restartAnimation()
             return
         }
-        if skin != .angelWings { needsDisplay = true }
+        if skin != .angelWings { requestTimedDisplay() }
+    }
+
+    /// 애니메이션 타이머가 다시 그리기를 요청하는 곳. 보일 그림이 그대로면 다시 그리지 않음.
+    /// 타이머는 60fps 인데 그림은 0.05~0.4초마다 바뀜. 같은 그림을 매번 다시 그리면 448x640 프레임 축소와
+    /// 그림자 계산이 초당 60번 돌아 CPU 를 30~50% 씀(2026-12-16).
+    private func requestTimedDisplay() {
+        guard let key = timedDisplayKey() else { needsDisplay = true; return }
+        guard key != lastTimedDisplayKey else { return }
+        lastTimedDisplayKey = key
+        needsDisplay = true
+    }
+
+    /// 지금 그릴 캐릭터 프레임과 효과 프레임을 정하는 값. draw() 의 행 선택과 각 스킨의 효과 시계를 그대로 따름.
+    /// nil 이면 매번 다시 그림. 아무, 크리스마스처럼 효과가 여러 시계로 움직이는 스킨이 해당됨.
+    private func timedDisplayKey() -> [Int]? {
+        let row: Int
+        if let dragRun, let run = dragRunAnimations[dragRun] {
+            row = run.row
+        } else if let direction = lookDirection, hasActiveGaze {
+            row = direction < 8 ? 9 : 10
+        } else {
+            guard let animation = animationCatalog[visibleState] else { return nil }
+            row = visibleState == .sleeping && spriteLayout.rows == 11 ? 0 : animation.row
+        }
+        var key = [row, frameIndex, completedCycles, lookDirection ?? -1, hasActiveGaze ? 1 : 0,
+                   visibleState.hashValue, dragRun?.hashValue ?? -1]
+        switch skin {
+        case .classic:
+            guard ClassicGrown.available else { return nil }
+        case .howl:
+            key.append(howlCookingB ? 1 : 0)
+            key.append(HowlSkin.state(row: row, cookingB: howlCookingB).map { HowlSkin.effectIndex($0, time: nowUptime - howlEpoch) } ?? -1)
+        case .hachupingping:
+            let effectKey = hasActiveGaze && dragRun == nil ? "gaze" : hachupingKey
+            key.append(effectKey.hashValue)
+            key.append(HachupingSkin.effectIndex(effectKey, time: nowUptime - hachupingEffectsEpoch))
+        case .jeanne:
+            key.append(JeanneSkin.state(row: row == 9 || row == 10 ? 0 : row).map { JeanneSkin.effectIndex($0, time: nowUptime - jeanneEpoch) } ?? -1)
+        case .pichiPitch:
+            key.append(PichiSkin.effectIndex(row: row, time: nowUptime - pichiEpoch))
+        case .chocolatHeart:
+            key.append(ChocolatHeart.effectFrame(time: nowUptime - chocolatEpoch))
+        case .hana:
+            key.append(HanaMotion.effectFrame(time: nowUptime - christmasEffectsStart))
+        default:
+            return nil
+        }
+        return key
     }
 
     /// 몸통을 눌렀을 때의 반응. 코덱스 펫이 마우스를 올릴 때 쓰는 jumping 을 클릭 반응으로 쓴다.

@@ -54,9 +54,13 @@ enum PichiSkin {
     }
     static func drawEffects(row: Int, time: Double, front: Bool, in rect: NSRect) {
         guard let s = state(row: row), !s.effects.isEmpty else { return }
-        let phase = max(0, time * 1000).truncatingRemainder(dividingBy: s.cycle_ms)
-        let i = min(s.effects.count - 1, Int(phase / s.effect_interval_ms))
+        let i = effectIndex(row: row, time: time)
         draw(image(front ? s.effects[i].front.file : s.effects[i].back.file), in: rect)
+    }
+    static func effectIndex(row: Int, time: Double) -> Int {
+        guard let s = state(row: row), !s.effects.isEmpty else { return -1 }
+        let phase = max(0, time * 1000).truncatingRemainder(dividingBy: s.cycle_ms)
+        return min(s.effects.count - 1, Int(phase / s.effect_interval_ms))
     }
     static func validate() -> Bool {
         guard let m = manifest, m.states.count == 10 else { print("pichi: manifest unavailable"); return false }
