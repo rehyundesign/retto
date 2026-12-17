@@ -272,6 +272,13 @@ func runSelfTest() -> Int32 {
     let plainCode = try! JSONDecoder().decode(StatePayload.self, from: """
         {"state":"running","sessionId":"s-code","source":"claude","client":"vscode","cwd":"/tmp/ws","sessionTitle":"코드 작업"}
         """.data(using: .utf8)!)
+    // 0.11.1 이전 훅이 남긴 Orca 채팅 기록. 새 훅이 돌기 전에 눌러도 Orca 로 가야 한다.
+    let legacyOrcaChat = try! JSONDecoder().decode(StatePayload.self, from: """
+        {"state":"waving","sessionId":"s-legacy","source":"claude","client":"claude","entrypoint":"orca","cwd":"/tmp/ws","sessionTitle":"예전 기록"}
+        """.data(using: .utf8)!)
+    let desktopChat = try! JSONDecoder().decode(StatePayload.self, from: """
+        {"state":"waving","sessionId":"s-desktop","source":"claude","client":"claude","entrypoint":"claude-desktop","sessionTitle":"앱 작업"}
+        """.data(using: .utf8)!)
     var orcaCodex = discoveredCodexTask
     orcaCodex.orcaHosted = true
     let orcaOK = openApp(forClient: "orca") == .orca
@@ -290,6 +297,9 @@ func runSelfTest() -> Int32 {
         && orcaOpenRequest(for: orcaCodex) == OrcaOpenRequest(sessionId: nil, terminalHandle: nil, workspacePath: "/tmp/project", agent: "codex", codexThreadId: "thread-one")
         && orcaOpenRequest(for: plainCode) == nil
         && NewsChannel.of(client: "orca", source: nil) == .orca
+        && legacyOrcaChat.isOrca && legacyOrcaChat.effectiveClient == "orca"
+        && orcaOpenRequest(for: legacyOrcaChat) == OrcaOpenRequest(sessionId: nil, terminalHandle: nil, workspacePath: "/tmp/ws", agent: "claude")
+        && !desktopChat.isOrca && desktopChat.effectiveClient == "claude"
         && orcaRevealOutcome("{\"opened\":\"chat\"}\n") == .chat
         && orcaRevealOutcome("{\"opened\":\"workspace\"}") == .workspace
         && orcaRevealOutcome("{\"opened\":\"none\"}") == nil
