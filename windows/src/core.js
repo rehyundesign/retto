@@ -3,6 +3,8 @@
 // 맥 앱의 macos/Sources/Sessions.swift · Tones.swift · AppDelegate.swift(applySessions) 를 옮긴 것이다.
 // 값이 갈리면 두 앱이 같은 세션을 다르게 보여 주므로, 숫자·순서를 바꿀 때는 Swift 쪽도 같이 고친다.
 
+const path = require('node:path');
+
 const STATES = ['idle', 'running', 'review', 'waiting', 'failed', 'waving', 'jumping', 'sleeping'];
 
 /// 전부 회색인 채로 이만큼 지나면 레토도 잔다(Sessions.swift sleepAfter).
@@ -241,6 +243,133 @@ function vscodeFolderUrl(cwd) {
   return `vscode://file${encoded.startsWith('/') ? '' : '/'}${encoded}/`;
 }
 
+/// VS Code 가 storage.json 에 적은 `file://` 주소를 경로로 바꾼다. 원격 창(`vscode-remote://`)처럼 file 이 아니면 null.
+/// Windows 는 `file:///c%3A/work/app` 처럼 드라이브 글자의 `:` 까지 인코딩해 적는다.
+function fileUriToPath(uri, platform = process.platform) {
+  let url;
+  try { url = new URL(String(uri)); } catch { return null; }
+  if (url.protocol !== 'file:') return null;
+  let value;
+  try { value = decodeURIComponent(url.pathname); } catch { return null; }
+  if (platform !== 'win32') return value;
+  if (/^\/[A-Za-z]:/.test(value)) value = value.slice(1);
+  value = value.replaceAll('/', '\\');
+  return url.host ? `\\\\${url.host}${value}` : value;
+}
+
+/// 비교용 폴더 경로. `.`·`..`·끝 구분자를 정리하고, Windows 는 대소문자를 가리지 않으니 소문자로 맞춘다.
+function comparableFolder(value, platform = process.platform) {
+  const p = platform === 'win32' ? path.win32 : path.posix;
+  let normalized = p.normalize(String(value || ''));
+  const root = p.parse(normalized).root;
+  while (normalized.length > root.length && /[\\/]$/.test(normalized)) normalized = normalized.slice(0, -1);
+  return platform === 'win32' ? normalized.toLowerCase() : normalized;
+}
+
+/// `folder` 가 `target` 자신이거나 그 조상 폴더인가. `C:\a\b` 는 `C:\a\bc` 를 담지 않는다.
+function folderContains(folder, target, platform = process.platform) {
+  const sep = platform === 'win32' ? '\\' : '/';
+  const a = comparableFolder(folder, platform);
+  const b = comparableFolder(target, platform);
+  if (!a || !b) return false;
+  return b === a || b.startsWith(a.endsWith(sep) ? a : a + sep);
+}
+
+/// 작업 영역 파일의 폴더 목록. 상대 경로는 작업 영역 파일이 있는 폴더 기준이다.
+/// 직접 저장한 작업 영역 파일에는 주석과 끝 쉼표가 있을 수 있어 그것만 걷고 읽는다. 원격 폴더(`uri`)는 뺀다.
+function vscodeWorkspaceFolders(configPath, text, platform = process.platform) {
+  const p = platform === 'win32' ? path.win32 : path.posix;
+  let object;
+  try { object = JSON.parse(stripJsonComments(String(text || ''))); } catch { return []; }
+  const folders = Array.isArray(object?.folders) ? object.folders : [];
+  return folders
+    .map((folder) => (typeof folder?.path === 'string' && folder.path ? folder.path : null))
+    .filter(Boolean)
+    .map((folder) => (p.isAbsolute(folder) ? p.normalize(folder) : p.resolve(p.dirname(configPath), folder)));
+}
+
+/// JSON 의 주석(`//`, `/* */`)과 끝 쉼표를 지운다. 문자열 안의 것은 건드리지 않는다. 맨 앞 BOM 도 뺀다.
+function stripJsonComments(text) {
+  const source = String(text).replace(/^﻿/, '');
+  let out = '';
+  let inString = false;
+  for (let i = 0; i < source.length; i += 1) {
+    const ch = source[i];
+    if (inString) {
+      out += ch;
+      if (ch === '\\') { out += source[i + 1] ?? ''; i += 1; } else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') { inString = true; out += ch; continue; }
+    if (ch === '/' && source[i + 1] === '/') { while (i < source.length && source[i] !== '\n') i += 1; out += '\n'; continue; }
+    if (ch === '/' && source[i + 1] === '*') { i += 2; while (i < source.length && !(source[i] === '*' && source[i + 1] === '/')) i += 1; i += 1; continue; }
+    if (ch === ',') {
+      // 끝 쉼표: 뒤에 공백과 주석만 있고 바로 } 나 ] 가 오면 뺀다.
+      let j = i + 1;
+      for (;;) {
+        while (j < source.length && /\s/.test(source[j])) j += 1;
+        if (source[j] === '/' && source[j + 1] === '/') { while (j < source.length && source[j] !== '\n') j += 1; continue; }
+        if (source[j] === '/' && source[j + 1] === '*') { j += 2; while (j < source.length && !(source[j] === '*' && source[j + 1] === '/')) j += 1; j += 2; continue; }
+        break;
+      }
+      if (source[j] === '}' || source[j] === ']') continue;
+    }
+    out += ch;
+  }
+  return out;
+}
+
+/// 세션 폴더를 담은 VS Code 창(맥 OpenTarget.swift vscodeWindowTarget).
+/// 폴더 창이면 `{ kind: 'folder', path }`, 여러 폴더를 묶은 작업 영역 창이면 `{ kind: 'workspace', path: 작업 영역 파일 }`.
+/// 여러 창이 담고 있으면 가장 깊은 폴더를 담은 창. 못 찾으면 null.
+function vscodeWindowTarget(cwd, storageText, readFile, platform = process.platform) {
+  if (!cwd) return null;
+  let windows;
+  try { windows = JSON.parse(String(storageText || ''))?.windowsState; } catch { return null; }
+  if (!windows || typeof windows !== 'object') return null;
+  const candidates = [];
+  const collect = (window) => {
+    if (!window || typeof window !== 'object') return;
+    if (typeof window.folder === 'string') {
+      const folder = fileUriToPath(window.folder, platform);
+      if (folder) candidates.push({ root: folder, target: { kind: 'folder', path: folder } });
+      return;
+    }
+    const config = fileUriToPath(window.workspaceIdentifier?.configURIPath, platform);
+    if (!config) return;
+    let text = null;
+    try { text = readFile(config); } catch {}
+    for (const folder of vscodeWorkspaceFolders(config, text, platform)) {
+      candidates.push({ root: folder, target: { kind: 'workspace', path: config } });
+    }
+  };
+  collect(windows.lastActiveWindow);
+  for (const window of Array.isArray(windows.openedWindows) ? windows.openedWindows : []) collect(window);
+  let best = null;
+  for (const candidate of candidates) {
+    if (!folderContains(candidate.root, cwd, platform)) continue;
+    // 길이가 같으면 먼저 본 창(마지막으로 쓴 창)을 남긴다.
+    if (!best || comparableFolder(candidate.root, platform).length > comparableFolder(best.root, platform).length) best = candidate;
+  }
+  return best ? best.target : null;
+}
+
+/// VS Code 의 `bin\code.cmd` 에서 CLI 스크립트(cli.js)의 상대 경로를 읽는다. 설치 폴더 기준. 못 읽으면 null.
+/// code.cmd 는 `"%~dp0..\Code.exe" "%~dp0..\resources\app\out\cli.js" %*` 꼴이다. 판에 따라 cli.js 앞에
+/// 커밋 이름 폴더가 끼므로 경로를 짐작하지 않고 이 줄에서 읽는다.
+function vscodeCliScript(cmdText) {
+  const match = /"%~dp0\.\.\\([^"]*?cli\.js)"/i.exec(String(cmdText || ''));
+  if (!match) return null;
+  const relative = match[1];
+  if (relative.split(/[\\/]/).includes('..')) return null;
+  return relative;
+}
+
+/// 작업 영역 파일을 VS Code 로 여는 주소. 폴더 주소와 달리 끝에 `/` 를 붙이지 않는다.
+function vscodeFileUrl(file) {
+  return vscodeFolderUrl(file).replace(/\/$/, '');
+}
+
 module.exports = {
   ANIMATIONS,
   NAME_MIN,
@@ -260,5 +389,12 @@ module.exports = {
   shouldDozeWhileWaiting,
   shouldSleep,
   sourceLabel,
-  vscodeFolderUrl
+  vscodeCliScript,
+  vscodeFileUrl,
+  vscodeFolderUrl,
+  vscodeWindowTarget,
+  comparableFolder,
+  stripJsonComments,
+  folderContains,
+  fileUriToPath
 };

@@ -10,6 +10,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
+const { execFile } = require('node:child_process');
 const { app, BrowserWindow, Menu, Tray, ipcMain, nativeImage, safeStorage, screen, shell } = require('electron');
 const core = require('./core');
 const setupCheck = require('./setup-check');
@@ -267,13 +268,69 @@ async function openSession(session) {
   //
   // 맥은 그 창이 실제로 앞에 왔는지 확인한 뒤 딥링크를 보낸다. Windows 는 아직 그 확인이 없어 1.2초를 기다린다.
   if (!session.cwd) return;
-  const opened = await shell.openExternal(core.vscodeFolderUrl(session.cwd)).then(() => true, () => false);
+  // 세션 폴더를 담은 창으로 보낸다. 하위 폴더를 그대로 열면 새 창이 생기고, 여러 폴더를 묶은 작업 영역 창은
+  // 폴더 주소로는 못 고른다. 그 창의 작업 영역 파일을 열면 그 창이 앞으로 온다(맥 vscodeWindowTarget).
+  const target = vscodeWindowFor(session.cwd);
+  let opened = false;
+  if (target?.kind === 'workspace') {
+    // 작업 영역 파일은 vscode:// 주소로 열면 저장하지 않은 작업 영역(Code\Workspaces\<id>\workspace.json)이
+    // JSON 파일 탭으로 열린다. VS Code 는 주소로 받은 파일 중 `.code-workspace` 만 작업 영역으로 본다.
+    // CLI 로 넘기면 저장하지 않은 작업 영역도 작업 영역으로 보고 그 창을 앞으로 가져온다(맥과 같은 길).
+    opened = await openWithVscodeCli(target.path);
+    // CLI 가 없으면 저장한 작업 영역만 주소로 연다. 저장하지 않은 것은 예전처럼 세션 폴더를 연다.
+    if (!opened && /\.code-workspace$/i.test(target.path)) {
+      opened = await shell.openExternal(core.vscodeFileUrl(target.path)).then(() => true, () => false);
+    }
+  }
+  if (!opened) {
+    const folder = target?.kind === 'folder' ? target.path : session.cwd;
+    opened = await shell.openExternal(core.vscodeFolderUrl(folder)).then(() => true, () => false);
+  }
   if (!opened || !rawId) return;
   setTimeout(() => {
     shell.openExternal(`vscode://anthropic.claude-code/open?session=${encodeURIComponent(rawId)}`).catch(() => {});
   }, 1200);
 }
 
+
+/// VS Code 설치 폴더의 Code.exe 와 CLI 스크립트. code.cmd 와 같은 짝을 셸 없이 돌리려고 쓴다. 못 찾으면 null.
+function vscodeCli() {
+  const roots = [
+    process.env.LOCALAPPDATA && path.join(process.env.LOCALAPPDATA, 'Programs', 'Microsoft VS Code'),
+    process.env.ProgramFiles && path.join(process.env.ProgramFiles, 'Microsoft VS Code'),
+    process.env['ProgramFiles(x86)'] && path.join(process.env['ProgramFiles(x86)'], 'Microsoft VS Code')
+  ].filter(Boolean);
+  for (const root of roots) {
+    const exe = path.join(root, 'Code.exe');
+    if (!fs.existsSync(exe)) continue;
+    let relative = null;
+    try { relative = core.vscodeCliScript(fs.readFileSync(path.join(root, 'bin', 'code.cmd'), 'utf8')); } catch {}
+    const cli = path.join(root, relative || path.join('resources', 'app', 'out', 'cli.js'));
+    if (fs.existsSync(cli)) return { exe, cli };
+  }
+  return null;
+}
+
+/// VS Code CLI 로 경로를 연다. 그 경로를 연 창이 있으면 그 창이 앞으로 온다. 성공하면 true.
+function openWithVscodeCli(target) {
+  const found = vscodeCli();
+  if (!found) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    execFile(found.exe, [found.cli, target], {
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', VSCODE_DEV: '' },
+      windowsHide: true,
+      timeout: 10000
+    }, (error) => resolve(!error));
+  });
+}
+
+/// VS Code 가 적어 둔 열린 창 목록에서 세션 폴더를 담은 창을 찾는다. 못 읽으면 null.
+function vscodeWindowFor(cwd) {
+  const storage = path.join(app.getPath('appData'), 'Code', 'User', 'globalStorage', 'storage.json');
+  let text;
+  try { text = fs.readFileSync(storage, 'utf8'); } catch { return null; }
+  return core.vscodeWindowTarget(cwd, text, (file) => fs.readFileSync(file, 'utf8'));
+}
 
 function markSeen(session) {
   if (!session?.id) return;
