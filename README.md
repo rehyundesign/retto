@@ -44,7 +44,7 @@ VS Code · Claude 앱 · 터미널 · Codex · Orca 에서 띄운 세션을 앱 
 | 쓰는 컴퓨터 | 받기 | 비고 |
 | --- | --- | --- |
 | **맥** (Apple Silicon · macOS 13 이상) | `brew install --cask retto` (추천) 또는 [DMG 받기](https://github.com/rehyundesign/retto/releases/latest) | [설치](#맥) |
-| **Windows** 10 · 11 (베타) | [x64 zip](https://github.com/rehyundesign/retto/releases/download/v0.12.1-beta.4-windows/Retto-0.12.1-beta.4-windows-x64.zip) · [ARM64 zip](https://github.com/rehyundesign/retto/releases/download/v0.12.1-beta.4-windows/Retto-0.12.1-beta.4-windows-arm64.zip) | [설치](#windows-베타) · [맥과 같은 것 · 다른 것](docs/windows.md) |
+| **Windows** 10 · 11 (베타) | [x64 zip](https://github.com/rehyundesign/retto/releases/download/v0.12.3-beta.1-windows/Retto-0.12.3-beta.1-windows-x64.zip) · [ARM64 zip](https://github.com/rehyundesign/retto/releases/download/v0.12.3-beta.1-windows/Retto-0.12.3-beta.1-windows-arm64.zip) | [설치](#windows-베타) · [맥과 같은 것 · 다른 것](docs/windows.md) |
 
 > **저장소의 「Releases → Latest」는 맥 DMG 다.** Windows 판은 베타라 「Pre-release」로 올린다. Windows 에서 받을 때는 위 표의 링크를 쓴다.
 
@@ -151,7 +151,7 @@ brew install --cask retto
 
 <p align="center"><sub><em>Windows 판 화면(같은 앱을 맥에서 띄워 그렸다). Windows 판은 말풍선이 레토 위에 뜬다.</em></sub></p>
 
-1. [x64 zip](https://github.com/rehyundesign/retto/releases/download/v0.12.1-beta.4-windows/Retto-0.12.1-beta.4-windows-x64.zip)을 받는다. ARM 노트북(Snapdragon 등)이면 [ARM64 zip](https://github.com/rehyundesign/retto/releases/download/v0.12.1-beta.4-windows/Retto-0.12.1-beta.4-windows-arm64.zip).
+1. [x64 zip](https://github.com/rehyundesign/retto/releases/download/v0.12.3-beta.1-windows/Retto-0.12.3-beta.1-windows-x64.zip)을 받는다. ARM 노트북(Snapdragon 등)이면 [ARM64 zip](https://github.com/rehyundesign/retto/releases/download/v0.12.3-beta.1-windows/Retto-0.12.3-beta.1-windows-arm64.zip).
 2. 압축을 풀고 `Retto.exe` 를 실행한다. 「Windows의 PC 보호」 창이 뜨면 **추가 정보 → 실행**(서명이 없어서다).
 3. 처음 뜨는 「AI 연동 확인」 창에서 **훅 설치**를 누른다.
 4. Claude Code 를 다시 켜고 요청을 하나 보낸다. 레토는 작업 표시줄 옆 트레이에도 있다 — 우클릭하면 메뉴(스킨 · Slack 설정 · 세션 목록)가 열린다.
@@ -228,7 +228,7 @@ scripts/doctor.command            # 어디서 멈췄는지 본다
 A desk pet for [Claude Code](https://claude.com/claude-code) and Codex. It sits above every Space and full-screen app, turns green while your agents work, blue when one needs your answer, orange when a turn finished and you haven't looked yet, red when something failed, and takes you to that session when you click. One app watches sessions from VS Code, the Claude desktop app, the terminal, Codex, and Orca at once, plus Slack DMs and mentions.
 
 - **Mac** (Apple Silicon, macOS 13+): `brew tap rehyundesign/retto && brew install --cask retto`, or the DMG on the [releases page](https://github.com/rehyundesign/retto/releases/latest).
-- **Windows** 10/11 (beta): the `-windows` pre-release zips ([x64](https://github.com/rehyundesign/retto/releases/download/v0.12.1-beta.4-windows/Retto-0.12.1-beta.4-windows-x64.zip)). Unzip, run `Retto.exe`, press 「훅 설치」 (install hooks).
+- **Windows** 10/11 (beta): the `-windows` pre-release zips ([x64](https://github.com/rehyundesign/retto/releases/download/v0.12.3-beta.1-windows/Retto-0.12.3-beta.1-windows-x64.zip)). Unzip, run `Retto.exe`, press 「훅 설치」 (install hooks).
 - Both need Node.js. Not signed with an Apple Developer ID / Windows code-signing certificate.
 
 The design notes under [`docs/`](docs/) are in Korean — that is where the reasoning behind each decision lives. MIT licensed. Not affiliated with Anthropic or OpenAI; Claude and Codex are the products this tool watches, not its makers.
