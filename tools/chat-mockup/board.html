@@ -5,17 +5,15 @@
 <title>레토 대화 창 목업</title>
 <style>
 *{box-sizing:border-box}
-body{margin:0;background:#E7E5DB;color:#3D3327;font:15px/1.5 -apple-system,"Apple SD Gothic Neo",sans-serif;word-break:keep-all}
+html,body{height:100%}
+body{margin:0;display:flex;flex-direction:column;background:#DAD9CF;color:#3D3327;font:14px/1.5 -apple-system,"Apple SD Gothic Neo",sans-serif;word-break:keep-all}
 button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;padding:0}
-.top{position:sticky;top:0;z-index:20;display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;padding:12px 32px;background:#E7E5DB;border-bottom:1px solid #CFCBBB}
-.top h1{font-size:17px;margin:0}
-.top nav{display:flex;flex-wrap:wrap;gap:4px 16px}.top nav a{color:#4A5E33;text-underline-offset:3px}
-.seg{display:flex;gap:4px;margin-left:auto}.seg button{padding:5px 12px;border-radius:8px}.seg button[aria-pressed=true]{background:#3D3327;color:#fff}
-.sec{padding:32px 32px 8px;scroll-margin-top:56px}.sec h2{font-size:20px;margin:0 0 20px}
-.grid{display:flex;flex-wrap:wrap;gap:36px 32px;align-items:flex-start}
-figure{margin:0}figcaption{margin:0 0 10px;max-width:760px}figcaption b{margin-right:8px}figcaption span{color:#665B4C}
-.one .sec,.one figure{display:none}.one .sec:has(.only){display:block;padding-top:24px}.one figure.only{display:block}
-
+button:focus-visible{outline:2px solid #5F7F43;outline-offset:2px}
+.top{display:flex;flex-wrap:wrap;gap:8px 24px;align-items:center;padding:10px 24px;background:#ECEAE1;border-bottom:1px solid #C9C6B8}
+.top h1{font-size:15px;margin:0 auto 0 0}.top small{margin-left:8px;font-size:13px;font-weight:400;color:#665B4C}
+.seg{display:flex;gap:2px;align-items:center}.seg span{margin-right:6px;color:#665B4C}.seg button{padding:4px 10px;border-radius:7px}.seg button:hover{background:#DEDBCF}.seg button[aria-pressed=true]{background:#3D3327;color:#fff}
+.desk{flex:1;min-height:0;overflow:auto;display:flex;padding:32px}
+.wrap{margin:auto;flex:none}
 /* 맥 창. 안쪽 좌표는 앱과 같은 pt */
 .w{position:relative;overflow:hidden;border-radius:10px;background:#F5F5E6;box-shadow:0 0 0 .5px rgba(0,0,0,.25),0 12px 30px rgba(60,50,30,.2);font-family:ui-rounded,"SF Pro Rounded",-apple-system,"Apple SD Gothic Neo",sans-serif;color:#55422F}
 .w iframe{position:absolute;left:0;top:0;border:0;transform:scale(.75);transform-origin:0 0}
@@ -23,9 +21,9 @@ figure{margin:0}figcaption{margin:0 0 10px;max-width:760px}figcaption b{margin-r
 .dock{position:absolute;right:0;bottom:0;display:flex;flex-direction:column;align-items:center;pointer-events:none}.dock>*{pointer-events:auto}
 .card{position:relative;width:calc(100% - 36px);max-width:525px;background:#FFFBEC;border-radius:28.5px;padding:12.75px 12.75px 10.5px 18px;box-shadow:0 2px 0 rgba(170,120,80,.16),0 4.5px 9px rgba(150,100,60,.12)}
 .card>svg{position:absolute;inset:6px;width:calc(100% - 12px);height:calc(100% - 12px);overflow:visible;pointer-events:none}.card>svg rect{width:100%;height:100%;fill:none;stroke:rgba(196,146,98,.5);stroke-width:2;stroke-dasharray:5 4}
-.inp{position:relative;display:block;width:calc(100% - 5.25px);min-height:22.5px;max-height:105px;padding:3px 0;font-size:13px;line-height:16px;outline:0;white-space:pre-wrap;overflow-y:auto;overflow-wrap:anywhere}
-.card:not(:has(.atts)) .inp{margin-top:4px}
-.inp:empty:before{content:"무엇이든 물어보세요";color:#806A50}
+.inp{position:relative;display:block;width:calc(100% - 5.25px);height:22px;max-height:105px;padding:3px 0;margin:0;border:0;background:none;resize:none;color:inherit;font:13px/16px ui-rounded,"SF Pro Rounded",-apple-system,"Apple SD Gothic Neo",sans-serif;outline:0;overflow-wrap:anywhere}
+.atts[hidden]+.inp{margin-top:4px}
+.inp::placeholder{color:#806A50;opacity:1}
 .row{position:relative;display:flex;align-items:center;gap:6.75px;margin-top:4.5px}.row .sp{flex:1}
 .toy{position:relative;flex:none;display:grid;place-items:center;border-radius:50%;margin-bottom:2.25px;background:var(--f);box-shadow:inset 0 0 0 2px rgba(255,255,255,.45),0 2.25px 0 var(--rim)}
 .toy:active{transform:translateY(1.25px);box-shadow:inset 0 0 0 2px rgba(255,255,255,.45)}
@@ -38,14 +36,57 @@ figure{margin:0}figcaption{margin:0 0 10px;max-width:760px}figcaption b{margin-r
 .foot{width:calc(100% - 36px);max-width:525px;padding:0 13.5px;margin:8px 0 10px;display:flex;gap:14px;font-size:11px;line-height:15px;color:#3F4A45}
 .night .foot{color:#FFF6E3}.fbtn{display:flex;gap:4px;align-items:center;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.fbtn svg{width:13px;height:13px;flex:none;stroke-width:1.7}
 .atts{position:relative;display:flex;gap:6px;margin-bottom:4.5px}.att{display:flex;align-items:center;gap:6px;padding:4.5px 7.5px 4.5px 6px;background:#FFF9E9;border:1.5px solid #EADBB8;border-radius:10.5px;font-size:11px;line-height:13px}.att i{width:15px;height:18px;border-radius:3.75px;background:#F2B8B5}.att b{display:block;font-weight:600;max-width:112px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.att small{display:block;font-size:10px;color:#80624D}.att button{font-size:10px;color:#6B5233;text-decoration:underline}
-.skills{position:absolute;left:12px;right:12px;bottom:calc(100% + 6px);padding:8px;background:#FFFBEC;border:2px solid #E2D4AC;border-radius:18px;box-shadow:0 4px 12px rgba(150,100,60,.14)}
-.skills div{height:30px;padding:3px 12px;border-radius:9px;line-height:12.5px}.skills div:first-child{background:#F8E2A0}.skills b{display:block;font:500 11.5px/13px ui-monospace,Menlo,monospace}.skills span{display:block;font-size:10.5px;color:#80624D;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.wrap{position:relative}.menu{position:absolute;width:182px;padding:5px;background:rgba(246,246,244,.98);border-radius:8px;box-shadow:0 0 0 .5px rgba(0,0,0,.2),0 8px 24px rgba(0,0,0,.22);font:13px/22px -apple-system,sans-serif;color:#222;z-index:3}
 .menu p{margin:0;padding:0 8px;font-size:12px;color:#8A8A88}.menu button{display:block;width:100%;text-align:left;padding:0 8px 0 24px;border-radius:5px;position:relative}.menu button:hover{background:#3478F6;color:#fff}.menu .on:before{content:"";position:absolute;left:10px;top:5px;width:4px;height:8px;border:solid;border-width:0 1.8px 1.8px 0;transform:rotate(40deg)}.menu button:disabled{color:#B0B0AE;background:none;cursor:default}.menu hr{border:0;border-top:1px solid #DAD9D4;margin:5px 8px}
+.w{width:100%;height:100%}.busyframe iframe{pointer-events:none}
+.grip{position:absolute;z-index:4;touch-action:none}.grip.r{top:10px;bottom:14px;right:-5px;width:10px;cursor:ew-resize}.grip.b{left:10px;right:14px;bottom:-5px;height:10px;cursor:ns-resize}.grip.c{right:-6px;bottom:-6px;width:20px;height:20px;cursor:nwse-resize}
+.drop .w:after{content:"";position:absolute;inset:4px;border:3px solid #7FA35A;border-radius:8px;pointer-events:none}
+.skills{position:absolute;left:12px;right:12px;bottom:calc(100% + 6px);padding:8px;background:#FFFBEC;border:2px solid #E2D4AC;border-radius:18px;box-shadow:0 4px 12px rgba(150,100,60,.14)}
+.skills>div{max-height:180px;overflow-y:auto}.skills button{display:block;width:100%;height:30px;padding:3px 12px;border-radius:9px;line-height:12.5px;text-align:left}.skills .on{background:#F8E2A0}.skills b{display:block;font:500 11.5px/13px ui-monospace,Menlo,monospace}.skills span{display:block;font-size:10.5px;color:#80624D;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.menu{position:fixed;z-index:30;min-width:182px;width:max-content;padding:5px;background:#F6F6F4;border-radius:8px;box-shadow:0 0 0 .5px rgba(0,0,0,.2),0 8px 24px rgba(0,0,0,.22);font:13px/22px -apple-system,"Apple SD Gothic Neo",sans-serif;color:#222}
+.note{position:fixed;z-index:40;right:20px;top:64px;width:300px;padding:12px 16px;border-radius:14px;background:#FBFAF6;box-shadow:0 0 0 .5px rgba(0,0,0,.2),0 10px 30px rgba(0,0,0,.2)}.note b{display:block}
+dialog{width:300px;padding:20px 16px 16px;border:0;border-radius:14px;background:#F3F2EE;color:#222;font:12px/1.45 -apple-system,"Apple SD Gothic Neo",sans-serif;box-shadow:0 0 0 .5px rgba(0,0,0,.3),0 20px 50px rgba(0,0,0,.35)}dialog.wide{width:460px}dialog::backdrop{background:rgba(0,0,0,.12)}
+dialog h2{font-size:13px;margin:0 0 6px}dialog p{margin:0 0 14px}dialog .k{display:flex;gap:8px;align-items:center;margin-bottom:10px}dialog .k b{width:52px}dialog .k input{flex:1;min-width:0;padding:3px 6px;border:1px solid #C5C3BB;border-radius:5px;font:inherit}dialog .k select{font:inherit}
+dialog .bt{display:flex;flex-direction:row-reverse;gap:8px;margin-top:14px}dialog .bt button{flex:1;padding:5px 8px;border-radius:6px;background:#DEDDD7}dialog .bt button:first-child{background:#3478F6;color:#fff}
+/* 빽빽한 크기의 입력칸(pt) */
+.dense .card{border-radius:18px;padding:8px 9px 7px 14px}.dense .card>svg{inset:4px;width:calc(100% - 8px);height:calc(100% - 8px)}.dense .card>svg rect{rx:14px;stroke-width:1.5}
+.dense .inp{font-size:12px}.dense .atts[hidden]+.inp{margin-top:0}.dense .row{margin-top:2px;gap:6px}
+.dense .toy{margin-bottom:2px;box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.45),0 2px 0 var(--rim)}
+.dense .clip{width:24px;height:24px}.dense .clip svg{width:12px}.dense .model{height:22px;font-size:11px;padding:0 9px;border-radius:11px}
+.dense .send{width:27px;height:27px}.dense .send svg{width:14px}.dense .send.stop svg{width:12px}.dense .ring{width:15px;height:15px}
+.dense .foot{font-size:10.5px;margin:5px 0 6px;gap:11px;line-height:13px}.dense .fbtn svg{width:11px;height:11px}
+.dense .att{padding:2px 6px;border-radius:8px}.dense .att i{width:11px;height:14px}
+.dense .skills{border-radius:13px;padding:5px;bottom:calc(100% + 4px)}.dense .skills button{height:27px;padding:1px 9px}
+/* 옆 보기: 누른 파일을 대화 오른쪽에 나눠 보여 줌(pt) */
+.pane{position:absolute;top:0;right:0;bottom:0;z-index:2;display:flex;flex-direction:column;background:#FFFDF6;border-left:1px solid #E3D8BC;color:#4A3827;font-size:12px;line-height:17px}
+.ptabs{display:flex;gap:3px;align-items:center;padding:9px 8px 6px;background:#F1EBD9}.ptl{display:flex;gap:3px;flex:1;min-width:0;overflow-x:auto;scrollbar-width:none}
+.ptab{display:flex;align-items:center;flex:none;max-width:150px;height:24px;border-radius:8px;font-size:11.5px}.ptab.on{background:#FFFDF6;font-weight:600;box-shadow:0 1px 0 #DDCFAE}.ptab [data-tab]{padding:0 3px 0 9px;height:24px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pb{flex:none;display:grid;place-items:center;width:24px;height:24px;border-radius:7px}.pb:hover,.ptab:not(.on):hover{background:#E4DAC0}.pb svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.ptab .pb{width:20px;height:20px;margin-right:2px}.ptab .pb svg{width:9px;height:9px}
+.pbar{display:flex;align-items:center;gap:2px;padding:4px 8px 4px 12px;border-bottom:1px solid #EDE4CE;font-size:10.5px;color:#75604B}.ppath{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pview{display:flex;gap:2px;margin-right:4px}.pview button{padding:2px 7px;border-radius:6px}.pview [aria-pressed=true]{background:#E5EFD6;color:#2F4A1C;font-weight:600}
+.pbody{flex:1;min-height:0;overflow:auto;user-select:text}.pbody iframe{position:static;display:block;width:100%;height:100%;transform:none;background:#fff}.pbody>img{display:block;max-width:calc(100% - 28px);margin:14px auto;border-radius:8px}
+.pmd{padding:12px 16px 24px;overflow-wrap:anywhere}.pmd h1{font-size:16px;line-height:22px;margin:0 0 6px}.pmd h2{font-size:13px;margin:14px 0 4px}.pmd p{margin:0 0 7px}.pmd ul,.pmd ol{margin:0 0 7px;padding-left:17px}.pmd code{background:#F1E7CB;border-radius:4px;padding:0 4px;font:11px ui-monospace,Menlo,monospace}.pmd .new{background:#E8F1D9;box-shadow:-6px 0 0 #E8F1D9,-8px 0 0 #8DB266}
+.pcode{margin:0;padding:8px 0 20px;min-width:max-content;font:11px/16px ui-monospace,SFMono-Regular,Menlo,monospace}.pcode div{display:flex;padding-right:14px}.pcode i{flex:none;width:36px;padding-right:10px;text-align:right;color:#8B7760;font-style:normal;user-select:none}.pcode span{white-space:pre}.pcode .new{background:#E8F1D9}
+.pempty{padding:60px 24px;text-align:center;color:#75604B}.pempty b{display:block;color:#4A3827;font-size:13px;margin-bottom:4px}.pempty button{margin-top:12px;padding:5px 12px;border-radius:9px;background:#F3E8D0;border:1px solid #E3D3B2;font-weight:600;color:#4A3827}
+.psplit{position:absolute;top:0;bottom:0;width:9px;margin-right:-5px;z-index:3;cursor:col-resize;touch-action:none}.psplit:hover:after,.psplit:active:after,.psplit:focus-visible:after{content:"";position:absolute;left:3px;top:0;bottom:0;width:3px;background:#A5C77F}
+.foot{overflow:hidden}
+/* 링크에 올리면 뜨는 작은 창 */
+.hov{position:fixed;z-index:29;width:236px;padding:6px;border-radius:13px;background:#FFFDF6;border:1.5px solid #E2D4AC;box-shadow:0 6px 20px rgba(110,75,40,.22);color:#4A3827;font:12px/17px ui-rounded,"SF Pro Rounded",-apple-system,"Apple SD Gothic Neo",sans-serif}
+.hov p{margin:2px 8px 5px;font-size:10.5px;color:#75604B;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.hov p b{display:block;font-size:12px;color:#4A3827;overflow:hidden;text-overflow:ellipsis}
+.hov button{display:flex;align-items:center;gap:8px;width:100%;height:26px;padding:0 8px;border-radius:8px;text-align:left}.hov button:hover,.hov button:focus-visible{background:#F8E2A0}.hov svg{width:13px;height:13px;flex:none;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}.hov kbd{margin-left:auto;font:inherit;font-size:10.5px;color:#75604B}
 [hidden]{display:none!important}
 </style>
-<div class="top"><h1>레토 대화 창 목업</h1><nav id="nav"></nav><div class="seg" id="seg" role="group" aria-label="시간대"></div></div>
-<main id="main"></main>
+<div class="top"><h1>레토 대화 창 목업 <small>답은 정해 둔 글이에요</small></h1>
+<div class="seg" id="sDense" role="group" aria-label="빽빽한 정도"><span>빽빽한 정도</span></div>
+<div class="seg" id="sTime" role="group" aria-label="시간대"><span>시간대</span></div>
+<div class="seg" id="sSize" role="group" aria-label="창 크기"><span>창 크기</span></div>
+<div class="seg" id="sNext" role="group" aria-label="다음 답"><span>다음 답</span></div>
+<div class="seg"><button id="reset">처음부터</button></div></div>
+<div class="desk"><div class="wrap" id="wrap"><div class="w" id="w"><iframe id="fr" title="레토 대화 창"></iframe>
+<div class="dock" id="dock"><div class="card" id="card"><svg aria-hidden="true"><rect rx="22.500"/></svg><div class="skills" id="skills" hidden><div></div></div>
+<div class="atts" id="atts" hidden></div><textarea class="inp" id="inp" rows="1" placeholder="무엇이든 물어보세요" aria-label="레토에게 보낼 말"></textarea>
+<div class="row"><button class="toy clip" id="clip" aria-label="파일 첨부" title="파일, 그림 첨부. 끌어다 놓거나 붙여넣어도 돼요."></button><span class="sp"></span><button class="toy model" id="model" aria-haspopup="menu"></button><span id="ring" style="display:flex"></span><button class="toy send" id="send"></button></div></div>
+<div class="foot" id="foot"></div></div><div class="psplit" id="psplit" role="separator" aria-label="대화와 파일 사이 폭" aria-orientation="vertical" tabindex="0" hidden></div><section class="pane" id="pane" aria-label="옆 보기" hidden></section><div class="lights"><i></i><i></i><i></i></div></div>
+<i class="grip r" data-x="1"></i><i class="grip b" data-y="1"></i><i class="grip c" data-x="1" data-y="1"></i></div></div>
+<input type="file" id="file" multiple hidden><div class="menu" id="menu" role="menu" hidden></div><div class="hov" id="hov" role="menu" aria-label="여는 방법" hidden></div><div class="note" id="note" role="status" hidden></div><dialog id="dlg"></dialog>
 <script>
 const PAGE=/*PAGE*/null, JUA='/*JUA64*/';
 /* 파일로 바로 열어도 안쪽 화면에 닿도록 srcdoc 으로 넣고, 글꼴은 하나를 나눠 씀 */
@@ -53,124 +94,298 @@ const pageDoc=PAGE.replace(/<meta http-equiv="Content-Security-Policy"[^>]*>/,''
  .replace('<script>',()=>'<script>window.webkit={messageHandlers:{retto:{postMessage:m=>parent.postMessage(Object.assign({frame:window.name},m),"*")}}};<\/script><script>');
 const juaBytes=Uint8Array.from(atob(JUA),c=>c.charCodeAt(0)).buffer;
 
-/* 예시 대화. 앱 미리보기(renderAssistantPreview)와 같은 내용 */
-const ITEMS=[['a','retto 최근 PR 정리','오늘','오후 2:20','R'],['b','README 첫 문장 다듬기','어제','12월 22일','R'],['c','planning 지난주 결정 찾기','어제','12월 22일','P'],['d','스킨 크기 버그 원인 찾기','이전','12월 19일','스'],['e','주간 정리 초안','이전','12월 18일','주']]
- .map(([id,t,day,tm,ini])=>({id,t,day,tm,ini}));
-const ask={r:'me',x:'retto 레포 최근 PR 두 개만 알려 주고, README에 대화 창 소개 한 줄 넣어 줘.',at:'오후 2:18'};
-const tools=[{r:'tool',x:'명령 실행: gh pr list --repo rehyundesign/retto',d:'gh pr list --repo rehyundesign/retto --limit 2',tid:'t1'},
- {r:'out',x:'42  VS Code 작업 영역 창과 Orca 하위 폴더 세션 열기 수정\n40  release: 레토 0.12.2',tid:'t1'},
- {r:'tool',x:'파일 고치기: README.md',d:'/Users/luxia/orca/workspaces/retto/README.md\n- 화면 구석에서 세션 상태를 보여 줌\n+ 화면 구석에서 세션 상태를 보여 줌\n+ 더블클릭하면 레토와 대화 창이 열림',tid:'t2'}];
-const answer={r:'ai',x:'최근 PR은 **#42**와 **#40**이에요.\n\n- #42: VS Code 작업 영역 창과 Orca 하위 폴더 세션 열기 수정\n- #40: 레토 0.12.2\n\n`README.md`에 한 줄 넣었어요. push는 직접 해 주세요.\n\n```bash\ngit -C ~/Documents/retto push\n```',at:'오후 2:18'};
-const base=[ask,...tools,answer],picks=['좋아, 이어서 해 줘','다른 방법은 없어?','오늘은 여기까지'];
-const ask2={r:'me',x:'다음엔 meeting-notes 레포 회의록도 같이 봐 줘',at:'오후 2:19'};
-const tool2={r:'tool',x:'명령 실행: gh repo view rehyundesign/meeting-notes',tid:'t3'};
-const run=[...base,ask2,tool2],part={r:'ai',x:'다음 회의록은 meeting-notes 레포의',at:'오후 2:20'};
-const long={r:'ai',x:'회의록 세 개를 읽고 결정된 것만 모았어요.\n\n## 정해진 것\n1. 대화 창은 더블클릭으로 엶\n2. 쓰기는 내 레포에서만 함\n3. push와 합치기는 직접 함\n\n## 아직 안 정해진 것\n- 답이 끝났을 때 **소리**를 낼지\n- 오래된 대화를 언제 목록에서 뺄지\n- 창을 닫아도 답을 계속 쓸지\n\n자세한 내용은 [회의록 폴더](https://github.com/)에 있어요. 확인할 때 쓴 명령은 이거예요.\n\n```bash\ngh api repos/rehyundesign/meeting-notes/contents/meetings\n```\n\n다음 회의 전에 두 번째 묶음만 정하면 돼요.',at:'오후 2:24'};
-const PIC='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="440" height="280"><path fill="#F5F5E6" d="M0 0h440v280H0z"/><path fill="#92D3D3" d="M0 200h440v80H0z"/><path fill="#8FCB9B" d="M90 200q80-130 170 0z"/><path fill="#F08A7A" d="M255 185h80l-14 28h-52z"/></svg>');
-const O=(t,on)=>({t,on:!!on,id:'x'}),OO=i=>[O('켜기',i),O('끄기',!i)];
-const SETTINGS={sections:[
- {title:'대화 동작',rows:[{label:'보내기 키',sub:'다른 키는 줄바꿈',opts:[O('엔터',1),O('⌘엔터')]},{label:'Esc 로 답 멈추기',opts:OO(1)},{label:'보낼 때 맨 아래로',opts:OO(1)},{label:'메시지 시각',opts:[O('보이기',1),O('숨기기')]},{label:'대화 폭',opts:[O('좁게'),O('보통',1),O('넓게')]},{label:'글자 크기',sub:'대화 글만',opts:[O('작게'),O('보통',1),O('크게')]},{label:'작업 줄',opts:[O('접어 두기',1),O('펼쳐 두기')]},{label:'대답 고르기 버튼',opts:OO(1)},{label:'타자 효과',sub:'끄면 답이 한 번에 보임',opts:OO(1)},{label:'대화 길이 고리',opts:[O('항상',1),O('50% 넘을 때만')]},{label:'답이 끝나면 알림',sub:'다른 대화를 보거나 창이 뒤에 있을 때',opts:[O('끄기',1),O('소리'),O('맥 알림')]},{label:'오래된 대화 정리',sub:'목록에서만 빼고 기록 파일은 남김',opts:[O('안 함',1),O('30일'),O('90일')]}]},
- {title:'대화 기본값',rows:[{label:'기본 엔진',sub:'새 대화가 이 엔진으로 시작',opts:[O('Claude',1),O('Codex')]},{label:'기본 모델',opts:[O('Opus 5.6',1)]},{label:'생각 수준',opts:[O('낮음'),O('중간',1),O('높음')]}]},
- {title:'연결',rows:[{label:'Claude 로그인',sub:'이 맥에 로그인된 구독 계정으로 실행',opts:[O('구독 계정',1),O('API 키')]},{label:'Codex 로그인',sub:'이 맥에 로그인된 구독 계정으로 실행',opts:[O('구독 계정',1),O('API 키')]},{label:'API 키',sub:'키체인에만 저장',opts:[O('키 넣기, 바꾸기')]},{label:'쓰기',sub:'대화마다 전용 작업 폴더와 retto/ 브랜치',text:'rehyundesign 계정 레포 2개'},{label:'읽기',text:'GitHub 전체'}]},
- {title:'표시',rows:[{label:'바로 하기',opts:[O('레토 숨기기'),O('클릭 통과 켜기')]},{label:'레토 크기',opts:['초소형 · 39%','아주 작게 · 50%','작게 · 65%','조금 작게 · 80%','보통 · 100%','크게 · 120%','가장 크게 · 140%'].map((t,i)=>O(t,i===4))},{label:'스킨',opts:['기본','리락쿠마','꿀벌','딸기 토끼','리락쿠마 망토','크리스마스','잔느 · 핀','아무 · 란','쇼콜라 하트','하나 · 토토','피치핏치','하울 · 캐스퍼','천사 날개','하츄핑핑'].map((t,i)=>O(t,i===0))},{label:'서체',opts:[O('손글씨체',1),O('기본 서체'),{br:true},O('더 작음'),O('작음'),O('중간',1),O('일반')]},{label:'위치',opts:[O('자유 위치 · 끌어서 옮기기'),O('우측 하단 고정',1),O('우측 상단 고정'),O('좌측 상단 고정'),O('좌측 하단 고정')]}]},
- {title:'동작',rows:[{label:'바로 하기',opts:[O('Claude 앱 안에서 세션 선택',1),O('로그인할 때 자동 실행',1)]}]},
- {title:'Slack',rows:[{label:'Slack 설정 · 연결됨',opts:[O('열기')]}]},
- {title:'기록',rows:[{label:'대화 기록',sub:'대화마다 파일 하나',text:'~/Library/Application Support/Retto/assistant',opts:[O('폴더 열기')]}]}]};
-
-/* 화면 목록. e 기록, run 진행 상태, live 써지는 글, act 는 그린 뒤 할 일 */
-const GROUPS=[
-['대화',[
- ['첫 화면','새 대화를 열었을 때',{home:1}],
- ['맨 처음 실행','대화 기록이 하나도 없음',{home:1,first:1}],
- ['답이 끝남','마지막 답만 큰 판, 아래에 대답 고르기 버튼',{e:base,picks}],
- ['작업 줄 펼침','"작업 2개"와 "보기"를 눌렀을 때',{e:base,picks,act:'tools'}],
- ['생각 중','첫 글자가 나오기 전',{e:run,run:'명령 실행 중'}],
- ['답 쓰는 중','글자가 하나씩 써짐',{e:run,run:'답 쓰는 중',live:'다음 회의록은 meeting-notes 레포의 meetings 폴더에서 찾을게요.'}],
- ['답을 쓰고 이어서 일하는 중','쓴 답은 그대로 두고 이름표만 바뀜',{e:[...run,{r:'ai',x:'meetings 폴더를 찾았어요. 최근 회의록부터 읽어 볼게요.',at:'오후 2:20'}],run:'생각 중'}],
- ['중간에 멈춤','쓰던 답은 작은 말풍선으로 남고 "멈췄어요" 판이 따로 뜸',{e:[...run,part,{r:'err',x:'멈춤'}]}],
- ['오류로 답 못 함','답 없이 끝났을 때',{e:[ask2,{r:'err',x:'이 맥에서 claude 를 찾지 못했어요. 설치하고 로그인한 뒤 다시 보내 주세요.'}]}],
- ['API 키가 비어 있음','설정에서 API 키로 바꿨는데 키가 없을 때',{e:[ask2,{r:'err',x:'Claude API 키가 비어 있어요. 톱니바퀴의 "연결 설정"에서 넣거나 구독 로그인으로 바꿔 주세요.'}]}],
- ['긴 답과 "최신 메시지로"','위로 올려 보는 중에 새 글이 왔을 때',{e:[ask2,tool2,long],act:'latest'}],
- ['첨부한 메시지','파일을 붙여 보낸 뒤',{e:[{r:'me',x:'이 회의록에서 결정된 것만 뽑아 줘',at:'오후 2:23',files:[{name:'회의록-1222.md',kind:'MD 파일'}]},{r:'note',x:'첨부 1개를 복사하지 못해 빼고 보냈어요.'},{r:'ai',x:'결정된 건 두 가지예요.\n\n- 대화 창은 더블클릭으로 열기\n- 쓰기는 내 레포에서만 하기',at:'오후 2:24'}]}],
- ['그림을 첨부한 메시지','그림은 작게 미리 보임',{e:[{r:'me',x:'이 그림에서 어색한 곳 있어?',at:'오후 2:23',files:[{name:'시안.png',kind:'PNG 파일',thumb:PIC}]},{r:'ai',x:'배가 섬에 너무 붙어 있어요. 조금 떨어뜨리면 좋겠어요.',at:'오후 2:24'}]}]]],
-['입력칸',[
- ['여러 줄 쓰는 중','글이 늘면 카드도 커짐',{e:base,picks,text:'좋아. 그럼 이번 주에 한 일도 같이 정리해 줘.\n- retto 대화 창\n- 회의록 정리\n커밋은 하지 말고 초안만 보여 줘.'}],
- ['첨부 붙임','보내기 전',{e:base,picks,att:['회의록-1222.md','붙여넣은 그림 1.png'],text:'이 두 개 같이 봐 줘'}],
- ['스킬 목록','"/"를 쳤을 때. Codex 는 "$"',{e:base,picks,text:'/lux',skills:1}],
- ['모델 고르기','이어가는 대화라 Codex 는 못 고름',{e:base,picks,menu:1}],
- ['Codex 대화','모델 버튼 이름이 바뀌고 Claude 는 못 고름',{e:base,picks,codex:1,menu:1}],
- ['대화 길이 80% 넘음','고리가 주황색',{e:base,picks,ctx:.86}],
- ['다른 대화가 답하는 중','글을 써도 보내기 버튼이 꺼져 있음',{e:base,picks,busy:'c',text:'이것도 해 줘'}]]],
-['왼쪽 목록',[
- ['접힘','왼쪽 위 버튼으로 여닫음',{e:base,picks,shut:1}],
- ['답하는 중, 안 읽은 답','초록 점은 답하는 중, 살구색 점은 안 읽음',{e:base,picks,busy:'c',un:'b'}],
- ['대화 찾기','제목으로 거름',{e:base,picks,find:'결정'}],
- ['찾는 대화 없음','',{e:base,picks,find:'송년회'}]]],
-['설정',[
- ['설정 위쪽','왼쪽 아래 버튼. 화면 안에서 스크롤됨',{e:base,set:0}],
- ['설정 전체','스크롤 없이 끝까지 펼쳐 놓은 모습. 실제 창은 25번 크기',{e:base,set:0,tall:1}]]],
-['시간대와 창 크기',[
- ['아침','6시부터 11시 전',{e:base,picks,t:'아침'}],
- ['노을','17시부터 20시 전',{e:base,picks,t:'노을'}],
- ['밤','20시부터 6시 전',{e:base,picks,t:'밤'}],
- ['밤 첫 화면','',{home:1,t:'밤'}],
- ['가장 작은 창','560 x 420',{e:base,picks,w:560,h:420}],
- ['가장 작은 창의 첫 화면','560 x 420',{home:1,w:560,h:420}],
- ['넓은 창','1100 x 720',{e:base,picks,w:1100,h:720}]]]];
-
 const svg=(p,v=24)=>`<svg viewBox="0 0 ${v} ${v}" aria-hidden="true">${p}</svg>`;
 const I={clip:svg('<path d="M20 11.500l-8.300 8.300a5 5 0 0 1-7.100-7.100l8.600-8.600a3.400 3.400 0 0 1 4.800 4.800l-8.500 8.500a1.700 1.700 0 0 1-2.400-2.400l7.600-7.600"/>'),up:svg('<path d="M12 20V4M5 11l7-7 7 7"/>'),stop:svg('<rect x="3" y="3" width="18" height="18" rx="3"/>'),
  mac:svg('<rect x="2.500" y="4" width="19" height="13" rx="2"/><path d="M9 21h6M12 17v4"/>'),dir:svg('<path d="M3 18V6a1.500 1.500 0 0 1 1.500-1.500H9L11.500 7h8A1.500 1.500 0 0 1 21 8.500V18a1.500 1.500 0 0 1-1.500 1.500h-15A1.500 1.500 0 0 1 3 18Z"/>'),br:svg('<path d="M12 21v-6c0-4-7-4-7-10M12 15c0-4 7-4 7-10M2 8l3-3 3 3M16 8l3-3 3 3"/>')};
-const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const views=[];let light='';
+const PIC='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="440" height="280"><path fill="#F5F5E6" d="M0 0h440v280H0z"/><path fill="#92D3D3" d="M0 200h440v80H0z"/><path fill="#8FCB9B" d="M90 200q80-130 170 0z"/><path fill="#F08A7A" d="M255 185h80l-14 28h-52z"/></svg>');
+const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fr=$('fr'),inp=$('inp');let R=null;
 
-function dockHTML(s){const c=s.home?0:s.ctx||.12,L=2*Math.PI*7;
- return `<div class="card"><svg><rect rx="22.500"/></svg>${s.skills?'<div class="skills"><div><b>luxia-writing</b><span>문체 규칙과 검사기. 넘기기 전에 AI 티를 찾아 고침</span></div><div><b>luxia-planning</b><span>목업 전 제품 기획서 작성과 보완</span></div><div><b>luxia-posting</b><span>LinkedIn 포스트와 댓글 작성</span></div></div>':''}
- ${s.att?`<div class="atts">${s.att.map(n=>`<div class="att"><i></i><span><b>${n}</b><small>${n.split('.').pop().toUpperCase()} 파일</small></span><button>빼기</button></div>`).join('')}</div>`:''}
- <div class="inp" contenteditable="plaintext-only" role="textbox" aria-label="레토에게 보낼 말">${esc(s.text||'')}</div>
- <div class="row"><button class="toy clip" aria-label="파일 첨부">${I.clip}</button><span class="sp"></span><button class="toy model">${s.codex?'Codex':'Opus 5.6'} 중간</button><svg class="ring" viewBox="0 0 18 18"><title>대화 길이 ${Math.round(c*100)}%</title><circle cx="9" cy="9" r="7"/>${c?`<circle class="on${c>=.8?' warn':''}" cx="9" cy="9" r="7" stroke-dasharray="${L*c} ${L}"/>`:''}</svg>
- <button class="toy send${s.run?' stop':''}" aria-label="${s.run?'멈춤':'보내기'}">${s.run?I.stop:I.up}</button></div>
- </div>
- <div class="foot"><span class="fbtn" style="opacity:.6">${I.mac}이 맥 이름</span><button class="fbtn">${I.dir}${s.home?'레토 홈':'retto'}</button>${s.home?'':`<button class="fbtn">${I.br}retto/retto-최근-PR-정리-3f2a</button>`}</div>`}
+/* 빽빽한 크기. 앱에 옮길 값. 웹 화면은 0.75배로 그려져 16px 이 12pt */
+const DENSE=`.dense{
+ body{font-size:16px;line-height:1.42}
+ .side{width:208px;padding:50px 10px 10px}.pad{padding:22px 9px 9px;--r:22px}
+ .sign{top:-15px;height:28px;padding:0 14px;border-radius:14px}.sign b{padding-top:4px;font-size:15px}
+ .new{height:32px;--r:16px;font-size:15px}.day{font-size:13.4px;margin:9px 6px 4px}
+ .rowb{grid-template-columns:1fr auto;padding:5px 9px 6px;margin-bottom:4px;border-radius:11px;align-items:center}.rowb .nm{font-size:15px;line-height:21px}
+ .rowb time{display:none}.rowb .st{grid-row:1;width:8px;height:8px}
+ .ico{width:34px;height:34px}.ico svg{width:16px;height:16px}.find input{height:32px;font-size:15px;padding:0 13px}.none{font-size:14px}
+ .shut .side{width:88px;padding:40px 10px 10px}.shut .pad{padding:10px 11px}.shut .new{width:46px;height:34px}.shut .rowb{width:46px;height:32px;padding:0;margin-bottom:5px}.shut .rowb .nm{display:none}
+ .bar{padding:16px 20px 3px;gap:9px}.bar h1{font-size:16px}
+ .log{padding:16px 20px 26px;-webkit-mask:linear-gradient(transparent,#000 12px)}
+ .msg{font-size:16px}.msg.me{margin-top:12px}.msg+.ai,.line+.ai{margin-top:6px}details+.ai{margin-top:6px}
+ .ai .bub{--r:20px 22px 16px 14px;padding:9px 13px 9px;margin-top:6px;min-width:0}
+ .me .bub{--r:17px 16px 13px 14px;padding:6px 13px 7px}
+ .now{margin-top:18px!important}.now .bub{--r:28px 28px 20px 20px;padding:17px 18px 13px;font-size:16px;line-height:1.42;min-height:0}
+ .now .bub:before{box-shadow:0 3px 0 #E8D3AE,0 8px 14px rgba(150,100,60,.13)}
+ .now .who{left:18px;top:-15px;height:26px;line-height:26px;padding:0 15px;font-size:14.7px}.now .who svg{width:14px;height:14px;top:-6px}
+ .bub p{margin-bottom:6px}.bub ul,.bub ol{margin-bottom:6px}.bub li{margin:1px 0}
+ code{font-size:14.7px;line-height:1.45}.code{margin:6px 0;padding:6px 11px 8px;border-radius:12px}.code header{font-size:14px;margin:0}.cpb{width:22px;height:22px}
+ .meta{font-size:14px;padding:3px 10px 0}.tl .car{font-size:14px}
+ details,.line{font-size:14.7px;margin:7px 0 0 6px}details ol{margin-top:4px}details li{margin:1px 0}.tl code,.tb pre{font-size:14px}.tb{padding:6px 10px 2px;border-radius:10px}.tb .tt{font-size:14px}
+ .dots{height:18px;padding:2px;gap:5px}.dots i{width:10px;height:10px}
+ .picks{margin-top:12px;gap:7px}.picks button{padding:4px 13px 6px;font-size:15px;--r:15px}
+ .file{font-size:14px;padding:5px 10px 6px 7px;gap:7px;margin-top:6px}.file i{width:20px;height:25px}.thumb{max-width:180px;max-height:120px;margin-top:6px}
+ #latest{height:28px;font-size:14px;padding:0 12px}
+ .hi{padding-bottom:110px}.hi h2{font-size:23px;margin-bottom:3px}.hi p{margin-bottom:16px}.let{gap:9px}.let button{font-size:15px;padding:8px 10px 10px;gap:9px;--r:15px}.t{width:32px;height:32px;border-radius:10px}
+ .isle{width:190px;height:95px}
+ .setp{grid-template-columns:160px 1fr}.sethd{padding:38px 20px 9px;gap:11px}.sethd h2{font-size:20px}.setq{height:30px;font-size:15px}.setn{padding:9px 8px}.setn button{font-size:15px;padding:4px 9px;margin:0}
+ .setc{position:relative;padding:0 20px 36px}.setr.col{max-width:none;min-height:0;margin:0;justify-content:flex-start;gap:6px}.sets{margin-top:12px}.sets h3{font-size:17px;margin-bottom:5px}.setr{padding:7px 13px;gap:14px}.setl b{font-size:15.3px}.setl small{font-size:13.8px;margin-top:0;line-height:1.35}
+ .sett{font-size:13.8px}.sel{font-size:14.7px;padding:3px 28px 3px 10px;min-width:120px}.sbtn{font-size:14.7px;padding:3px 10px}.sw{width:38px;height:22px}.sw:after{width:16px;height:16px}.sw.on:after{transform:translateX(16px)}
+ .sarea{font-size:15px;min-height:76px;padding:7px 10px}.slist{max-height:200px}.slist li{font-size:14px;padding:3px 10px}.slist b{font-size:14px}.skeys{font-size:15px;gap:4px 16px}
+}`;
+let dense=true;
+function density(v){dense=v;$('w').classList.toggle('dense',v);if(R){fr.contentDocument.documentElement.classList.toggle('dense',v);pushPrefs();chrome();R.bottom()}}
 
-function make(title,note,s,n){const f=document.createElement('figure'),w=s.w||760,h=s.h||570;f.id='s'+n;
- f.innerHTML=`<figcaption><b>${n}. ${title}</b><span>${note}</span></figcaption><div class="wrap"${s.menu?' style="margin-bottom:150px"':''}><div class="w" style="width:${w}px;height:${h}px"><iframe name="${n}" title="${title}" width="${Math.round(w/.75)}" height="${Math.round(h/.75)}"></iframe><div class="dock">${dockHTML(s)}</div><div class="lights"><i></i><i></i><i></i></div></div><div class="menu"${s.menu?'':' hidden'}><p>Claude</p><button${s.codex?' disabled':' class="on"'}>Opus 5.6</button><p>Codex</p><button${s.codex?' class="on"':s.home?'':' disabled'}>Codex 기본 모델</button><hr><p>생각 수준</p>${(s.codex?['낮음','중간','높음','매우 높음','최대']:['낮음','중간','높음']).map(t=>`<button${t==='중간'?' class="on"':''}>${t}</button>`).join('')}</div></div>`;
- const v={s:{...s},f,box:f.querySelector('.w'),dock:f.querySelector('.dock'),fr:f.querySelector('iframe')};views[n]=v;
- const inp=f.querySelector('.inp');inp.oninput=()=>{if(!inp.textContent)inp.innerHTML='';sync(v)};
- f.querySelector('.model').onclick=()=>{const m=f.querySelector('.menu');m.hidden=!m.hidden};
- new ResizeObserver(()=>sync(v)).observe(f.querySelector('.card'));return f}
-/* 입력칸 높이와 상태를 웹 화면에 알림 */
-function sync(v){const s=v.s,t=s.t||light||'낮',left=s.shut?66:183,R=v.fr.contentWindow&&v.fr.contentWindow.R;
- v.dock.style.left=left+'px';v.dock.hidden=s.set!=null;v.box.classList.toggle('night',t==='밤');
- const empty=!v.f.querySelector('.inp').textContent.trim()&&!s.att;v.f.querySelector('.send').disabled=!s.run&&(empty||!!s.busy);
- const a=v.box.getBoundingClientRect(),b=v.f.querySelector('.model').getBoundingClientRect(),m=v.f.querySelector('.menu');m.style.left=b.left-a.left+'px';m.style.top=b.bottom-a.top+4+'px';
- if(R){R.time(t);if(!v.dock.hidden)R.dock(Math.round((v.box.clientHeight-(v.dock.offsetTop+v.f.querySelector('.card').offsetTop))/.75))}}
-const list=v=>{const s=v.s,live=[s.busy,s.un].filter(Boolean);const items=s.first?[]:ITEMS.map(i=>({...i,...(live.includes(i.id)?{day:'오늘',tm:'오후 2:21'}:{}),busy:i.id===(s.run?'a':s.busy),un:i.id===s.un}));
- items.sort((a,b)=>live.includes(b.id)-live.includes(a.id));v.fr.contentWindow.R.list({items,cur:s.home?null:'a'})};
-function ready(v){const s=v.s,win=v.fr.contentWindow,R=win.R,d=win.document;
- d.fonts.add(new win.FontFace('Jua',juaBytes));
- R.prefs({timestamps:true,width:700,size:1,tasks:false,typing:true});if(s.shut)R.shut(true);sync(v);list(v);
- R.chat({id:s.home?'new':'a',title:s.home?'새 대화':ITEMS[0].t,home:!!s.home,entries:s.e||[],running:!!s.run,picks:s.picks||[]});
- if(s.run)R.live({text:s.live||'',state:s.run});
- if(s.act==='tools'){d.querySelector('details').open=true;setTimeout(()=>{d.querySelectorAll('.tl.can')[1].click();setTimeout(()=>d.querySelector('details').scrollIntoView({block:'start'}),60)},60)}
- if(s.act==='latest'){d.getElementById('log').scrollTop=0;setTimeout(()=>{d.getElementById('latest').hidden=false},150)}
- if(s.find){d.getElementById('fd').hidden=false;const q=d.getElementById('q');q.value=s.find;q.oninput()}
- if(s.set!=null){R.settings(SETTINGS);const p=d.getElementById('setp');if(s.tall){const h=Math.ceil(p.scrollHeight*.75);v.box.style.height=h+'px';v.fr.height=Math.ceil(h/.75)}}}
-/* 화면 안 버튼: 목록 여닫기, 설정, 새 대화는 목업에서도 움직임 */
-addEventListener('message',e=>{const v=views[e.data&&e.data.frame];if(!v||e.source!==v.fr.contentWindow)return;const R=v.fr.contentWindow.R,a=e.data.a;
- if(a==='ready')setTimeout(()=>ready(v));
- else if(a==='toggle'){v.s.shut=!v.s.shut;R.shut(v.s.shut);sync(v)}
- else if(a==='gear'){v.s.set=0;R.settings(SETTINGS);sync(v)}
- else if(a==='setclose'){v.s.set=null;R.settings(null);sync(v)}
- else if(a==='new'||a==='select'&&e.data.id==='a'){v.s.home=a==='new';list(v);R.chat({id:v.s.home?'new':'a',title:v.s.home?'새 대화':ITEMS[0].t,home:v.s.home,entries:v.s.e||base,running:false,picks})}});
+/* 예시 자료. 답은 모두 정해 둔 글이고 실제 AI, 파일, 레포에는 닿지 않음 */
+const MIN=6e4,DAY=864e5,NOW=Date.now();
+const MODELS={claude:[{id:'opus',t:'Opus 5.6',ef:['low','medium','high']},{id:'sonnet',t:'Sonnet 5.6',ef:['low','medium','high']},{id:'haiku',t:'Haiku 5.5',ef:[]}],codex:[{id:'',t:'Codex 기본 모델',ef:['low','medium','high','xhigh','max']}]};
+const ENG={claude:'Claude',codex:'Codex'},EF={low:'낮음',medium:'중간',high:'높음',xhigh:'매우 높음',max:'최대'};
+const SKILLS=[['luxia-writing','문체 규칙과 검사기. 넘기기 전에 AI 티를 찾아 고침'],['luxia-planning','목업 전 제품 기획서 작성과 보완'],['luxia-posting','LinkedIn 포스트와 댓글 작성'],['mockup-builder','스펙으로 눌러 볼 수 있는 목업 만들기'],['record-note','회의 녹취록을 회의록으로 정리'],['record-summary','결정된 것과 안 정해진 것 나누기'],['image-gen','이미지 만들기와 고치기'],['deep-web-research','여러 웹 자료를 모아 비교']].sort((a,b)=>a[0]<b[0]?-1:1);
+const at=t=>new Date(t).toLocaleTimeString('ko-KR',{hour:'numeric',minute:'2-digit'});
+const me=(x,t,files)=>({r:'me',x,at:at(t),files}),ai=(x,t)=>({r:'ai',x,at:at(t)}),tool=(x,d,tid)=>({r:'tool',x,d,tid}),out=(x,tid)=>({r:'out',x,tid});
+const PICK=['좋아, 이어서 해 줘','다른 방법은 없어?','오늘은 여기까지'];
+const conv=(id,t,ago,entries,o)=>({id,t,up:NOW-ago,entries,engine:'claude',model:'opus',effort:'medium',ctx:.12,started:true,picks:[],...o});
+let convs=[
+ conv('3f2a','retto 최근 PR 정리',2*MIN,[me('retto 레포 최근 PR 두 개만 알려 주고, README에 대화 창 소개 한 줄 넣어 줘.',NOW-3*MIN),
+  tool('명령 실행: gh pr list --repo rehyundesign/retto','gh pr list --repo rehyundesign/retto --limit 2','t1'),out('42  VS Code 작업 영역 창과 Orca 하위 폴더 세션 열기 수정\n40  release: 레토 0.12.2','t1'),
+  tool('파일 고치기: README.md','README.md\n- 화면 구석에서 세션 상태를 보여 줌\n+ 화면 구석에서 세션 상태를 보여 줌\n+ 더블클릭하면 레토와 대화 창이 열림','t2'),
+  ai('최근 PR은 **#42**와 **#40**이에요.\n\n- #42: VS Code 작업 영역 창과 Orca 하위 폴더 세션 열기 수정\n- #40: 레토 0.12.2\n\n`README.md`에 한 줄 넣었어요. push는 직접 해 주세요.\n\n```bash\ngit -C ~/Documents/retto push\n```',NOW-2*MIN)],{picks:PICK,folder:'retto'}),
+ conv('91bc','README 첫 문장 다듬기',DAY,[me('첫 문장이 너무 길어. 이 파일 보고 짧게 고쳐 줘',NOW-DAY-MIN,[{name:'README.md',kind:'MD 파일'}]),ai('이렇게 줄이면 어때요?\n\n**레토는 AI가 일을 끝내면 알려 주는 고양이예요.**\n\n원래 문장에 있던 설치 방법은 바로 아래 문단으로 옮기면 돼요.',NOW-DAY)]),
+ conv('c07d','planning 지난주 결정 찾기',DAY+30*MIN,[me('지난주에 정한 것만 찾아 줘',NOW-DAY-31*MIN),tool('찾기: 결정','결정','t1'),out('meetings/회의록-1215.md\nmeetings/회의록-1217.md','t1'),ai('두 가지가 정해졌어요.\n\n1. 대화 창은 더블클릭으로 열기\n2. 쓰기는 내 레포에서만 하기',NOW-DAY-30*MIN)],{engine:'codex',model:''}),
+ conv('d418','스킨 크기 버그 원인 찾기',4*DAY,[me('스킨을 바꾸면 크기가 달라져. 왜 그래?',NOW-4*DAY-MIN),tool('파일 읽기: SkinDisplayFit.swift','SkinDisplayFit.swift','t1'),ai('스킨 그림마다 바깥 여백이 달라서예요. 그림 전체가 아니라 몸 높이를 기준으로 맞추면 같은 크기로 보여요.',NOW-4*DAY)],{engine:'codex',model:'',ctx:.86}),
+ conv('e5a0','주간 정리 초안',5*DAY,[me('이 그림에서 어색한 곳 있어?',NOW-5*DAY-MIN,[{name:'시안.png',kind:'PNG 파일',thumb:PIC}]),ai('배가 섬에 너무 붙어 있어요. 조금 떨어뜨리면 좋겠어요. 고친 화면은 `시안.html`에 있어요.',NOW-5*DAY)]),
+ conv('f6e1','온보딩 문구 후보 모으기',45*DAY,[me('첫 화면 인사말 후보 세 개만',NOW-45*DAY-MIN),ai('- 오늘은 뭐부터 해 볼까요?\n- 무엇을 도와드릴까요?\n- 어떤 일부터 시작할까요?',NOW-45*DAY)])];
 
-const main=document.getElementById('main');let n=0;
-GROUPS.forEach(([name,items],g)=>{const sec=document.createElement('section');sec.className='sec';sec.id='g'+g;sec.innerHTML=`<h2>${name}</h2><div class="grid"></div>`;
- items.forEach(([t,note,s])=>sec.lastChild.append(make(t,note,s,++n)));main.append(sec);
- document.getElementById('nav').insertAdjacentHTML('beforeend',`<a href="#g${g}">${name}</a>`)});
-['아침','낮','노을','밤'].forEach(t=>{const b=document.createElement('button');b.textContent=t;b.setAttribute('aria-pressed',t==='낮');b.onclick=()=>{light=t;b.parentNode.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b));views.forEach(sync)};document.getElementById('seg').append(b)});
-/* ?only=3 이면 그 화면만 보임 */
-const only=new URLSearchParams(location.search).get('only');if(views[only]){document.body.classList.add('one');views[only].f.classList.add('only')}
-views.forEach(v=>{if(!only||v.f.classList.contains('only'))v.fr.srcdoc=pageDoc});
+const P={sendKey:'enter',escStops:'on',scrollOnSend:'on',timestamps:'on',width:'normal',textSize:'normal',tasks:'off',picks:'on',typing:'on',ring:'always',notify:'off',cleanup:'never',timeOfDay:'auto',access:'edit',memory:'on'};
+const def={engine:'claude',model:{claude:'opus',codex:''},effort:{claude:'medium',codex:'medium'}},auth={claude:'subscription',codex:'subscription'},hasKey={claude:false,codex:false};
+/* 발바닥 메뉴의 표시, 동작. on 은 고른 자리, flip 은 하나씩 켜고 끔 */
+const PET=[['표시',[['바로 하기',['레토 숨기기','클릭 통과 켜기'],{act:1}],['레토 크기',['초소형 · 39%','아주 작게 · 50%','작게 · 65%','조금 작게 · 80%','보통 · 100%','크게 · 120%','가장 크게 · 140%'],{on:4}],['스킨',['기본','리락쿠마','꿀벌','딸기 토끼','리락쿠마 망토','크리스마스','잔느 · 핀','아무 · 란','쇼콜라 하트','하나 · 토토','피치핏치','하울 · 캐스퍼','천사 날개','하츄핑핑'],{on:0}],['서체',['손글씨체','기본 서체'],{on:0,more:['더 작음','작음','중간','일반'],moreOn:2}],['위치',['자유 위치 · 끌어서 옮기기','우측 하단 고정','우측 상단 고정','좌측 상단 고정','좌측 하단 고정'],{on:1}]]],['동작',[['바로 하기',['Claude 앱 안에서 세션 선택','로그인할 때 자동 실행'],{flip:[true,true]}]]]];
+
+let cur=convs[0].id,run=null,shut=false,setOpen=false,atts=[],drafts={},unread=new Set(),nextErr=false,skillAt=0,skillOff=false;
+const get=id=>convs.find(c=>c.id===id),now=()=>get(cur);
+const eng=()=>now()?now().engine:def.engine,mod=()=>now()?now().model:def.model[eng()],eff=()=>now()?now().effort:def.effort[eng()];
+const pick=(e,m)=>MODELS[e].find(x=>x.id===m)||MODELS[e][0];
+const clock=()=>{const h=new Date().getHours();return h<6||h>=20?'밤':h<11?'아침':h<17?'낮':'노을'};
+
+/* 앱이 웹 화면에 보내는 값 */
+function pushList(fx){convs.sort((a,b)=>b.up-a.up);const d0=new Date().setHours(0,0,0,0);
+ R.list({cur,fx,items:convs.map(c=>{const day=c.up>=d0?'오늘':c.up>=d0-DAY?'어제':'이전',d=new Date(c.up);return{id:c.id,t:c.t,day,tm:day==='오늘'?at(c.up):`${d.getMonth()+1}월 ${d.getDate()}일`,busy:!!run&&run.id===c.id,un:unread.has(c.id),ini:[...c.t][0].toUpperCase()}})})}
+function pushChat(){const c=now();R.chat(c?{id:c.id,title:c.t,home:false,entries:c.entries,running:!!run&&run.id===c.id,picks:P.picks==='on'?c.picks:[]}:{id:'new',title:'새 대화',home:true,entries:[],running:false,picks:[]})}
+function pushLive(){if(run&&run.id===cur)R.live({text:run.text,state:run.state})}
+function pushPrefs(){R.prefs({timestamps:P.timestamps==='on',width:colw(),size:{small:dense?.96:.9,large:1.12}[P.textSize]||1,tasks:P.tasks==='on',typing:P.typing==='on'})}
+const colw=()=>({narrow:560,wide:900}[P.width]||700);
+const sideW=()=>shut?66:dense?156:183;
+function sync(){if(!R)return;const t=P.timeOfDay==='auto'?clock():P.timeOfDay;R.time(t);$('w').classList.toggle('night',t==='밤');
+ const w=$('w').clientWidth,h=$('w').clientHeight,on=paneOn()&&!setOpen,room=w-sideW(),cover=on&&room<540,pw=!on?0:cover?room:Math.max(240,Math.min(room-260,room*split));
+ $('pane').hidden=!on;$('pane').style.width=pw+'px';$('psplit').hidden=!on||cover;$('psplit').style.right=pw+'px';const cut=cover?0:pw;
+ $('dock').style.left=sideW()+'px';$('dock').style.right=cut+'px';$('dock').hidden=setOpen||cover;$('card').style.maxWidth=$('foot').style.maxWidth=colw()*.75+'px';
+ fr.width=Math.round((w-cut)/.75);fr.height=Math.round(h/.75);if(!$('dock').hidden)R.dock(Math.round((h-$('dock').offsetTop)/.75))}
+
+/* 입력 카드와 아래 줄 */
+function chrome(){const c=now(),stop=!!run&&run.id===cur,m=pick(eng(),mod()),e=eff();
+ $('send').innerHTML=stop?I.stop:I.up;$('send').classList.toggle('stop',stop);$('send').setAttribute('aria-label',stop?'멈춤':'보내기');
+ $('send').disabled=!stop&&(!!run||!(inp.value.trim()||atts.length));
+ $('model').textContent=(eng()==='codex'?'Codex':m.t)+(m.ef.length&&e?' '+EF[e]:'');$('model').title=c?`이 대화의 모델: ${ENG[eng()]} ${m.t}`:'모델과 생각 수준 고르기';
+ const x=c?c.ctx:0,L=2*Math.PI*7;$('ring').hidden=P.ring==='half'&&x<.5;$('ring').title=`대화 길이 ${Math.round(x*100)}% (${Math.round(x*200)}k / 200k). 대화 길이: 이 대화가 쓰는 AI 기억 양. 한도에 가까워지면 앞부분이 요약(압축)돼요.`;
+ $('ring').innerHTML=`<svg class="ring" viewBox="0 0 18 18"><circle cx="9" cy="9" r="7"/>${x?`<circle class="on${x>=.8?' warn':''}" cx="9" cy="9" r="7" stroke-dasharray="${L*x} ${L}"/>`:''}</svg>`;
+ $('foot').innerHTML=`<span class="fbtn" style="opacity:.6" title="이 맥에서 실행">${I.mac}이 맥 이름</span><button class="fbtn" data-open>${I.dir}${c&&c.folder||'레토 홈'}</button>${c&&c.folder?`<button class="fbtn" data-open title="브랜치: ${esc(branch(c))}">${I.br}${esc(branch(c))}</button>`:''}`;
+ $('atts').hidden=!atts.length;$('atts').innerHTML=atts.map((a,i)=>`<div class="att"><i></i><span><b>${esc(a.name)}</b><small>${esc(a.kind)}</small></span><button data-rm="${i}" aria-label="${esc(a.name)} 빼기">빼기</button></div>`).join('');
+ inp.style.height='22px';inp.style.height=Math.min(105,Math.max(22,inp.scrollHeight))+'px';sync()}
+const branch=c=>'retto/'+c.t.replace(/[^\p{L}\p{N}]+/gu,'-').replace(/^-|-$/g,'').slice(0,30).replace(/-$/,'')+'-'+c.id;
+function skills(){const t=eng()==='claude'?'/':'$',v=inp.value,q=v[0]===t&&!/\s/.test(v)?v.slice(1).toLowerCase():null;
+ const hit=q==null||skillOff?[]:[...SKILLS.filter(s=>s[0].startsWith(q)),...SKILLS.filter(s=>!s[0].startsWith(q)&&(s[0]+s[1]).toLowerCase().includes(q))];
+ skillAt=Math.max(0,Math.min(skillAt,hit.length-1));$('skills').hidden=!hit.length;$('skills').firstElementChild.innerHTML=hit.map((s,i)=>`<button data-skill="${s[0]}"${i===skillAt?' class="on"':''}><b>${s[0]}</b><span>${s[1]}</span></button>`).join('');
+ const on=$('skills').querySelector('.on');if(on)on.scrollIntoView({block:'nearest'});return hit}
+function useSkill(n){inp.value=(eng()==='claude'?'/':'$')+n+' ';typed();inp.focus()}
+function typed(){skillOff=false;drafts[cur||'new']=inp.value;skills();chrome()}
+function draft(){inp.value=drafts[cur||'new']||'';skillOff=false;skills()}
+function openChat(id){hideHov();settings(false);cur=id;unread.delete(id);draft();pushList();pushChat();pushLive();chrome();drawPane();inp.focus()}
+
+/* 파일과 링크. 클릭은 옆 보기, ⌘클릭은 시스템 브라우저, 올리면 여는 방법 */
+const HTMLDOC='<!doctype html><meta charset="utf-8"><title>시안</title><style>body{margin:0;font:16px sans-serif;background:#F5F5E6;color:#55422F;padding:28px}h1{font-size:24px}a{display:inline-block;padding:9px 18px;border-radius:18px;background:#A9CF86}</style><h1>레토를 만나 보세요</h1><p>AI가 일을 끝내면 알려 주는 고양이예요.</p><a>내려받기</a>';
+const FILES={
+ 'README.md':{dir:'~/Documents/retto',text:'# 레토\n\nAI가 일을 끝내면 알려 주는 고양이예요.\n\n## 할 수 있는 일\n\n- 화면 구석에서 세션 상태를 보여 줌\n- 더블클릭하면 레토와 대화 창이 열림\n- 스킨과 크기를 바꿀 수 있음\n\n## 설치\n\n1. `Retto.dmg`를 내려받음\n2. 응용 프로그램 폴더로 옮김\n3. 레토를 실행함',add:[8]},
+ 'CHANGELOG.md':{dir:'~/Documents/retto',text:'# 바뀐 점\n\n## 다음 버전\n\n- 레토를 더블클릭하면 대화 창이 열림\n- 작업한 내용을 접어 볼 수 있음\n\n## 0.12.2\n\n- 세션 열기 고침',add:[5,6]},
+ 'docs/사용법.md':{dir:'~/Documents/retto',text:'# 사용법\n\n## 대화 창 열기\n\n레토를 더블클릭하거나 메뉴에서 **레토와 대화**를 고름.\n\n## 답 멈추기\n\n입력칸에서 `Esc`를 누름.'},
+ 'SkinDisplayFit.swift':{dir:'~/Documents/retto/macos/Sources',text:'import CoreGraphics\n\n/// 스킨마다 다른 바깥 여백을 빼고 몸 높이를 맞춤.\nstruct SkinDisplayFit {\n    let bodyHeight: CGFloat\n    let canvasHeight: CGFloat\n\n    func scale(target: CGFloat) -> CGFloat {\n        guard bodyHeight > 0 else { return 1 }\n        return target / bodyHeight\n    }\n}'},
+ 'meetings/회의록-1215.md':{dir:'~/Documents/my-notes',text:'# 12월 15일 회의\n\n## 정해진 것\n\n- 대화 창은 더블클릭으로 열기'},
+ 'meetings/회의록-1217.md':{dir:'~/Documents/my-notes',text:'# 12월 17일 회의\n\n## 정해진 것\n\n- 쓰기는 내 레포에서만 하기'},
+ '시안.html':{dir:'~/Documents/retto/docs',text:HTMLDOC},'시안.png':{dir:'~/Desktop',img:PIC}};
+const IC={side:svg('<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M13 4v16"/>'),web:svg('<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c5 5 5 13 0 18M12 3c-5 5-5 13 0 18"/>'),dir:I.dir,app:svg('<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>'),copy:svg('<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/>'),x:svg('<path d="M6 6l12 12M18 6L6 18"/>')};
+const isWeb=k=>/^https?:/.test(k),base=k=>isWeb(k)?new URL(k).host:k.split('/').pop(),full=k=>isWeb(k)?k:(FILES[k]||{}).att?`첨부한 파일/${base(k)}`:`${(FILES[k]||{}).dir||'첨부한 파일'}/${k}`;
+let panes={},split=.54,autoShut=false,mdRaw=false;
+const pk=()=>cur||'new',pane=()=>panes[pk()]||(panes[pk()]={tabs:[],on:null}),paneOn=()=>!!(panes[pk()]&&panes[pk()].tabs.length);
+function openSide(k,el){hideHov();const q=pane();if(!q.tabs.includes(k))q.tabs.push(k);q.on=k;drawPane();
+ if(el&&el.isConnected)setTimeout(()=>{const l=fr.contentDocument.getElementById('log'),a=el.getBoundingClientRect(),b=l.getBoundingClientRect();if(a.top<b.top+20||a.bottom>b.bottom-20)l.scrollTop+=a.top-b.top-b.height/2},60)}
+/* 좁은 창에서는 옆 보기를 여는 동안 왼쪽 목록을 접고, 닫으면 다시 폄 */
+let paneWas=false;
+function fold(){const on=paneOn(),first=on&&!paneWas;paneWas=on;if(first&&!shut&&$('w').clientWidth<900){shut=autoShut=true;R.shut(true)}else if(!on&&autoShut){shut=autoShut=false;R.shut(false)}}
+function closeTab(k){const q=pane(),i=q.tabs.indexOf(k);q.tabs.splice(i,1);if(q.on===k)q.on=q.tabs[Math.min(i,q.tabs.length-1)]||null;drawPane();if(!q.tabs.length)inp.focus()}
+function pmd(t,add=[]){let o='',l='';const end=()=>{if(l){o+=`</${l}>`;l=''}},f=x=>esc(x).replace(/`([^`]+)`/g,'<code>$1</code>').replace(/\*\*([^*]+)\*\*/g,'<strong>$1</strong>');
+ t.split('\n').forEach((x,i)=>{const c=add.includes(i+1)?' class="new"':'';let m;if(m=x.match(/^(#{1,3}) (.*)/)){end();const h=Math.min(2,m[1].length);o+=`<h${h}${c}>${f(m[2])}</h${h}>`}else if(m=x.match(/^(-|\d+\.) (.*)/)){const k=m[1]==='-'?'ul':'ol';if(l!==k){end();o+=`<${k}>`;l=k}o+=`<li${c}>${f(m[2])}</li>`}else{end();if(x.trim())o+=`<p${c}>${f(x)}</p>`}});end();return o}
+function drawPane(){fold();const q=pane(),k=q.on,b=$('pane');if(!k){b.innerHTML='';sync();return}
+ const f=FILES[k]||{},ext=isWeb(k)?'':k.split('.').pop().toLowerCase(),two=(ext==='md'||ext==='html')&&f.text!=null;
+ b.innerHTML=`<div class="ptabs"><div class="ptl" role="tablist">${q.tabs.map((t,i)=>`<div class="ptab${t===k?' on':''}"><button role="tab" aria-selected="${t===k}" data-tab="${i}" title="${esc(full(t))}">${esc(base(t))}</button><button class="pb" data-x="${i}" aria-label="${esc(base(t))} 닫기">${IC.x}</button></div>`).join('')}</div><button class="pb" data-close aria-label="옆 보기 닫기" title="옆 보기 닫기">${IC.side}</button></div>
+ <div class="pbar"><span class="ppath" title="${esc(full(k))}">${esc(full(k))}</span>${two?`<span class="pview"><button data-raw="0" aria-pressed="${!mdRaw}">미리보기</button><button data-raw="1" aria-pressed="${mdRaw}">원본</button></span>`:''}<button class="pb" data-go="web" aria-label="시스템 브라우저에서 열기" title="시스템 브라우저에서 열기">${IC.web}</button>${isWeb(k)?'':`<button class="pb" data-go="dir" aria-label="Finder에서 열기" title="Finder에서 열기">${IC.dir}</button>`}</div><div class="pbody" id="pbody" tabindex="0"></div>`;
+ const o=$('pbody');if(isWeb(k))o.innerHTML='<div class="pempty"><b>'+esc(base(k))+'</b>앱에서는 여기에 웹 페이지가 열려요. 목업에서는 자리만 보여 드려요.<br><button data-go="web">시스템 브라우저에서 열기</button></div>';
+ else if(f.img){const i=new Image();i.src=f.img;i.alt=k;o.append(i)}
+ else if(f.text==null)o.innerHTML='<div class="pempty"><b>여기서는 볼 수 없는 파일이에요</b>이 파일을 다루는 앱에서 열어 주세요.<br><button data-go="app">기본 앱으로 열기</button></div>';
+ else if(ext==='html'&&!mdRaw){const i=document.createElement('iframe');i.setAttribute('sandbox','');i.title=k+' 미리보기';i.srcdoc=f.text;o.append(i)}
+ else if(ext==='md'&&!mdRaw)o.innerHTML=`<div class="pmd">${pmd(f.text,f.add)}</div>`;
+ else o.innerHTML=`<div class="pcode">${f.text.split('\n').map((x,i)=>`<div${(f.add||[]).includes(i+1)?' class="new"':''}><i>${i+1}</i><span>${esc(x)||' '}</span></div>`).join('')}</div>`;
+ sync()}
+/* 새 탭은 실제로 눌린 창에서 열어야 브라우저가 막지 않음 */
+function go(how,k,el,h=window){hideHov();if(how==='side')return openSide(k,el);
+ if(how==='web'){if(isWeb(k)){h.open(k,'_blank','noopener');return}const f=FILES[k]||{},html=/\.html$/i.test(k);
+  if(f.img||f.text!=null){const u=h.URL.createObjectURL(new Blob([f.img?`<!doctype html><title>${esc(k)}</title><img src="${esc(f.img)}">`:html?f.text:`<!doctype html><meta charset="utf-8"><title>${esc(k)}</title><pre style="white-space:pre-wrap">${esc(f.text)}</pre>`],{type:'text/html;charset=utf-8'}));h.open(u,'_blank')}else note('시스템 브라우저에서 열기','앱에서는 브라우저로 열려요: '+k);return}
+ if(how==='copy'){navigator.clipboard.writeText(full(k)).then(()=>note('복사했어요',full(k)),()=>note('복사하지 못했어요',full(k)));return}
+ note(how==='dir'?'Finder에서 열기':'기본 앱으로 열기',(how==='dir'?'앱에서는 Finder가 열리고 이 파일이 골라져요: ':'앱에서는 이 파일을 다루는 앱이 열려요: ')+base(k))}
+const ways=k=>[['side','레토에서 열기',IC.side,'클릭'],['web','시스템 브라우저에서 열기',IC.web,'⌘클릭'],...(isWeb(k)?[]:[['dir','Finder에서 열기',IC.dir,''],['app','기본 앱으로 열기',IC.app,'']]),['copy',isWeb(k)?'링크 복사':'경로 복사',IC.copy,'']];
+let hovT,hovEl;function hideHov(){clearTimeout(hovT);$('hov').hidden=true;hovEl=null}
+function later(){clearTimeout(hovT);hovT=setTimeout(hideHov,220)}
+function showHov(el){const k=el.dataset.fl,h=$('hov');hovEl=el;h.innerHTML=`<p><b>${esc(base(k))}</b>${esc(full(k))}</p>`+ways(k).map(([id,t,i,key])=>`<button role="menuitem" data-way="${id}">${i}${t}${key?`<kbd>${key}</kbd>`:''}</button>`).join('');h.hidden=false;
+ const a=$('w').getBoundingClientRect(),q=el.getBoundingClientRect(),top=a.top+q.top*.75,bot=a.top+q.bottom*.75;h.style.left=Math.max(8,Math.min(a.left+q.left*.75,innerWidth-h.offsetWidth-8))+'px';h.style.top=(bot+4+h.offsetHeight<innerHeight-8?bot+4:Math.max(8,top-h.offsetHeight-4))+'px';h.onclick=e=>{const b=e.target.closest('[data-way]');if(b)go(b.dataset.way,k,el)}}
+$('hov').onmouseenter=()=>clearTimeout(hovT);$('hov').onmouseleave=later;
+$('hov').onkeydown=e=>{const b=[...$('hov').querySelectorAll('button')],i=b.indexOf(document.activeElement);if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();b[(i+(e.key==='ArrowDown'?1:-1)+b.length)%b.length].focus()}else if(e.key==='Escape'){e.stopPropagation();const el=hovEl;hideHov();if(el&&el.isConnected){quiet=true;el.focus();quiet=false}}};let quiet=false;
+/* 대화 글에서 파일 이름과 링크를 찾아 누를 수 있게 함 */
+const LINKCSS='[data-fl]{cursor:pointer;border-radius:5px}code[data-fl],pre [data-fl]{text-decoration:underline;text-decoration-color:color-mix(in srgb,currentColor 60%,transparent);text-underline-offset:3px}[data-fl]:hover{background:#F8E2A0!important}.file[data-fl]:hover,.thumb[data-fl]:hover{background:none!important;outline:2.5px solid #A5C77F;outline-offset:2px}';
+function tagLinks(d){const put=(e,k)=>{if(e.dataset.fl)return;e.dataset.fl=k;e.setAttribute('role','link');if(e.tagName!=='A')e.tabIndex=0;e.removeAttribute('title')},find=t=>Object.keys(FILES).find(k=>!FILES[k].att&&(k===t||k.endsWith('/'+t)));
+ d.querySelectorAll('.bub :not(pre)>code,.tl>code').forEach(e=>{const k=find(e.textContent.trim());if(k)put(e,k)});d.querySelectorAll('a[data-href]').forEach(e=>put(e,e.dataset.href));
+ const sent=((now()||{}).entries||[]).filter(e=>e.r==='me');d.querySelectorAll('.msg.me').forEach((m,i)=>{const fs=(sent[i]||{}).files||[];m.querySelectorAll('.file,.thumb').forEach((e,j)=>{const f=fs[j];if(f)put(e,f.key||find(f.name)||f.name)})});
+ d.querySelectorAll('.tb pre:not([data-seen])').forEach(e=>{e.dataset.seen=1;const w=d.createTreeWalker(e,4),ns=[];while(w.nextNode())ns.push(w.currentNode);ns.forEach(n=>{const k=find(n.textContent.trim());if(k&&!n.textContent.includes('\n')){const x=d.createElement('span');x.textContent=n.textContent;n.replaceWith(x);put(x,k);return}
+   if(n.textContent.split('\n').some(t=>find(t.trim()))){const f=d.createDocumentFragment();n.textContent.split('\n').forEach((t,i)=>{if(i)f.append('\n');const k=t.trim()&&find(t.trim());if(k){const x=d.createElement('span');x.textContent=t;put(x,k);f.append(x)}else f.append(t)});n.replaceWith(f)}})})}
+function links(d){const st=d.createElement('style');st.textContent=LINKCSS;d.head.append(st);const col=d.getElementById('col'),of=e=>e.target.closest&&e.target.closest('[data-fl]');new MutationObserver(()=>{tagLinks(d);if(hovEl&&!hovEl.isConnected)hideHov()}).observe(col,{childList:true,subtree:true});
+ col.addEventListener('mouseover',e=>{const el=of(e);if(!el)return;clearTimeout(hovT);if(hovEl!==el)hovT=setTimeout(()=>{if(el.isConnected)showHov(el)},350)});col.addEventListener('mouseout',e=>{if(of(e))later()});
+ col.addEventListener('focusin',e=>{const el=of(e);if(el&&!quiet&&el.matches(':focus-visible'))showHov(el)});
+ col.addEventListener('click',e=>{const el=of(e);if(!el)return;e.preventDefault();e.stopPropagation();go(e.metaKey?'web':'side',el.dataset.fl,el,fr.contentWindow)},true);
+ col.addEventListener('contextmenu',e=>{const el=of(e);if(!el)return;e.preventDefault();e.stopPropagation();hideHov();const a=$('w').getBoundingClientRect(),k=el.dataset.fl;menu(ways(k).map(([id,t])=>({t,go:()=>go(id,k,el)})),a.left+e.clientX*.75,a.top+e.clientY*.75)},true);
+ col.addEventListener('keydown',e=>{const el=of(e);if(!el)return;if(e.key==='Enter'){e.preventDefault();e.stopPropagation();go(e.metaKey?'web':'side',el.dataset.fl,el,fr.contentWindow)}else if(e.key==='ArrowDown'&&!$('hov').hidden){e.preventDefault();$('hov').querySelector('button').focus()}else if(e.key==='Escape')hideHov()},true);d.getElementById('log').addEventListener('scroll',hideHov)}
+$('pane').onclick=e=>{const b=e.target.closest('button');if(!b)return;const q=pane(),d=b.dataset;if(d.x)closeTab(q.tabs[d.x]);else if(d.tab){q.on=q.tabs[d.tab];drawPane()}else if('close' in d){q.tabs=[];q.on=null;drawPane();inp.focus()}else if(d.raw){mdRaw=d.raw==='1';drawPane()}else if(d.go)go(d.go,q.on)};
+$('pane').onkeydown=e=>{if(e.key==='Escape'){e.stopPropagation();closeTab(pane().on)}};
+$('psplit').onpointerdown=e=>{e.preventDefault();const g=$('psplit');g.setPointerCapture(e.pointerId);$('wrap').classList.add('busyframe');g.onpointermove=v=>{const b=$('w').getBoundingClientRect(),room=b.width-sideW();split=Math.max(240,Math.min(room-260,b.right-v.clientX))/room;sync()};g.onpointerup=()=>{g.onpointermove=null;$('wrap').classList.remove('busyframe')}};
+$('psplit').onkeydown=e=>{const d={ArrowLeft:.03,ArrowRight:-.03}[e.key];if(d){e.preventDefault();split=Math.max(.3,Math.min(.65,split+d));sync()}};
+
+/* 보내기와 정해 둔 답 */
+const LONG='최근 일주일 동안 고친 레포는 세 개예요.\n\n## 많이 고친 곳\n1. **retto**: 대화 창 디자인, 설정 페이지\n2. **my-notes**: 스킬 두 개 추가\n3. **homebrew-retto**: 새 버전 주소\n\n## 아직 push 안 한 것\n- retto의 대화 창 작업\n- my-notes의 문체 규칙\n\n확인할 때 쓴 명령은 이거예요.\n\n```bash\ngh repo list rehyundesign --limit 10\n```\n\n자세한 기록은 [GitHub](https://github.com/)에서 볼 수 있어요. 먼저 retto부터 올리면 돼요.';
+function script(q){
+ if(/PR/i.test(q))return{tools:[['명령 실행: gh pr list --repo rehyundesign/retto','gh pr list --repo rehyundesign/retto --state open','43  레토 대화 창 추가']],text:'열린 PR이 하나 있어요.\n\n- **#43**: 레토 대화 창 추가\n\n검사는 통과했고 아직 합치지 않았어요. 합치기는 직접 해 주세요.',picks:['바뀐 파일 보여 줘','설명 글 다듬어 줘','됐어']};
+ if(/커밋/.test(q))return{tools:[['명령 실행: git log','git log --since=yesterday --oneline','fdae829 대화 창 추가\n16bc457 작업 카드 추가'],['파일 고치기: CHANGELOG.md','CHANGELOG.md\n+ 레토를 더블클릭하면 대화 창이 열림\n+ 작업한 내용을 접어 볼 수 있음','저장함']],first:'어제 기록부터 볼게요.',text:'어제 한 일 두 가지를 커밋 하나로 정리했어요.\n\n- 더블클릭하면 여는 대화 창\n- 접어 볼 수 있는 작업 줄\n\n대화 전용 브랜치에만 있어요. push는 직접 해 주세요.',picks:PICK,folder:'retto'};
+ if(/레포/.test(q))return{tools:[['명령 실행: gh repo list','gh repo list rehyundesign --limit 10','retto\nmy-notes\nhomebrew-retto']],text:LONG,picks:['retto 바뀐 점 요약해 줘','push 순서 알려 줘']};
+ return{tools:[['찾기: 관련 파일','관련 파일','README.md\ndocs/사용법.md']],text:'말씀하신 내용을 `docs/사용법.md`에서 확인했어요. 목업이라 정해 둔 답을 보여 드리고 있어요.\n\n- 답이 써지는 동안 분홍 버튼이나 Esc로 멈출 수 있어요\n- 다른 대화로 옮겨도 답은 계속 써져요\n- 위의 작업 줄을 누르면 한 일을 볼 수 있어요',picks:PICK}}
+function send(text,quick){if(run)return beep();const q=(text||'').trim(),files=quick?[]:atts;if(!q&&!files.length)return;const msg=q||'첨부한 파일을 봐 줘.';let c=now();
+ if(!c){const e=def.engine;c={id:Math.random().toString(16).slice(2,6).padEnd(4,'0'),t:[...msg.split('\n')[0]].length>30?[...msg.split('\n')[0]].slice(0,30).join('')+'…':msg.split('\n')[0],entries:[],engine:e,model:def.model[e],effort:def.effort[e],ctx:0,picks:[]};convs.push(c);
+  if(quick){drafts[c.id]=inp.value}if(panes.new){panes[c.id]=panes.new;delete panes.new}delete drafts.new;cur=c.id}
+ if(!quick){inp.value='';delete drafts[c.id];atts=[];skills()}
+ c.up=Date.now();c.picks=[];c.entries.push(me(msg,c.up,files));if(P.scrollOnSend==='on')R.bottom();
+ if(auth[c.engine]==='apiKey'&&!hasKey[c.engine]){c.entries.push({r:'err',x:`${ENG[c.engine]} API 키가 비어 있어요. 톱니바퀴의 "연결 설정"에서 넣거나 구독 로그인으로 바꿔 주세요.`});pushList();pushChat();chrome();return}
+ run={id:c.id,text:'',state:'생각 중',timer:0};pushList();pushChat();pushLive();chrome();play(c,script(msg))}
+async function play(c,s){const me=run,fail=nextErr,wait=t=>new Promise(ok=>{me.timer=setTimeout(()=>{if(run===me)ok()},t)});
+ const state=x=>{me.state=x;pushLive()},add=(...e)=>{c.entries.push(...e);if(cur===c.id)pushChat();pushLive()};
+ const say=async t=>{me.state='답 쓰는 중';for(let i=0;i<t.length;i+=3){me.text=t.slice(0,i+3);pushLive();await wait(80)}await wait(700);me.text='';add(ai(t,Date.now()))};
+ await wait(1100);c.started=true;if(s.first)await say(s.first);
+ for(const [i,[x,d,o]] of s.tools.entries()){const n=x.split(':')[0],id='r'+Date.now()+i;me.state={'명령 실행':'명령 실행 중','파일 고치기':'파일 고치는 중','찾기':'찾는 중'}[n]||'작업 중';add(tool(x,d,id));await wait(1500);
+  if(fail){setNext(false);c.entries.push({r:'err',x:'답 없이 끝남(종료 코드 1)'});return done(c)}
+  if(n==='파일 고치기')c.folder=s.folder;me.state='생각 중';add(out(o,id));if(cur===c.id)chrome();await wait(700)}
+ await say(s.text);c.picks=s.picks||[];c.ctx=Math.min(.97,c.ctx+.06);done(c)}
+function done(c){if(run)clearTimeout(run.timer);run=null;c.up=Date.now();if(c.id!==cur){unread.add(c.id);if(P.notify==='sound')beep();if(P.notify==='banner')note('레토 답이 끝났어요',c.t)}pushList();if(c.id===cur)pushChat();chrome()}
+function stop(){if(!run)return;const c=get(run.id);if(run.text)c.entries.push(ai(run.text,Date.now()));c.entries.push({r:'err',x:'멈춤'});done(c)}
+
+/* 설정. 줄 종류(k)와 id 는 앱의 pushSettings, settingsAction 과 같음 */
+const sel=(label,id,value,opts,sub)=>({k:'select',label,id,value,sub,opts:opts.map(([t,v])=>({t,v}))}),sw=(label,id,on,sub)=>({k:'switch',label,id,on,sub}),bt=(label,btns,text,sub)=>({k:'buttons',label,text,sub,btns:btns.map(([t,id])=>({t,id}))}),li=(label,items,btns,sub,empty)=>({k:'list',label,sub,empty,items,btns:btns.map(([t,id])=>({t,id}))}),tx=(label,text,sub)=>({k:'text',label,text,sub});
+const ps=(label,k,opts,sub)=>sel(label,'pref:'+k,P[k],opts,sub),pw=(label,k,sub)=>sw(label,'pref:'+k,P[k]==='on',sub);
+let custom='',roots=[];
+function settings(v){setOpen=v;closeMenu();hideHov();if(!v)R.settings(null);else{const e=def.engine,m=pick(e,def.model[e]),cmd=P.sendKey==='cmd',agent=[sel('기본 엔진','engine',e,Object.keys(ENG).map(k=>[ENG[k],k]),'새 대화가 이 엔진으로 시작'),sel('기본 모델','model',m.id,MODELS[e].map(x=>[x.t,x.id]))];
+ if(m.ef.length)agent.push(sel('생각 수준','effort',def.effort[e],m.ef.map(x=>[EF[x],x])));
+ agent.push(ps('작업 범위','access',[['작업 폴더에서 고치기','edit'],['읽기만','read']],'읽기만이면 Claude 는 계획 모드, Codex 는 읽기 전용으로 실행'),pw('대답 고르기 버튼','picks','끄면 AI 에게 고를 거리도 요청하지 않음'),pw('기억 쓰기','memory','취향과 자주 하는 일을 기억 파일에 적고 읽음'),bt('기억 파일',[['열기','memory']],'~/Library/Application Support/Retto/assistant/home/memory.md'),{k:'area',label:'내 지시문',id:'instructions',value:custom,sub:'모든 대화의 지시문 끝에 붙임. 레토 기본 규칙과 부딪히면 기본 규칙이 우선',ph:'예: 답은 세 줄 안으로. 코드는 TypeScript 로.'});
+ const pet=PET.map(([title,rs],a)=>({id:'retto'+a,title:'레토 '+title,rows:rs.flatMap(([label,opts,z],b)=>z.act?[bt(label,opts.map((t,i)=>[t,`m:${a}.${b}.${i}`]))]:z.flip?opts.map((t,i)=>sw(t,`m:${a}.${b}.${i}`,z.flip[i])):[sel(label,`m:${a}`,`${b}.${z.on}`,opts.map((t,i)=>[t,`${b}.${i}`])),...(z.more?[sel('말풍선 글자 크기',`m:${a}`,`${b}.${z.moreOn+100}`,z.more.map((t,i)=>[t,`${b}.${i+100}`]))]:[])])}));
+ R.settings({sections:[
+ {id:'general',title:'일반',rows:[ps('보내기 키','sendKey',[['엔터','enter'],['⌘엔터','cmd']],'고르지 않은 키는 줄바꿈. 시프트+엔터는 늘 줄바꿈'),pw('Esc 로 답 멈추기','escStops','입력칸에서 Esc 를 누르면 답하던 걸 멈춤'),pw('보낼 때 맨 아래로','scrollOnSend','위로 올려 읽던 중이어도 보내면 최신 메시지로 이동'),ps('답이 끝나면 알림','notify',[['끄기','off'],['소리','sound'],['맥 알림','banner']],'다른 대화를 보거나 창이 뒤에 있을 때만')]},
+ {id:'look',title:'모양',rows:[ps('대화 폭','width',[['좁게','narrow'],['보통','normal'],['넓게','wide']]),ps('글자 크기','textSize',[['작게','small'],['보통','normal'],['크게','large']],'대화 글에만 적용'),ps('배경 시간대','timeOfDay',[['자동','auto'],...['아침','낮','노을','밤'].map(t=>[t,t])],'자동이면 지금 시각을 따름'),pw('메시지 시각','timestamps','말풍선 아래 보낸 시각'),pw('타자 효과','typing','끄면 답이 한 번에 보임'),pw('작업 줄 펼쳐 두기','tasks','AI 가 한 작업 목록을 처음부터 펼침'),ps('대화 길이 고리','ring',[['항상','always'],['50% 넘을 때만','half']])]},
+ {id:'agent',title:'에이전트',rows:agent},
+ {id:'link',title:'연결',rows:[...Object.keys(ENG).map(k=>sel(ENG[k]+' 로그인','auth:'+k,auth[k],[['구독 계정','subscription'],['API 키','apiKey']],auth[k]==='apiKey'?(hasKey[k]?'API 키로 실행':'키가 없어 구독 계정으로 실행'):'이 맥에 로그인된 구독 계정으로 실행')),bt('API 키',[['키 넣기, 바꾸기','apikey']],'','이 맥의 키체인에만 저장'),tx('GitHub 계정','rehyundesign','gh 에 로그인된 계정. 이 계정이 주인인 레포만 고침'),tx('읽기 범위','GitHub 전체')]},
+ {id:'git',title:'작업 폴더와 Git',rows:[li('고칠 수 있는 레포',[{t:'rehyundesign/homebrew-retto',s:'~/Documents/homebrew-retto'},{t:'rehyundesign/retto',s:'~/Documents/retto'}],[['다시 찾기','rescan']],'아래 폴더에서 두 단계 안쪽까지 찾은 내 레포'),li('레포 찾는 폴더',[...['Documents','Developer','Projects','code','src','orca/workspaces','GitHub'].map(t=>({t:'~/'+t,s:'기본'})),...roots.map((t,i)=>({t,s:'추가함',x:'rootRemove:'+i}))],[['폴더 더하기…','rootAdd']]),tx('브랜치 이름','retto/<대화 제목>-<ID 4자>','대화마다 따로 만듦. push 와 합치기는 직접'),bt('작업 폴더 위치',[['열기','worktrees']],'~/Library/Application Support/Retto/assistant/worktrees')]},
+ {id:'tools',title:'도구',rows:[li('MCP 서버',[{t:'github',s:'Claude'},{t:'notion',s:'Claude'}],[['Claude 설정 파일','mcpClaude'],['Codex 설정 파일','mcpCodex']],'Claude, Codex 전역 설정에 적힌 서버. 레토 대화에서도 같이 씀'),li(`스킬 ${SKILLS.length}개`,SKILLS.map(([t,x])=>({t,s:x})),[['스킬 폴더','skillsFolder']],'입력칸 맨 앞에 / (Codex 는 $) 를 치면 부를 수 있음'),li('하위 에이전트 3개',['designer','planner','writer'].map(t=>({t})),[['에이전트 폴더','agentsFolder']],'~/.claude/agents 의 에이전트. Claude 대화에서 씀')]},
+ {id:'history',title:'대화 기록',rows:[ps('오래된 대화 정리','cleanup',[['안 함','never'],['30일','30'],['90일','90']],'창을 열 때마다 정리. 목록에서만 빼고 기록 파일은 남김'),bt('기록 폴더',[['열기','logs']],'~/Library/Application Support/Retto/assistant/logs','대화마다 파일 하나'),bt('첨부 폴더',[['열기','attachments']],'~/Library/Application Support/Retto/assistant/attachments')]},
+ ...pet,{id:'retto2',title:'Slack',rows:[bt('Slack 설정 · 연결됨',[['열기','slack']])]},
+ {id:'keys',title:'단축키',rows:[{k:'keys',label:'단축키',items:[['보내기',cmd?'⌘ 엔터':'엔터'],['줄바꿈',cmd?'엔터, 시프트 엔터':'시프트 엔터'],['새 대화','⌘ N'],['설정 열기','⌘ ,'],['답 멈추기','Esc'],['스킬 부르기','/ (Codex 는 $)'],['파일, 링크 옆에서 보기','클릭'],['파일, 링크 브라우저로 열기','⌘ 클릭'],['창 닫기','⌘ W']].map(([t,key])=>({t,key}))}]},
+ {id:'about',title:'정보',rows:[tx('레토 버전','0.12.3'),tx('실행 위치','~/Library/Application Support/Retto/assistant/home','AI 는 이 폴더에서 실행')]}]})}
+ chrome()}
+async function set(id,v){const [k,...rest]=id.split(':'),a=rest.join(':'),e=def.engine;
+ if(k==='instructions'){custom=v||'';return}
+ if(k==='pref'){let ok=true;if(a==='cleanup'&&v!=='never'){const old=convs.filter(c=>c.up<Date.now()-v*DAY&&c.id!==cur&&!(run&&run.id===c.id));
+   ok=await ask(`${v}일 넘은 대화를 목록에서 뺄까요?`,(old.length?`지금 ${old.length}개가 목록에서 빠져요. `:'지금 빠질 대화는 없어요. ')+'기록 파일은 남지만 앱에서 이어서 대화할 수는 없어요. 앞으로도 창을 열 때마다 같은 기준으로 정리해요.',['정리 켜기','취소'])===0;if(ok){convs=convs.filter(c=>!old.includes(c));pushList()}}
+  if(ok){P[a]=v;if(a==='timeOfDay')mark('sTime',v==='auto'?'자동':v);pushPrefs();pushChat();pushLive()}}
+ else if(k==='engine')def.engine=v;
+ else if(k==='model'){def.model[e]=v;if(!pick(e,v).ef.includes(def.effort[e]))def.effort[e]='medium'}
+ else if(k==='effort')def.effort[e]=v;
+ else if(k==='auth'){if(v==='apiKey'&&!hasKey[a])await keys();else auth[a]=v}
+ else if(k==='apikey')await keys();
+ else if(k==='rootAdd'){if(!roots.length)roots.push('~/Desktop/작업')}
+ else if(k==='rootRemove')roots.splice(+a,1);
+ else if(k==='rescan')note('다시 찾기','레포 2개를 찾았어요.');
+ else if(k==='slack')note('Slack 설정','앱에서는 Slack 설정 창이 따로 열려요.');
+ else if(k==='m'){const q=(v?a+'.'+v:a).split('.').map(Number),row=PET[q[0]][1][q[1]],z=row[2],i=q[2];if(z.flip)z.flip[i]=!z.flip[i];else if(z.act)row[1][i]=[['레토 숨기기','레토 보이기'],['클릭 통과 켜기','클릭 통과 끄기']][i].find(t=>t!==row[1][i]);else if(i>=100)z.moreOn=i-100;else z.on=i}
+ else note('파일이나 폴더 열기','앱에서는 Finder나 편집 앱에서 열려요.');
+ if(setOpen)settings(true);else chrome()}
+
+/* 맥 메뉴, 확인 창, 알림 */
+function menu(items,x,y){const m=$('menu');m.innerHTML=items.map((i,n)=>i==='-'?'<hr>':i.h?`<p>${i.h}</p>`:`<button role="menuitem" data-n="${n}"${i.on?' class="on"':''}${i.off?' disabled':''}>${i.t}</button>`).join('');m.hidden=false;
+ m.style.left=Math.max(8,Math.min(x,innerWidth-m.offsetWidth-8))+'px';m.style.top=Math.max(8,Math.min(y,innerHeight-m.offsetHeight-8))+'px';m.onclick=e=>{const b=e.target.closest('button');if(!b||b.disabled)return;closeMenu();items[b.dataset.n].go()}}
+function closeMenu(){$('menu').hidden=true}
+function modelMenu(){if(!$('menu').hidden)return closeMenu();const c=now(),e=eng(),m=pick(e,mod()),its=[],put=(en,mo,ef)=>{def.engine=en;def.model[en]=mo;def.effort[en]=ef;if(c){if(!c.started)c.engine=en;c.model=mo;c.effort=ef}skills();chrome();inp.focus()};
+ for(const k in ENG){its.push({h:ENG[k]});MODELS[k].forEach(x=>its.push({t:x.t,on:k===e&&x===m,off:!!c&&c.started&&k!==e,go:()=>put(k,x.id,x.ef.includes(eff())?eff():'medium')}))}
+ if(m.ef.length){its.push('-',{h:'생각 수준'});m.ef.forEach(x=>its.push({t:EF[x],on:x===eff(),go:()=>put(e,m.id,x)}))}
+ const b=$('model').getBoundingClientRect();menu(its,b.left,b.bottom+4)}
+function rowMenu(id,x,y){menu([{t:'기록 파일 보기',go:()=>note('기록 파일 보기','앱에서는 Finder에서 이 대화의 기록 파일이 보여요.')},{t:'작업 폴더 열기',go:()=>!get(id).folder?beep():note('작업 폴더 열기','앱에서는 Finder에서 작업 폴더가 열려요.')},{t:'목록에서 지우기(기록은 남음)',off:!!run&&run.id===id,go:()=>{convs=convs.filter(c=>c.id!==id);unread.delete(id);if(cur===id)openChat(convs[0]?convs[0].id:null);else pushList()}}],x,y)}
+function ask(title,text,btns,extra){const d=$('dlg');d.className=extra?'wide':'';d.innerHTML=`<h2>${title}</h2><p>${text}</p>${extra||''}<div class="bt">${btns.map((b,i)=>`<button data-b="${i}"${i?'':' autofocus'}>${b}</button>`).join('')}</div>`;d.returnValue='';d.showModal();
+ return new Promise(ok=>{d.onclick=e=>{const b=e.target.closest('[data-b]');if(b)d.close(b.dataset.b)};d.onclose=()=>ok(d.returnValue===''?btns.indexOf('취소'):+d.returnValue)})}
+async function keys(){const n=await ask('연결 설정','기본은 각 프로그램에 로그인된 구독 계정이에요. API 키를 고르면 그 키로 돌아요. 키는 이 맥의 키체인에만 저장해요. 키 칸을 비워 두면 저장된 키를 그대로 둬요.',['저장','취소','저장된 키 지우기'],Object.keys(ENG).map(k=>`<div class="k"><b>${ENG[k]}</b><select data-a="${k}" aria-label="${ENG[k]} 로그인 방식"><option value="subscription">구독 로그인</option><option value="apiKey"${auth[k]==='apiKey'?' selected':''}>API 키</option></select><input type="password" autocomplete="off" data-k="${k}" aria-label="${ENG[k]} API 키" placeholder="${hasKey[k]?'저장된 키 있음':k==='claude'?'sk-ant-...':'sk-...'}"></div>`).join('')+'<p style="color:#A5432F">목업이라 진짜 키는 넣지 마세요. 아무 글자나 넣으면 돼요.</p>');
+ for(const k in ENG){if(n===0){if($('dlg').querySelector(`[data-k=${k}]`).value.trim())hasKey[k]=true;auth[k]=$('dlg').querySelector(`[data-a=${k}]`).value}else if(n===2){hasKey[k]=false;auth[k]='subscription'}}$('dlg').innerHTML=''}
+let noteT;function note(t,x){const n=$('note');n.innerHTML=`<b>${esc(t)}</b>${esc(x)}`;n.hidden=false;clearTimeout(noteT);noteT=setTimeout(()=>n.hidden=true,3500)}
+function beep(){try{const a=new AudioContext(),s=a.createOscillator(),g=a.createGain();g.gain.setValueAtTime(.08,a.currentTime);g.gain.exponentialRampToValueAtTime(.001,a.currentTime+.4);s.frequency.value=880;s.connect(g).connect(a.destination);s.start();s.stop(a.currentTime+.4)}catch(e){}}
+
+/* 입력칸 */
+inp.oninput=typed;
+inp.onkeydown=e=>{if(e.isComposing||e.keyCode===229)return;const open=!$('skills').hidden,hit=open?skills():[];
+ if(open&&(e.key==='ArrowDown'||e.key==='ArrowUp')){e.preventDefault();skillAt+=e.key==='ArrowDown'?1:-1;skills();return}
+ if(open&&!e.shiftKey&&(e.key==='Enter'||e.key==='Tab')){e.preventDefault();useSkill(hit[skillAt][0]);return}
+ if(e.key==='Escape'){if(!$('menu').hidden)closeMenu();else if(open){skillOff=true;skills()}else if(P.escStops==='on'&&run&&run.id===cur)stop();return}
+ if(e.key!=='Enter')return;if(P.sendKey==='cmd'?e.metaKey:!e.shiftKey){e.preventDefault();send(inp.value)}};
+$('send').onclick=()=>{run&&run.id===cur?stop():send(inp.value);inp.focus()};$('model').onclick=e=>{e.stopPropagation();modelMenu()};$('clip').onclick=()=>$('file').click();
+$('skills').onmousedown=e=>{e.preventDefault();const b=e.target.closest('[data-skill]');if(b)useSkill(b.dataset.skill)};
+$('foot').onclick=e=>{if(e.target.closest('[data-open]'))note('폴더 열기','앱에서는 Finder에서 이 폴더가 열려요.')};
+$('atts').onclick=e=>{const b=e.target.closest('[data-rm]');if(b){atts.splice(b.dataset.rm,1);chrome()}};
+let attN=0;
+async function attach(files,pasted){for(const f of files){const img=f.type.startsWith('image/'),name=pasted&&img?`붙여넣은 그림 ${atts.filter(a=>a.pasted).length+1}.png`:f.name,ext=name.includes('.')?name.split('.').pop().toUpperCase()+' 파일':'파일';
+  atts.push({name,kind:ext,pasted:pasted&&img,thumb:img?await new Promise(ok=>{const r=new FileReader();r.onload=()=>ok(r.result);r.readAsDataURL(f)}):undefined});const a=atts[atts.length-1];a.key=`첨부${++attN}/${name}`;FILES[a.key]=a.thumb?{att:1,img:a.thumb}:{att:1,text:f.size<3e5&&/^text\/|json|javascript|xml/.test(f.type)||/\.(md|txt|swift|py|ts|tsx|sh|yml|yaml|csv)$/i.test(name)?await f.text():undefined}}chrome();inp.focus()}
+$('file').onchange=e=>{attach([...e.target.files]);e.target.value=''};
+inp.onpaste=e=>{const f=[...e.clipboardData.files];if(f.length){e.preventDefault();attach(f,true)}};
+function drops(d){d.addEventListener('dragover',e=>{e.preventDefault();$('wrap').classList.add('drop')});d.addEventListener('dragleave',()=>$('wrap').classList.remove('drop'));d.addEventListener('drop',e=>{e.preventDefault();$('wrap').classList.remove('drop');attach([...e.dataTransfer.files])})}
+drops(document);document.addEventListener('mousedown',e=>{if(!e.target.closest('#menu,#model'))closeMenu()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&document.activeElement!==inp){if(!$('menu').hidden)closeMenu();else if(setOpen&&!$('dlg').open)settings(false)}});
+
+/* 웹 화면이 앱에 보내는 말 */
+addEventListener('message',e=>{if(e.source!==fr.contentWindow||!e.data)return;const m=e.data;
+ if(m.a==='ready'){R=fr.contentWindow.R;const d=fr.contentDocument;const st=d.createElement('style');st.textContent=DENSE;d.head.append(st);d.documentElement.classList.toggle('dense',dense);d.fonts.add(new fr.contentWindow.FontFace('Jua',juaBytes));links(d);drops(d);d.addEventListener('mousedown',closeMenu);d.addEventListener('contextmenu',v=>{last=[v.clientX,v.clientY]},true);pushPrefs();draft();sync();pushList();pushChat();chrome();inp.focus()}
+ else if(m.a==='select'){if(m.id===cur){settings(false);inp.focus()}else openChat(m.id)}
+ else if(m.a==='new')openChat(null);
+ else if(m.a==='toggle'){shut=!shut;autoShut=false;R.shut(shut);sync()}
+ else if(m.a==='gear')settings(!setOpen);else if(m.a==='setclose'){settings(false);inp.focus()}
+ else if(m.a==='set')set(m.id,m.v);else if(m.a==='send')send(m.text,true);
+ else if(m.a==='context'){const b=$('w').getBoundingClientRect();rowMenu(m.id,b.left+last[0]*.75,b.top+last[1]*.75)}
+ else if(m.a==='copy')fr.contentWindow.navigator.clipboard.writeText(m.text).catch(()=>{});
+ });let last=[0,0];
+
+/* 창 밖 조작줄과 창 크기 */
+function seg(id,opts,on,go){const box=$(id);opts.forEach(t=>{const b=document.createElement('button');b.textContent=t;b.setAttribute('aria-pressed',t===on);b.onclick=()=>{mark(id,t);go(t)};box.append(b)})}
+function mark(id,t){$(id).querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.textContent===t))}
+function setNext(v){nextErr=v;mark('sNext',v?'오류':'정상')}
+function size(w,h){hideHov();$('wrap').style.width=Math.max(560,w)+'px';$('wrap').style.height=Math.max(420,h)+'px';if(R)fold();sync()}
+const SIZE={'가장 작게':[560,420],'기본':[760,570],'넓게':[1100,720]};
+seg('sDense',['지금 앱','빽빽하게'],'빽빽하게',t=>density(t==='빽빽하게'));seg('sTime',['자동','아침','낮','노을','밤'],'자동',t=>{P.timeOfDay=t==='자동'?'auto':t;sync();if(setOpen)settings(true)});seg('sSize',Object.keys(SIZE),'기본',t=>size(...SIZE[t]));seg('sNext',['정상','오류'],'정상',t=>setNext(t==='오류'));$('reset').onclick=()=>location.reload();
+document.querySelectorAll('.grip').forEach(g=>g.onpointerdown=e=>{e.preventDefault();g.setPointerCapture(e.pointerId);const b=$('wrap').getBoundingClientRect(),x=e.clientX,y=e.clientY;$('wrap').classList.add('busyframe');mark('sSize','');
+ g.onpointermove=v=>size(b.width+(g.dataset.x?(v.clientX-x)*2:0),b.height+(g.dataset.y?(v.clientY-y)*2:0));g.onpointerup=()=>{g.onpointermove=null;$('wrap').classList.remove('busyframe')}});
+$('clip').innerHTML=I.clip;new ResizeObserver(sync).observe($('card'));density(true);size(760,570);fr.srcdoc=pageDoc;
 </script>
 </html>
