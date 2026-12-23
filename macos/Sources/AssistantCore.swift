@@ -52,6 +52,8 @@ struct AssistantEntry: Codable, Equatable {
     var detail: String? = nil
     /// 작업과 결과를 잇는 ID. Claude 는 도구 여러 개를 한꺼번에 부르고 결과를 나중에 몰아서 보낸다.
     var toolId: String? = nil
+    /// 다시 받기, 고쳐 보내기 표시. 화면은 이 줄 앞의 마지막 내 말과 그 답을 감추고 새 답으로 바꿈.
+    var rewind: Bool? = nil
 }
 
 struct AssistantConversation: Codable, Equatable {
@@ -68,6 +70,10 @@ struct AssistantConversation: Codable, Equatable {
     /// 마지막 답 기준 대화 길이(토큰)와 모델 한도.
     var contextUsed: Int? = nil
     var contextWindow: Int? = nil
+    /// 목록 맨 위 "고정" 묶음에 둠.
+    var pinned: Bool? = nil
+    /// 고정한 때. 고정 묶음 안 순서(끌어서 바꿈).
+    var pinnedAt: Double? = nil
     /// 이 대화가 레포를 고칠 때 쓰는 브랜치. 첫 실행 때 제목으로 정하고 바꾸지 않는다.
     var branch: String? = nil
     /// AI 가 실제로 쓴 모델 ID(Claude 시작 줄에서 읽음). 고른 모델(model)과 따로 둔다.
@@ -284,6 +290,105 @@ enum AssistantSettings {
         get { AssistantEngine(rawValue: UserDefaults.standard.string(forKey: "assistantEngine") ?? "") ?? .claude }
         set { UserDefaults.standard.set(newValue.rawValue, forKey: "assistantEngine") }
     }
+}
+
+// MARK: - 중계 서버(sub2api 등)
+
+/// Claude, Codex 설정 파일에 적힌 중계 서버. token 은 화면에 보이지 않고 사용량 조회에만 씀.
+struct AssistantRelay: Equatable {
+    var engine: AssistantEngine
+    var base: URL
+    var token: String?
+    var host: String { base.host ?? base.absoluteString }
+    /// 대시보드 주소. https 와 host, 포트만 씀.
+    var dashboardURL: URL {
+        var parts = URLComponents()
+        parts.scheme = "https"
+        parts.host = base.host
+        parts.port = base.port
+        return parts.url ?? base
+    }
+    /// sub2api 의 사용량 조회 주소. base 가 /v1 로 끝나면 그 뒤에 /usage.
+    var usageURL: URL {
+        base.path.hasSuffix("/v1") ? base.appendingPathComponent("usage") : base.appendingPathComponent("v1/usage")
+    }
+}
+
+/// ~/.claude/settings.json 의 env.ANTHROPIC_BASE_URL 과 ~/.codex/config.toml 의 model_provider 를 읽음.
+func assistantRelays(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> [AssistantRelay] {
+    var relays: [AssistantRelay] = []
+    if let data = try? Data(contentsOf: home.appendingPathComponent(".claude/settings.json")),
+       let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+       let env = object["env"] as? [String: Any],
+       let raw = env["ANTHROPIC_BASE_URL"] as? String, let base = URL(string: raw), base.host != nil {
+        let token = (env["ANTHROPIC_AUTH_TOKEN"] as? String) ?? (env["ANTHROPIC_API_KEY"] as? String)
+        relays.append(AssistantRelay(engine: .claude, base: base, token: token))
+    }
+    if let text = try? String(contentsOf: home.appendingPathComponent(".codex/config.toml"), encoding: .utf8) {
+        func value(_ line: Substring) -> String {
+            let raw = line.split(separator: "=", maxSplits: 1).last.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
+            return raw.trimmingCharacters(in: CharacterSet(charactersIn: "\""))
+        }
+        var provider: String?
+        var section = ""
+        var fields: [String: [String: String]] = [:]
+        for line in text.split(whereSeparator: \.isNewline) {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("[") { section = trimmed; continue }
+            guard let key = trimmed.split(separator: "=", maxSplits: 1).first?.trimmingCharacters(in: .whitespaces), trimmed.contains("=") else { continue }
+            if section.isEmpty && key == "model_provider" { provider = value(Substring(trimmed)) }
+            if section.hasPrefix("[model_providers.") {
+                let name = String(section.dropFirst("[model_providers.".count).dropLast()).trimmingCharacters(in: CharacterSet(charactersIn: "\""))
+                fields[name, default: [:]][key] = value(Substring(trimmed))
+            }
+        }
+        if let provider, let entry = fields[provider], let raw = entry["base_url"], let base = URL(string: raw), base.host != nil {
+            var token = entry["experimental_bearer_token"]
+            if token == nil, let name = entry["env_key"] { token = ProcessInfo.processInfo.environment[name] }
+            relays.append(AssistantRelay(engine: .codex, base: base, token: token))
+        }
+    }
+    return relays
+}
+
+/// sub2api /v1/usage 응답을 화면 줄로 바꿈. 모르는 모양이면 빈 목록.
+func assistantRelayUsageLines(_ data: Data) -> [String] {
+    guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [] }
+    func number(_ value: Any?) -> Double? { (value as? NSNumber)?.doubleValue }
+    func money(_ value: Double) -> String { String(format: "$%.2f", value) }
+    func tokens(_ value: Double) -> String { value >= 1_000_000 ? String(format: "%.1fM", value / 1_000_000) : value >= 1000 ? String(format: "%.0fk", value / 1000) : String(Int(value)) }
+    var lines: [String] = []
+    if let usage = object["usage"] as? [String: Any] {
+        if let today = usage["today"] as? [String: Any] {
+            var parts: [String] = []
+            if let total = number(today["total_tokens"]) { parts.append("토큰 " + tokens(total)) }
+            if let cost = number(today["actual_cost"]) ?? number(today["cost"]) { parts.append(money(cost)) }
+            if let requests = number(today["requests"]) { parts.append("요청 \(Int(requests))번") }
+            if !parts.isEmpty { lines.append("오늘: " + parts.joined(separator: ", ")) }
+        }
+        if let total = usage["total"] as? [String: Any], let cost = number(total["actual_cost"]) ?? number(total["cost"]) {
+            lines.append("누적: " + money(cost))
+        }
+    }
+    if let subscription = object["subscription"] as? [String: Any] {
+        for (label, used, limit) in [("하루", "daily_usage_usd", "daily_limit_usd"), ("한 주", "weekly_usage_usd", "weekly_limit_usd"), ("한 달", "monthly_usage_usd", "monthly_limit_usd")] {
+            if let u = number(subscription[used]), let l = number(subscription[limit]), l > 0 { lines.append("\(label) 한도: \(money(u)) / \(money(l))") }
+        }
+    }
+    if let limits = object["rate_limits"] as? [[String: Any]] {
+        for limit in limits {
+            if let window = limit["window"] as? String, let used = number(limit["used"]), let max = number(limit["limit"]), max > 0 {
+                let name = ["5h": "5시간", "1d": "하루", "7d": "7일"][window] ?? window
+                lines.append("\(name) 한도: \(money(used)) / \(money(max))")
+            }
+        }
+    }
+    if let quota = object["quota"] as? [String: Any], let remaining = number(quota["remaining"]) {
+        lines.append("남은 한도: " + money(remaining))
+    } else if let balance = number(object["balance"]) ?? number(object["remaining"]) {
+        lines.append("잔액: " + money(balance))
+    }
+    return lines
 }
 
 // MARK: - 개인 레포 찾기
@@ -1636,7 +1741,18 @@ func runAssistantSelfTest() -> Int32 {
     off.readOnly = true
     off.custom = "짧게 답해"
     let trimmed = assistantInstructions(owner: "o", repos: [], memoryPath: "/m", options: off)
-    let settingsOK = !trimmed.contains(assistantPickMarker) && !trimmed.contains("/m 에") && trimmed.contains("읽기만 하기")
+    let relayHome = FileManager.default.temporaryDirectory.appendingPathComponent("retto-relay-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: relayHome) }
+    try? FileManager.default.createDirectory(at: relayHome.appendingPathComponent(".claude"), withIntermediateDirectories: true)
+    try? FileManager.default.createDirectory(at: relayHome.appendingPathComponent(".codex"), withIntermediateDirectories: true)
+    try? #"{"env":{"ANTHROPIC_BASE_URL":"https://relay.example.com","ANTHROPIC_AUTH_TOKEN":"t1"}}"#.write(to: relayHome.appendingPathComponent(".claude/settings.json"), atomically: true, encoding: .utf8)
+    try? "model_provider = \"r\"\n[model_providers.r]\nbase_url = \"https://relay.example.com/v1\"\nexperimental_bearer_token = \"t2\"\n".write(to: relayHome.appendingPathComponent(".codex/config.toml"), atomically: true, encoding: .utf8)
+    let relays = assistantRelays(home: relayHome)
+    let usageSample = #"{"mode":"unrestricted","balance":12.5,"usage":{"today":{"total_tokens":2500000,"actual_cost":1.25,"requests":40},"total":{"actual_cost":30}}}"#
+    let relayOK = relays.count == 2 && relays[0].usageURL.absoluteString == "https://relay.example.com/v1/usage"
+        && relays[1].usageURL.absoluteString == "https://relay.example.com/v1/usage" && relays[1].token == "t2"
+        && assistantRelayUsageLines(Data(usageSample.utf8)) == ["오늘: 토큰 2.5M, $1.25, 요청 40번", "누적: $30.00", "잔액: $12.50"]
+    let settingsOK = relayOK && !trimmed.contains(assistantPickMarker) && !trimmed.contains("/m 에") && trimmed.contains("읽기만 하기")
         && trimmed.hasSuffix("짧게 답해") && trimmed.contains("할 수 있는 것")
         && assistantLaunch(engine: .claude, prompt: "a", sessionId: nil, repos: [], store: store,
                            instructions: "x", readOnly: true).arguments.contains("plan")
