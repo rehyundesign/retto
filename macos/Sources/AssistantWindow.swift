@@ -574,6 +574,11 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
     private var liveState = "생각 중"
     /// 보고 있지 않을 때 답이 끝난 대화. 목록에 살구색 점.
     private var unread: Set<String> = []
+    /// 허락을 기다리는 카드. 답하는 중인 대화에만 있다.
+    private var ask: AssistantAsk?
+    private var askBroker: AssistantAskBroker?
+    /// 대화마다 "계속 허용"한 범위. 레토를 끄면 없어진다.
+    private var askAlways: [String: Set<String>] = [:]
     private var sideShut = false
     /// 시간대를 손으로 바꿨으면 그 값. 비면 지금 시각을 따른다.
     private var timeOverride: String?
@@ -959,6 +964,9 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
         case "send":
             guard let text = message["text"] as? String, runningConversationId == nil else { NSSound.beep(); return }
             sendQuick(text)
+        case "ask":
+            guard let id = message["id"] as? String, let answer = AssistantAskAnswer(rawValue: message["v"] as? String ?? "") else { return }
+            askBroker?.answer(id, answer)
         case "copy":
             guard let text = message["text"] as? String else { return }
             NSPasteboard.general.clearContents()
@@ -1010,7 +1018,8 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
             let day = calendar.isDateInToday(date) ? "오늘" : calendar.isDateInYesterday(date) ? "어제" : "이전"
             let time = day == "오늘" ? rowTimeFormatter.string(from: date) : rowDateFormatter.string(from: date)
             return ["id": conversation.id, "t": conversation.title, "day": day, "tm": time,
-                    "busy": conversation.id == runningConversationId, "un": unread.contains(conversation.id),
+                    "busy": conversation.id == runningConversationId,
+                    "ask": conversation.id == runningConversationId && ask != nil, "un": unread.contains(conversation.id),
                     "ini": conversation.title.first.map { String($0).uppercased() } ?? "?"]
         }
         var payload: [String: Any] = ["items": items, "cur": current?.id ?? NSNull()]
@@ -1096,9 +1105,11 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
         suggestion = AssistantPrefs.on("ghost") && conversation.id != runningConversationId ? picks.first : nil
         updatePlaceholder()
         if !AssistantPrefs.on("picks") { picks = [] }
-        callPage("chat", ["id": conversation.id, "title": conversation.title, "home": false,
-                          "entries": pageEntries(entries), "running": conversation.id == runningConversationId,
-                          "picks": picks])
+        var payload: [String: Any] = ["id": conversation.id, "title": conversation.title, "home": false,
+                                      "entries": pageEntries(entries), "running": conversation.id == runningConversationId,
+                                      "picks": picks]
+        if conversation.id == runningConversationId, let ask { payload["ask"] = ask.page }
+        callPage("chat", payload)
     }
 
     private func pushLive() {
@@ -2323,23 +2334,54 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
             })
         environment[assistantTrashVariable] = trash?.directory.path
         let conversationId = conversation.id
+        if AssistantPrefs.get("access") != "read" {
+            var checker = AssistantAskChecker()
+            checker.ownFolders = [store.homeURL.path, worktreesPath]
+            // 문지기 폴더는 빼고 넘긴다. 허락받은 명령은 진짜 git, gh 로 돈다.
+            let open = assistantEnvironment(base: ProcessInfo.processInfo.environment, engine: engine, apiKey: nil)
+                .merging(environment.filter { ["RETTO_WORKTREES", "RETTO_BRANCH", "RETTO_REPO", "RETTO_BASE"].contains($0.key) }) { $1 }
+            askBroker = AssistantAskBroker(
+                home: store.homeURL, checker: checker, environment: open,
+                isCancelled: { [weak self] in self?.runner.stopped ?? true },
+                isAlways: { [weak self] in self?.askAlways[conversationId]?.contains($0) == true },
+                addAlways: { [weak self] in self?.askAlways[conversationId, default: []].insert($0) },
+                onChange: { [weak self] in self?.showAsk($0, conversationId: conversationId) },
+                onNote: { [weak self] text in
+                    guard let self, let conversation = self.conversation(conversationId) else { return }
+                    self.notice(text, role: .notice, conversation: conversation)
+                })
+        }
+        environment[assistantAskVariable] = askBroker?.directory.path
+        let asking = askBroker
         runner.run(executable: executable, launch: launch, environment: environment,
                    parse: engine == .claude ? parseClaudeStreamLine : parseCodexStreamLine,
                    onEvent: { [weak self] event in self?.handle(event, conversationId: conversationId) },
                    onExit: { [weak self] in
                        trash?.stop()
+                       asking?.stop()
+                       self?.askBroker = nil
                        self?.finishRun(conversationId: conversationId)
                    })
     }
 
-    /// 답이 끝났는데 보고 있지 않을 때. 설정에 따라 소리나 맥 알림.
-    private func notifyFinished(_ conversationId: String) {
+    /// 허락 카드가 뜨거나 없어질 때.
+    private func showAsk(_ next: AssistantAsk?, conversationId: String) {
+        ask = next
+        setLiveState(next == nil ? "명령 실행 중" : "허락 기다리는 중", conversationId: conversationId)
+        pushList()
+        if conversationId == current?.id { pushChat() }
+        guard next != nil, conversationId != current?.id || !window.isKeyWindow else { return }
+        notifyAway(conversationId, title: "레토가 허락을 기다려요")
+    }
+
+    /// 답이 끝났거나 허락을 기다리는데 보고 있지 않을 때. 설정에 따라 소리나 맥 알림.
+    private func notifyAway(_ conversationId: String, title: String) {
         switch AssistantPrefs.get("notify") {
         case "sound":
             NSSound(named: "Glass")?.play()
         case "banner":
             let content = UNMutableNotificationContent()
-            content.title = "레토 답이 끝났어요"
+            content.title = title
             content.body = conversation(conversationId)?.title ?? "대화"
             UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "retto-\(conversationId)", content: content, trigger: nil))
         default:
@@ -2360,7 +2402,7 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
         liveState = "생각 중"
         if !wasCurrent || !window.isKeyWindow {
             unread.insert(conversationId)
-            notifyFinished(conversationId)
+            notifyAway(conversationId, title: "레토 답이 끝났어요")
         }
         conversations = store.list()
         pushList()
@@ -2566,6 +2608,14 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
                 liveText = "다음 회의록은 product-manager 레포의 meetings 폴더에서 찾을게요."
             }
         }
+        // --ask: 허락 카드가 뜬 모습. --running 과 같이 쓴다.
+        if arguments.contains("--ask") {
+            liveState = "허락 기다리는 중"
+            ask = AssistantAsk(id: "1", why: "내려받은 회의록을 문서 폴더로 모으려고 해요.", plan: AssistantAskPlan(
+                title: "3개를 옮길까요?", command: "mv 회의록-1220.md 회의록-1221.md 회의록-1222.md ~/Documents/회의록/",
+                details: ["놓을 곳: ~/Documents/회의록", "~/Downloads/회의록-1220.md", "~/Downloads/회의록-1221.md", "~/Downloads/회의록-1222.md"],
+                alwaysScope: "~/Documents, ~/Downloads 안에서 옮기기", action: .move([])))
+        }
         updateChrome()
         applyTimeColors()
         spin(until: { pageReady }, timeout: 15)
@@ -2632,7 +2682,7 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
 }
 
 /// 예시 대화로 창을 그려 PNG 로 남긴다. 실제 기록은 건드리지 않는다.
-/// `--assistant-preview <png> [--home] [--running] [--typing] [--shut] [--unread] [--slash] [--attach] [--tab] [--time 밤] [--repo <폴더>] [--base <ref>]`
+/// `--assistant-preview <png> [--home] [--running] [--typing] [--shut] [--unread] [--slash] [--attach] [--tab] [--ask] [--time 밤] [--repo <폴더>] [--base <ref>]`
 func renderAssistantPreview(to path: String) -> Int32 {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("retto-assistant-preview-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: root) }

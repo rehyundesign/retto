@@ -119,6 +119,12 @@ code{font:16px/1.55 ui-monospace,Menlo,monospace}.bub :not(pre)>code{background:
 .now .who{left:42px;top:-20px;height:36px;line-height:36px;padding:0 21px;border-radius:18px;font-size:17.3px}.now .who svg{width:18px;height:18px;top:-8px}.now .who svg:first-child{left:7px}.now .who svg:nth-child(2){right:7px}
 .now strong{color:#B3553A}.live .bub{cursor:pointer}
 .done .bub:before{animation:jig .6s var(--spring)}@keyframes jig{30%{transform:scale(1.018,.965)}60%{transform:scale(.994,1.015)}}
+/* 허락 카드 */
+.rowb.wait .st{background:#E39C3B!important;animation:none}
+.askc{align-self:stretch;margin-top:14px;padding:13px 16px 15px;background:#FFF4DC;border-radius:18px;box-shadow:0 0 0 2px #E9B96A;font-size:16px;line-height:1.45;color:#4A3827}
+.askc h3{margin:0 0 7px;font-size:17.3px;font-weight:700}.askc p{margin:0 0 9px;font-size:15px;overflow-wrap:anywhere}
+.askc pre{margin:0 0 8px;padding:7px 11px;background:#F1E7CB;border-radius:9px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:190px;overflow-y:auto;font:14.7px/1.4 ui-monospace,Menlo,monospace;-webkit-user-select:text;user-select:text}
+.askc div{display:flex;flex-wrap:wrap;gap:7px}.askc button{padding:5px 14px 6px;border-radius:11px;font-size:15.3px;font-weight:600;background:#F3E4BF;color:#4A3827;box-shadow:0 2px 0 #E0CB9B}.askc button:disabled{opacity:.55}.askc .yes{background:#A9CF86;color:#2F4A1C;box-shadow:0 2px 0 #8DB266}
 /* 작업 줄 */
 details{align-self:flex-start;margin:14px 0 2px 8px;font-size:16px;max-width:90%}
 summary{cursor:pointer;list-style:none;display:flex;gap:9px;align-items:center}summary::-webkit-details-marker{display:none}
@@ -239,9 +245,9 @@ function drawList(fx){const box=$('list'),w=$('q').value.trim().toLowerCase();bo
  S.items.forEach(c=>{if(w&&!c.t.toLowerCase().includes(w))return;
   if(last!==c.day){const h=document.createElement('div');h.className='day';h.textContent=last=c.day;box.append(h)}
   const b=document.createElement('button');const on=c.id===S.cur;
-  b.className='rowb'+(on?' on':'')+(on&&fx==='pick'?' pop0':'')+(c.busy?' busy':'')+(c.un&&!c.busy?' un':'');
+  b.className='rowb'+(on?' on':'')+(on&&fx==='pick'?' pop0':'')+(c.busy?' busy':'')+(c.ask?' wait':'')+(c.un&&!c.busy?' un':'');
   b.style.setProperty('--i',n++);b.title=c.t;if(on)b.setAttribute('aria-current','true');
-  b.setAttribute('aria-label',c.t+', '+c.tm+(c.busy?', 답하는 중':c.un?', 안 읽은 답 있음':''));
+  b.setAttribute('aria-label',c.t+', '+c.tm+(c.ask?', 허락 기다리는 중':c.busy?', 답하는 중':c.un?', 안 읽은 답 있음':''));
   b.innerHTML=`<i class="st"></i><span class="ini">${esc(c.ini)}</span><span class="nm">${esc(c.t)}</span><time>${esc(c.tm)}</time>`;
   b.onclick=()=>post('select',{id:c.id});b.oncontextmenu=e=>{e.preventDefault();post('context',{id:c.id})};box.append(b)});
  $('none').hidden=n>0||!w}
@@ -252,7 +258,7 @@ const nearBottom=()=>log.scrollHeight-log.scrollTop-log.clientHeight<60;
 const end=()=>{log.scrollTop=log.scrollHeight;$('latest').hidden=true};
 log.addEventListener('scroll',()=>{follow=nearBottom();if(follow)$('latest').hidden=true});
 $('latest').onclick=()=>{follow=true;end()};
-function home(){return `<div class="hi"><h2>오늘은 뭐부터 해 볼까요?</h2><p>개인 레포는 고칠 수 있고, GitHub 전체는 읽을 수 있어요.</p><div class="let">${[['pr','내 레포에 열린 PR 있어?'],['list','어제 한 일을 커밋으로 정리해 줘'],['find','최근에 고친 레포 알려 줘']].map(([k,q])=>`<button class="clay" data-q="${esc(q)}"><span class="t">${ICON[k]||''}</span><span>${esc(q)}</span></button>`).join('')}</div></div>`}
+function home(){return `<div class="hi"><h2>오늘은 뭐부터 해 볼까요?</h2><p>개인 레포는 바로 고치고, 다른 폴더나 GitHub에 올리는 일은 물어보고 해요.</p><div class="let">${[['pr','내 레포에 열린 PR 있어?'],['list','어제 한 일을 커밋으로 정리해 줘'],['find','최근에 고친 레포 알려 줘']].map(([k,q])=>`<button class="clay" data-q="${esc(q)}"><span class="t">${ICON[k]||''}</span><span>${esc(q)}</span></button>`).join('')}</div></div>`}
 function bubble(e,i,o){const d=document.createElement('div');d.className='msg '+(e.r==='me'?'me':'ai')+(o.now?' now':'')+(o.old?' old':'')+(o.done?' done':'');
  let h='<div class="bub clay">';
  if(e.r==='me'){h+=esc(e.x).replace(/\n/g,'<br>');(e.files||[]).forEach(f=>{h+=f.thumb?`<img class="thumb" src="${esc(f.thumb)}" alt="${esc(f.name)}">`:`<span class="file clay"><i></i><span><b>${esc(f.name)}</b>${esc(f.kind)}</span></span>`})}
@@ -294,6 +300,12 @@ function chat(d){
  if(d.running&&!liveOnEntry){const b=document.createElement('div');b.className='msg ai now live'+(hadLive?' old':'');b.id='live';b.innerHTML='<div class="bub clay">'+tag(L.state,'go')+'<div class="body"></div></div>';col.append(b);paintLive()}
  hadLive=!!d.running;
  if(!d.running&&!stopped&&nowIdx>=0&&d.picks&&d.picks.length){const p=document.createElement('div');p.className='picks';d.picks.forEach(t=>{const b=document.createElement('button');b.className='toy clay';b.dataset.q=t;b.textContent=t;p.append(b)});col.append(p)}
+ // 허락 카드. 새 카드는 놓치지 않게 맨 아래로 내린다.
+ if(d.running&&d.ask){const a=d.ask,b=document.createElement('div');b.className='askc';b.setAttribute('role','group');b.setAttribute('aria-label','허락 필요');
+  b.innerHTML=`<h3>${esc(a.title)}</h3>${a.details.length?`<pre>${esc(a.details.join('\n'))}</pre>`:''}<p>실행할 명령</p><pre>${esc(a.cmd)}</pre>${a.why?`<p>레토가 적은 까닭: ${esc(a.why)}</p>`:''}${a.always?`<p>"계속 허용"은 이 대화에서 ${esc(a.always)}에만 적용돼요.</p>`:''}<div><button class="yes" data-ask="yes">허용</button>${a.always?'<button data-ask="always">이 대화에서 계속 허용</button>':''}<button data-ask="no">거절</button></div>`;
+  col.append(b);if(askId!==a.id){askId=a.id;askAt=Date.now();follow=true}
+  // 앞 카드를 두 번 눌러 새 카드까지 누르는 일이 없게 잠깐 꺼 둔다.
+  const bs=b.querySelectorAll('button'),left=600-(Date.now()-askAt);if(left>0){bs.forEach(x=>x.disabled=true);setTimeout(()=>bs.forEach(x=>x.disabled=false),left)}}
  if(follow)end();else{log.scrollTop=keep;if(log.scrollHeight-log.clientHeight-keep>60)$('latest').hidden=false}}
 
 // 써지는 중인 답: 한 글자씩, 문장 끝에서 쉬고, 눌렀거나 "동작 줄이기"면 바로 다 보인다.
@@ -310,7 +322,9 @@ function tick(){timer=null;const t=L.text;if(!$('live')||shown>=t.length)return;
  if(shown<t.length)timer=setTimeout(tick,delay)}
 function live(d){if(L.text.startsWith(d.text))shown=Math.min(shown,d.text.length);else if(!d.text.startsWith(L.text.slice(0,shown)))shown=0;L=d;if(reduce.matches||!P.typing)shown=L.text.length;paintLive();if(!timer)timer=setTimeout(tick,26)}
 
+let askId=null,askAt=0;
 col.addEventListener('click',e=>{const t=e.target,lv=$('live');
+ const ak=t.closest('[data-ask]');if(ak){ak.closest('.askc').querySelectorAll('button').forEach(b=>b.disabled=true);post('ask',{id:askId,v:ak.dataset.ask});return}
  if(lv&&lv.contains(t)&&L.text&&shown<L.text.length){shown=L.text.length;paintLive()}
  const a=t.closest('a[data-href]');if(a){e.preventDefault();post('link',{url:a.dataset.href});return}
  const q=t.closest('[data-q]');if(q){post('send',{text:q.dataset.q});return}
