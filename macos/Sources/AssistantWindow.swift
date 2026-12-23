@@ -2311,11 +2311,25 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
         environment["RETTO_REPO"] = picked?.path
         environment["RETTO_READONLY"] = AssistantPrefs.get("access") == "read" ? "1" : nil
         environment["RETTO_BASE"] = picked == nil ? nil : conversation.baseRef
+        // 앱 지우기 부탁을 받는 자리. 읽기만 설정이면 열지 않는다.
+        let trash = AssistantPrefs.get("access") == "read" ? nil : AssistantTrashBroker(
+            home: store.homeURL,
+            isCancelled: { [weak self] in self?.runner.stopped ?? true },
+            onLate: { [weak self] message in
+                guard let self, let conversation = self.conversation(original.id) else { return }
+                self.store.append(AssistantEntry(at: Date().timeIntervalSince1970, role: .assistant, text: message,
+                                                 engine: engine), to: conversation)
+                if self.current?.id == conversation.id { self.pushChat() }
+            })
+        environment[assistantTrashVariable] = trash?.directory.path
         let conversationId = conversation.id
         runner.run(executable: executable, launch: launch, environment: environment,
                    parse: engine == .claude ? parseClaudeStreamLine : parseCodexStreamLine,
                    onEvent: { [weak self] event in self?.handle(event, conversationId: conversationId) },
-                   onExit: { [weak self] in self?.finishRun(conversationId: conversationId) })
+                   onExit: { [weak self] in
+                       trash?.stop()
+                       self?.finishRun(conversationId: conversationId)
+                   })
     }
 
     /// 답이 끝났는데 보고 있지 않을 때. 설정에 따라 소리나 맥 알림.
