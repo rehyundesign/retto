@@ -1866,6 +1866,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         codexLiveStatusReader.stop()
         orcaChatStatusReader.stop()
+        assistantWindow?.killTools()
         clearDefaultsIfUninstalling()
     }
 

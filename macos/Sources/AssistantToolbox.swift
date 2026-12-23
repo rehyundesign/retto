@@ -1,0 +1,374 @@
+import AppKit
+import Foundation
+
+// 옆 보기 도구 탭의 일: 터미널(명령 실행), 변경(git 상태, 커밋, 되돌리기), 파일 찾기, 파일 안 글 찾기.
+// 사람이 직접 하는 일이라 AI 용 문지기(git, gh 감싸개)는 거치지 않는다. 화면에는 send 로만 알린다.
+// 어느 폴더에서 해도 되는지는 부르는 쪽(AssistantWindow)이 이 대화의 작업 폴더와 내 레포로 정해 넘긴다.
+
+/// UTF-8 조각을 이어 붙여 글자 중간에서 끊긴 바이트는 다음 조각과 합침.
+struct AssistantUTF8Stream {
+    private var pending = Data()
+    mutating func push(_ data: Data) -> String {
+        pending.append(data)
+        for cut in 0...min(3, pending.count) {
+            let end = pending.count - cut
+            if let text = String(data: pending.prefix(end), encoding: .utf8) {
+                pending = Data(pending.suffix(cut))
+                return text
+            }
+        }
+        // 깨진 바이트는 대체 글자로 바꾸고 비움.
+        return flush()
+    }
+
+    /// 남은 바이트를 모두 글자로(깨진 것은 대체 글자).
+    mutating func flush() -> String {
+        let text = String(decoding: pending, as: UTF8.self)
+        pending = Data()
+        return text
+    }
+}
+
+final class AssistantToolbox {
+    /// 화면에 보낼 함수 이름과 값. 늘 main 에서 부름.
+    var send: (String, Any) -> Void = { _, _ in }
+    private let git: URL?
+    private let environment: [String: String]
+    private let queue = DispatchQueue(label: "retto.toolbox", qos: .userInitiated, attributes: .concurrent)
+    /// 상태, 커밋, 되돌리기는 한 줄로 세움(index.lock 이 겹치지 않게).
+    private let gitQueue = DispatchQueue(label: "retto.toolbox.git", qos: .userInitiated)
+    private var terms: [String: Process] = [:]
+    private var cwds: [String: String] = [:]
+    /// 새 대화에서 시작한 명령이 대화 id 를 받은 뒤에도 그 id 로 알리도록 옛 열쇠를 새 열쇠로 이음.
+    private var renamed: [String: String] = [:]
+    /// 한 명령에서 화면으로 보내는 출력 한도. 넘으면 나머지는 버리고 알림.
+    static let outputLimit = 4_000_000
+
+    init(searchPath: String) {
+        git = assistantExecutable("git", searchPath: searchPath)
+        var env = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("GIT_") }
+        env["PATH"] = searchPath
+        env["PAGER"] = "cat"
+        env["GIT_PAGER"] = "cat"
+        env["GIT_TERMINAL_PROMPT"] = "0"
+        env["TERM"] = "dumb"
+        environment = env
+    }
+
+    // MARK: 터미널
+
+    func isRunning(_ key: String) -> Bool { terms[key]?.isRunning == true }
+
+    private func current(_ key: String) -> String { renamed[key] ?? key }
+
+    /// 새 대화가 id 를 받으면 그 대화의 터미널과 폴더 기억을 옮김.
+    func rekey(from old: String, to new: String) {
+        if let process = terms.removeValue(forKey: old) { terms[new] = process; renamed[old] = new }
+        if let folder = cwds.removeValue(forKey: old) { cwds[new] = folder }
+    }
+
+    /// 새 대화 화면을 새로 열 때 전에 쓰던 폴더 기억을 지움.
+    func forget(_ key: String) { if !isRunning(key) { cwds[key] = nil } }
+    func cwd(_ key: String, start: URL) -> String {
+        if let saved = cwds[key], FileManager.default.fileExists(atPath: saved) { return saved }
+        return start.path
+    }
+
+    /// 명령 한 줄을 로그인 셸로 실행. 입력은 받지 않음(대화형 프로그램은 안 됨). 끝나면 다음 폴더를 기억.
+    func run(key: String, command: String, start: URL) {
+        guard !isRunning(key) else { return }
+        let folder = cwd(key, start: start)
+        let marker = FileManager.default.temporaryDirectory.appendingPathComponent("retto-cwd-\(UUID().uuidString)")
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/zsh")
+        process.arguments = ["-lc", #"cd -- "$RETTO_START" 2>/dev/null; eval "$RETTO_CMD"; __retto_s=$?; pwd -P > "$RETTO_CWD_FILE" 2>/dev/null; exit $__retto_s"#]
+        var env = environment
+        env["RETTO_START"] = folder
+        env["RETTO_CMD"] = command
+        env["RETTO_CWD_FILE"] = marker.path
+        process.environment = env
+        process.currentDirectoryURL = URL(fileURLWithPath: folder)
+        process.standardInput = FileHandle.nullDevice
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.standardError = pipe
+        var stream = AssistantUTF8Stream()
+        var sent = 0
+        var cut = false
+        // 끝 알림은 출력을 끝까지(EOF) 읽고 프로세스도 끝난 뒤 한 번만 보냄. 둘 다 main 에서 바뀜.
+        var drained = false
+        var exited: (Int32, String?)?
+        var ended = false
+        weak let box = self
+        func deliver(_ text: String) {
+            guard let self = box, !cut, !text.isEmpty else { return }
+            sent += text.utf8.count
+            if sent > Self.outputLimit {
+                cut = true
+                self.send("termOut", ["k": self.current(key), "t": "\n(출력이 너무 길어 나머지는 생략했어요)\n"])
+            } else {
+                self.send("termOut", ["k": self.current(key), "t": text])
+            }
+        }
+        func finish() {
+            guard let self = box, !ended, let exit = exited else { return }
+            ended = true
+            // EOF 전에 끝을 알렸다면(뒤에 띄운 프로그램) 이후 출력도 계속 받음. 터미널 앱과 같은 동작.
+            let now = self.current(key)
+            if let next = exit.1, !next.isEmpty { self.cwds[now] = next }
+            if self.terms[now] === process { self.terms[now] = nil }
+            if drained { self.renamed[key] = nil }
+            self.send("termEnd", ["k": now, "code": Int(exit.0), "cwd": self.cwds[now] ?? folder])
+        }
+        pipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
+            let data = handle.availableData
+            let text = data.isEmpty ? stream.flush() : stream.push(data)
+            if data.isEmpty { handle.readabilityHandler = nil }
+            DispatchQueue.main.async {
+                guard self != nil else { return }
+                deliver(text)
+                if data.isEmpty { drained = true; if ended { self?.renamed[key] = nil } else { finish() } }
+            }
+        }
+        process.terminationHandler = { [weak self] finished in
+            let code = finished.terminationStatus
+            let next = (try? String(contentsOf: marker, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines)
+            try? FileManager.default.removeItem(at: marker)
+            DispatchQueue.main.async {
+                guard self != nil else { return }
+                exited = (code, next)
+                if drained { finish() }
+            }
+            // 뒤에 띄운 프로그램이 출력을 붙잡고 있으면 EOF 가 오지 않으니 1초 뒤에는 끝을 알림.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { if self != nil { finish() } }
+        }
+        do {
+            try process.run()
+            terms[key] = process
+            send("termStart", ["k": key, "cwd": folder])
+        } catch {
+            send("termEnd", ["k": key, "code": -1, "cwd": folder, "err": "명령을 시작하지 못했어요"])
+        }
+    }
+
+    /// 멈춤: 프로세스 묶음 전체(손자까지)에 Ctrl+C 를 보내고, 1.5초 뒤에도 돌면 끔.
+    /// Process 는 자식을 새 프로세스 묶음으로 띄우고, 비대화형 zsh 는 묶음을 새로 만들지 않음.
+    func stop(key: String) {
+        guard let process = terms[key], process.isRunning else { return }
+        let pid = process.processIdentifier
+        kill(-pid, SIGINT)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+            guard process.isRunning else { return }
+            kill(-pid, SIGTERM)
+        }
+    }
+
+    func stopAll() { terms.keys.forEach { stop(key: $0) } }
+
+    /// 앱을 끌 때: 기다리지 않고 묶음 전체를 바로 끔.
+    func killAll() {
+        for process in terms.values where process.isRunning { kill(-process.processIdentifier, SIGTERM) }
+    }
+
+    // MARK: git
+
+    private func runGit(_ folder: URL, _ arguments: [String], limit: Int = 8_000_000) -> (Int32, String, String) {
+        guard let git else { return (127, "", "git 을 찾지 못했어요") }
+        let process = Process()
+        process.executableURL = git
+        process.arguments = ["-C", folder.path] + arguments
+        // 경로 인자를 글자 그대로 읽게 함. 없으면 "app/[id]" 가 "app/i" 까지 맞음.
+        var env = environment
+        env["GIT_LITERAL_PATHSPECS"] = "1"
+        process.environment = env
+        process.standardInput = FileHandle.nullDevice
+        let out = Pipe(), err = Pipe()
+        process.standardOutput = out
+        process.standardError = err
+        guard (try? process.run()) != nil else { return (1, "", "git 을 실행하지 못했어요") }
+        var data = Data()
+        var errData = Data()
+        let group = DispatchGroup()
+        group.enter()
+        DispatchQueue.global().async { errData = err.fileHandleForReading.readDataToEndOfFile(); group.leave() }
+        while true {
+            let chunk = out.fileHandleForReading.availableData
+            if chunk.isEmpty { break }
+            if data.count < limit { data.append(chunk) }
+        }
+        process.waitUntilExit()
+        group.wait()
+        return (process.terminationStatus, String(decoding: data.prefix(limit), as: UTF8.self), String(decoding: errData, as: UTF8.self))
+    }
+
+    private func isRepo(_ folder: URL) -> Bool { runGit(folder, ["rev-parse", "--is-inside-work-tree"]).0 == 0 }
+
+    /// 기본 브랜치: origin 의 HEAD, 없으면 main, master 중 있는 것.
+    private func baseBranch(_ folder: URL) -> String? {
+        let (code, out, _) = runGit(folder, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"])
+        if code == 0, !out.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return out.trimmingCharacters(in: .whitespacesAndNewlines) }
+        for name in ["origin/main", "main", "origin/master", "master"] where runGit(folder, ["rev-parse", "--verify", "--quiet", name]).0 == 0 { return name }
+        return nil
+    }
+
+    /// 작업 폴더마다 브랜치, 바뀐 파일, 기본 브랜치보다 앞선 커밋.
+    func status(key: String, roots: [URL]) {
+        gitQueue.async { [weak self] in
+            guard let self else { return }
+            var repos: [[String: Any]] = []
+            for root in roots where self.isRepo(root) {
+                let branch = self.runGit(root, ["rev-parse", "--abbrev-ref", "HEAD"]).1.trimmingCharacters(in: .whitespacesAndNewlines)
+                let base = self.baseBranch(root)
+                var counts: [String: (Int, Int)] = [:]
+                for line in self.runGit(root, ["diff", "HEAD", "--numstat", "-z"]).1.split(separator: "\0") {
+                    let parts = line.split(separator: "\t", maxSplits: 2)
+                    if parts.count == 3 { counts[String(parts[2])] = (Int(parts[0]) ?? 0, Int(parts[1]) ?? 0) }
+                }
+                var files: [[String: Any]] = []
+                let entries = self.runGit(root, ["status", "--porcelain=v1", "-z", "-uall"]).1.split(separator: "\0", omittingEmptySubsequences: true)
+                var index = 0
+                while index < entries.count && files.count < 2000 {
+                    let entry = String(entries[index])
+                    index += 1
+                    guard entry.count > 3 else { continue }
+                    let code = String(entry.prefix(2))
+                    let rel = String(entry.dropFirst(3))
+                    // 이름 바꾸기는 다음 칸에 옛 이름이 옴.
+                    var old: String?
+                    if code.contains("R") || code.contains("C") {
+                        if index < entries.count, code.contains("R") { old = String(entries[index]) }
+                        index += 1
+                    }
+                    let count = counts[rel]
+                    var lines = count.map { [$0.0, $0.1] } ?? [0, 0]
+                    let url = root.appendingPathComponent(rel)
+                    // 줄 수는 2MB 이하 새 파일만 셈.
+                    if code == "??", ((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? .max) <= 2_000_000,
+                       let text = try? String(contentsOf: url, encoding: .utf8) {
+                        lines = [text.split(separator: "\n", omittingEmptySubsequences: false).count, 0]
+                    }
+                    var file: [String: Any] = ["p": url.path, "r": rel, "s": code, "a": lines[0], "d": lines[1]]
+                    if let old { file["o"] = old }
+                    files.append(file)
+                }
+                var commits: [[String: String]] = []
+                if let base {
+                    for line in self.runGit(root, ["log", "--format=%h%x09%s%x09%cr", "\(base)..HEAD", "-30"]).1.split(separator: "\n") {
+                        let parts = line.split(separator: "\t", maxSplits: 2).map(String.init)
+                        if parts.count == 3 { commits.append(["h": parts[0], "t": parts[1], "w": parts[2]]) }
+                    }
+                }
+                repos.append(["root": root.path, "name": root.lastPathComponent, "br": branch, "base": base ?? "", "files": files, "commits": commits])
+            }
+            DispatchQueue.main.async { self.send("gitInfo", ["k": key, "repos": repos]) }
+        }
+    }
+
+    /// 모두 담아 로컬 커밋. 커밋 훅이 있으면 그대로 돎.
+    func commit(key: String, root: URL, message: String, roots: [URL]) {
+        gitQueue.async { [weak self] in
+            guard let self else { return }
+            let added = self.runGit(root, ["add", "-A"])
+            var result = added
+            if added.0 == 0 { result = self.runGit(root, ["commit", "-m", message]) }
+            let text = (result.1 + result.2).trimmingCharacters(in: .whitespacesAndNewlines)
+            DispatchQueue.main.async {
+                self.send("gitDone", ["k": key, "ok": result.0 == 0, "t": String(text.suffix(4000))])
+                self.status(key: key, roots: roots)
+            }
+        }
+    }
+
+    /// 마지막 커밋에 그 경로가 파일로 있는지(폴더는 아님).
+    private func isFileInHead(_ root: URL, _ rel: String) -> Bool {
+        let (code, out, _) = runGit(root, ["cat-file", "-t", "HEAD:" + rel])
+        return code == 0 && out.trimmingCharacters(in: .whitespacesAndNewlines) == "blob"
+    }
+
+    /// 마지막 커밋에 그 경로가 있는지(되돌리면 내용이 돌아오는지).
+    func inHead(root: URL, rel: String, done: @escaping (Bool) -> Void) {
+        gitQueue.async { [weak self] in
+            let found = self?.isFileInHead(root, rel) == true
+            DispatchQueue.main.async { done(found) }
+        }
+    }
+
+    /// 파일 하나를 마지막 커밋대로. 마지막 커밋에 없는 파일은 담기를 풀고 휴지통으로 옮김(지우지 않음).
+    /// 이름을 바꾼 파일은 옛 이름(old)도 마지막 커밋대로 되살림.
+    func discard(key: String, root: URL, rel: String, old: String?, roots: [URL], done: @escaping (Bool) -> Void) {
+        gitQueue.async { [weak self] in
+            guard let self else { return }
+            var ok: Bool
+            if self.isFileInHead(root, rel) {
+                ok = self.runGit(root, ["restore", "--source=HEAD", "--staged", "--worktree", "--", rel]).0 == 0
+            } else {
+                _ = self.runGit(root, ["rm", "--cached", "-q", "--ignore-unmatch", "--", rel])
+                let url = root.appendingPathComponent(rel)
+                var folder: ObjCBool = false
+                if FileManager.default.fileExists(atPath: url.path, isDirectory: &folder), folder.boolValue {
+                    DispatchQueue.main.async { done(false) }
+                    return
+                }
+                ok = !FileManager.default.fileExists(atPath: url.path)
+                    || (try? FileManager.default.trashItem(at: url, resultingItemURL: nil)) != nil
+            }
+            if ok, let old, self.isFileInHead(root, old) {
+                ok = self.runGit(root, ["restore", "--source=HEAD", "--staged", "--worktree", "--", old]).0 == 0
+            }
+            DispatchQueue.main.async {
+                done(ok)
+                self.status(key: key, roots: roots)
+            }
+        }
+    }
+
+    // MARK: 파일 찾기
+
+    /// 폴더마다 파일 목록. git 레포면 무시 목록을 따름. 화면에는 실제 경로와 보여 줄 이름(레포/상대 경로).
+    func files(key: String, roots: [URL]) {
+        fileItems(roots: roots) { [weak self] items in self?.send("fileList", ["k": key, "items": items]) }
+    }
+
+    /// 파일 목록을 만들어 main 에서 done 으로 넘김(입력칸 @ 파일 넣기도 씀).
+    func fileItems(roots: [URL], done: @escaping ([[String]]) -> Void) {
+        queue.async { [weak self] in
+            guard let self else { return }
+            var items: [[String]] = []
+            for root in roots where items.count < 40_000 {
+                let label = root.lastPathComponent
+                if self.isRepo(root) {
+                    for rel in self.runGit(root, ["ls-files", "-co", "--exclude-standard", "-z"]).1.split(separator: "\0").prefix(40_000 - items.count) {
+                        items.append([root.appendingPathComponent(String(rel)).path, label + "/" + rel])
+                    }
+                } else if let walker = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.isRegularFileKey], options: [.skipsHiddenFiles, .skipsPackageDescendants]) {
+                    for case let url as URL in walker where items.count < 40_000 {
+                        guard (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else { continue }
+                        let rel = url.path.dropFirst(root.path.count + 1)
+                        items.append([url.path, label + "/" + rel])
+                    }
+                }
+            }
+            DispatchQueue.main.async { done(items) }
+        }
+    }
+
+    /// 파일 안 글 찾기(대소문자 무시, 글자 그대로). 결과는 300개까지.
+    func grep(key: String, query: String, roots: [URL]) {
+        queue.async { [weak self] in
+            guard let self else { return }
+            var items: [[String: Any]] = []
+            for root in roots where items.count < 300 && self.isRepo(root) {
+                let out = self.runGit(root, ["grep", "-n", "-I", "-i", "-F", "--no-color", "--untracked", "-z", "-e", query], limit: 2_000_000).1
+                for line in out.split(separator: "\n") where items.count < 300 {
+                    // -z 면 "파일\0줄\0글"
+                    let parts = line.split(separator: "\0", maxSplits: 2, omittingEmptySubsequences: false)
+                    guard parts.count == 3, let number = Int(parts[1]) else { continue }
+                    let rel = String(parts[0])
+                    items.append(["p": root.appendingPathComponent(rel).path, "r": root.lastPathComponent + "/" + rel, "n": number,
+                                  "t": String(parts[2].trimmingCharacters(in: .whitespaces).prefix(300))])
+                }
+            }
+            DispatchQueue.main.async { self.send("found", ["k": key, "q": query, "items": items, "more": items.count >= 300]) }
+        }
+    }
+}

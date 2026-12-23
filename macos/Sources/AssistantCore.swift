@@ -1190,6 +1190,75 @@ func assistantCompletionQuery(_ text: String, trigger: Character) -> String? {
     return String(text.dropFirst())
 }
 
+/// 대화를 마크다운 한 장으로. 내 말과 답은 제목으로 나누고, 작업은 목록, 오류는 인용. 작업 결과와 안내는 뺌.
+func assistantMarkdown(title: String, entries: [AssistantEntry]) -> String {
+    var out = "# \(title)\n"
+    let format = DateFormatter()
+    format.dateFormat = "yyyy-MM-dd HH:mm"
+    var listing = false
+    for entry in entries {
+        let text = entry.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        switch entry.role {
+        case .user:
+            out += "\n## 나 (\(format.string(from: Date(timeIntervalSince1970: entry.at))))\n\n\(text)\n"
+            for file in entry.attachments ?? [] { out += "\n첨부: `\(file)`\n" }
+            listing = false
+        case .assistant:
+            out += "\n## 레토\n\n\(text)\n"
+            listing = false
+        case .tool:
+            out += (listing ? "" : "\n") + "- 작업: \(text)\n"
+            listing = true
+        case .error:
+            out += "\n> 오류: \(text)\n"
+            listing = false
+        case .output, .notice: continue
+        }
+    }
+    return out
+}
+
+/// 입력칸 커서 앞의 "@글자" 를 찾음. @ 는 맨 앞이거나 빈칸 뒤에 있어야 함(메일 주소는 제외).
+/// range 는 @ 부터 커서까지(UTF-16), query 는 @ 뒤 글자.
+func assistantMentionQuery(_ text: String, cursor: Int) -> (range: NSRange, query: String)? {
+    let string = text as NSString
+    guard cursor <= string.length else { return nil }
+    var start = cursor
+    while start > 0 {
+        let unit = string.character(at: start - 1)
+        if let scalar = Unicode.Scalar(unit), CharacterSet.whitespacesAndNewlines.contains(scalar) { break }
+        start -= 1
+    }
+    guard start < cursor, string.character(at: start) == 64 else { return nil } // "@"
+    let query = string.substring(with: NSRange(location: start + 1, length: cursor - start - 1))
+    guard !query.contains("@"), query.count <= 120 else { return nil }
+    return (NSRange(location: start, length: cursor - start), query)
+}
+
+/// 파일 목록([실제 경로, 보여 줄 이름])에서 이름 앞부분, 이름 안, 경로 안, 글자 순서 차례로 맞는 것.
+func assistantFilterFiles(_ items: [[String]], query: String, limit: Int = 8) -> [[String]] {
+    let q = query.lowercased()
+    var scored: [(Int, Int, [String])] = []
+    for item in items where item.count == 2 {
+        let rel = item[1].lowercased()
+        let base = rel.split(separator: "/").last.map(String.init) ?? rel
+        let score: Int
+        if q.isEmpty { score = 3 }
+        else if base.hasPrefix(q) { score = 0 }
+        else if base.contains(q) { score = 1 }
+        else if rel.contains(q) { score = 2 }
+        else {
+            var wanted = q.makeIterator(), next = wanted.next()
+            for ch in rel where ch == next { next = wanted.next(); if next == nil { break } }
+            guard next == nil else { continue }
+            score = 3
+        }
+        scored.append((score, rel.count, item))
+        if q.isEmpty && scored.count >= limit { break }
+    }
+    return scored.sorted { $0.0 != $1.0 ? $0.0 < $1.0 : $0.1 < $1.1 }.prefix(limit).map(\.2)
+}
+
 /// 이름 앞부분이 맞는 것 먼저, 그다음 이름이나 설명에 들어 있는 것.
 func assistantFilterSkills(_ skills: [AssistantSkill], query: String, limit: Int = 8) -> [AssistantSkill] {
     let q = query.lowercased()
@@ -1791,6 +1860,10 @@ func runAssistantSelfTest() -> Int32 {
         && relays[1].usageURL.absoluteString == "https://relay.example.com/v1/usage" && relays[1].token == "t2"
         && assistantRelayUsageLines(Data(usageSample.utf8)) == ["오늘: 토큰 2.5M, $1.25, 요청 40번", "누적: $30.00", "잔액: $12.50"]
         && (assistantRelayUsageInfo(Data(usageSample.utf8))?["total"] as? Double) == 30
+        && assistantMentionQuery("이거 @READ", cursor: 8)?.query == "READ"
+        && assistantMentionQuery("me@mail", cursor: 7) == nil
+        && assistantMarkdown(title: "제목", entries: [AssistantEntry(at: 0, role: .user, text: "안녕"), AssistantEntry(at: 1, role: .tool, text: "명령 실행: ls"), AssistantEntry(at: 2, role: .assistant, text: "끝")]).contains("- 작업: 명령 실행: ls")
+        && assistantFilterFiles([["/a/README.md", "retto/README.md"], ["/a/x.swift", "retto/x.swift"]], query: "rdm").first?[0] == "/a/README.md"
         && ((assistantRelayUsageInfo(Data(usageSample.utf8))?["rest"] as? [String: Any])?["v"] as? Double) == 12.5
     let settingsOK = relayOK && !trimmed.contains(assistantPickMarker) && !trimmed.contains("/m 에") && trimmed.contains("읽기만 하기")
         && trimmed.hasSuffix("짧게 답해") && trimmed.contains("할 수 있는 것")
