@@ -155,7 +155,7 @@ if CommandLine.arguments.contains("--self-test-slack") {
 
 if let index = CommandLine.arguments.firstIndex(of: "--assistant-preview"), index + 1 < CommandLine.arguments.count {
     let app = NSApplication.shared
-    app.setActivationPolicy(.prohibited)
+    app.setActivationPolicy(.accessory)
     app.finishLaunching()
     exit(renderAssistantPreview(to: CommandLine.arguments[index + 1]))
 }

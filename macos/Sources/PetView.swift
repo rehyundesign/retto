@@ -1432,19 +1432,19 @@ final class RettoView: NSView {
             height: nameHeight
         )
 
+        // 고양이 귀 이름표. 알약 위 양쪽에 귀 두 개(레토의 숲 시안). 귀와 알약을 한 덩어리로 그림자 하나만 깐다.
         NSGraphicsContext.saveGraphicsState()
         let nameShadow = NSShadow()
         nameShadow.shadowColor = NSColor.black.withAlphaComponent(0.16)
         nameShadow.shadowBlurRadius = 4 * scale
         nameShadow.shadowOffset = NSSize(width: 0, height: -1 * scale)
         nameShadow.set()
-        let namePill = NSBezierPath(roundedRect: nameRect, xRadius: nameHeight / 2, yRadius: nameHeight / 2)
+        NSGraphicsContext.current?.cgContext.beginTransparencyLayer(auxiliaryInfo: nil)
         tone.background.withAlphaComponent(0.97).setFill()
-        namePill.fill()
+        NSBezierPath(roundedRect: nameRect, xRadius: nameHeight / 2, yRadius: nameHeight / 2).fill()
+        catEarPath(on: nameRect).fill()
+        NSGraphicsContext.current?.cgContext.endTransparencyLayer()
         NSGraphicsContext.restoreGraphicsState()
-        NSColor.white.withAlphaComponent(0.85).setStroke()
-        namePill.lineWidth = chromeStrokeWidth(scale)
-        namePill.stroke()
 
         if attentionCount > 0 {
             drawAttentionBadge(ribbon: ribbonRect, scale: scale)
@@ -1528,11 +1528,36 @@ final class RettoView: NSView {
 
     }
 
-    /// 이름표에 들어갈 이름: 이 멘트가 나온 섹션. 자르기는 폭으로만 한다.
+    /// 이름표 글: 앱 이름과 브랜치(모르면 폴더 이름). Slack 은 보낸 사람.
     private func sectionLabel() -> String {
-        let title = (liveTitle ?? payload?.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !title.isEmpty else { return payload?.project ?? "Claude Code" }
-        return title
+        petTagLabel(payload) { [weak self] cwd in self?.cachedBranch(cwd) }
+    }
+
+    /// 브랜치는 그리기마다 읽지 않고 10초 동안 다시 쓴다.
+    private var branchCache: [String: (branch: String?, at: Date)] = [:]
+    private func cachedBranch(_ cwd: String) -> String? {
+        if let hit = branchCache[cwd], Date().timeIntervalSince(hit.at) < 10 { return hit.branch }
+        let branch = gitBranchName(at: cwd)
+        branchCache[cwd] = (branch, Date())
+        return branch
+    }
+
+    /// 이름표 알약 위 귀 두 개. 귀 하나는 알약 높이의 54% 정사각형 안에 들고, 위로 23% 솟는다.
+    private func catEarPath(on rect: NSRect) -> NSBezierPath {
+        let side = rect.height * 14 / 26
+        let rise = rect.height * 6 / 26
+        let inset = rect.height * 5 / 26
+        let path = NSBezierPath()
+        for left in [rect.minX + inset, rect.maxX - inset - side] {
+            let top = rect.maxY + rise
+            let bottom = top - side
+            func point(_ x: CGFloat, _ y: CGFloat) -> NSPoint { NSPoint(x: left + x / 14 * side, y: top - y / 14 * side) }
+            path.move(to: NSPoint(x: left, y: bottom))
+            path.curve(to: point(7, 0), controlPoint1: point(1, 6), controlPoint2: point(4, 0))
+            path.curve(to: point(14, 14), controlPoint1: point(10, 0), controlPoint2: point(13, 6))
+            path.close()
+        }
+        return path
     }
 
     /// 말풍선 본문 글자 속성. 그리기와 "펼칠 필요가 있나" 판정이 같은 값을 봐야 한다.

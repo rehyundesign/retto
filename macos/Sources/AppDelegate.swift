@@ -24,6 +24,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let slack = SlackIntegration(readProbe: SlackReadProbe.fromArguments(CommandLine.arguments))
     private var slackSettings: SlackSettingsWindow?
     private var assistantWindow: AssistantWindow?
+    /// 대화 창 톱니바퀴 메뉴에 복사해 넣을 발바닥 메뉴 묶음(표시, 동작).
+    private var assistantSettingsSources: [NSMenuItem] = []
     private var slackMenuItem: NSMenuItem?
     /// 켤 때 스스로 정리한 것. 설정 창이 이걸 그대로 보여준다.
     private var tidyNotes: [String] = []
@@ -495,6 +497,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         menu.addItem(displayItem)
         behaviorItem.submenu = behaviorMenu
         menu.addItem(behaviorItem)
+        assistantSettingsSources = [displayItem, behaviorItem]
 
         // 여기부터 손볼 일 묶음. 평소에는 누를 일이 없는 항목들이다.
         menu.addItem(.separator())
@@ -549,7 +552,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     @objc private func showAssistant() {
-        if assistantWindow == nil { assistantWindow = AssistantWindow() }
+        if assistantWindow == nil {
+            let window = AssistantWindow()
+            // 대화 창 톱니바퀴에 발바닥 메뉴의 표시(스킨, 크기, 서체, 위치), 동작, Slack 설정을 넣는다.
+            // 메뉴 항목은 한 메뉴에만 들어가므로 열 때마다 지금 상태로 복사해 준다.
+            window.rettoSettingsItems = { [weak self] in
+                guard let self else { return [] }
+                let items = self.assistantSettingsSources + [self.slackMenuItem].compactMap { $0 }
+                return items.compactMap { $0.copy() as? NSMenuItem }
+            }
+            assistantWindow = window
+        }
         assistantWindow?.show()
     }
 

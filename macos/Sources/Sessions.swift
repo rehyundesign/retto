@@ -153,6 +153,8 @@ struct StatePayload: Decodable, Equatable {
     /// 훅 없이 찾은 Orca 의 Codex 스레드. Orca 는 자기가 띄운 Codex 의 훅을 끄므로 롤아웃 첫 줄의
     /// originator 로 판정한다. 파일에는 쓰지 않고 화면 상태에서만 쓴다.
     var orcaHosted: Bool? = nil
+    /// Slack 알림이면 보낸 사람 이름. 미니챗 이름표에 쓴다.
+    var senderName: String? = nil
 
     var petState: PetState { PetState(rawValue: state) ?? .idle }
     /// Orca 에서 띄운 세션인가. 누르면 Orca 의 그 탭으로 간다.
@@ -1095,4 +1097,53 @@ private final class CodexTranscriptRecords: Sequence, IteratorProtocol {
 func codexDiscoveryTitles(index: [String: String], extra: [String: String]) -> [String: String] {
     guard !extra.isEmpty else { return index }
     return extra.merging(index.filter { !$0.value.isEmpty }) { _, indexTitle in indexTitle }
+}
+
+// MARK: - 미니챗 이름표
+
+/// 미니챗 이름표 글. Orca, VS Code 같은 앱 이름에 브랜치(모르면 폴더 이름)를 붙인다. Slack 은 보낸 사람 이름.
+/// 길이는 그리는 쪽이 폭에 맞춰 뒤를 줄인다. 앱 이름이 앞에 있어 줄여도 남는다.
+func petTagLabel(_ payload: StatePayload?, branch: (String) -> String?) -> String {
+    guard let payload else { return "Claude Code" }
+    if payload.source == "slack" {
+        let sender = (payload.senderName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return sender.isEmpty ? "Slack" : sender
+    }
+    let codex = payload.source == "codex" || payload.client == "codex"
+    let app: String
+    if payload.isOrca { app = "Orca" }
+    else if payload.client == "vscode" { app = "VS Code" }
+    else if payload.client == "claude" { app = "Claude" }
+    else { app = codex ? "Codex" : "Claude Code" }
+    guard let cwd = payload.cwd?.trimmingCharacters(in: .whitespacesAndNewlines), !cwd.isEmpty else { return app }
+    let place = branch(cwd) ?? URL(fileURLWithPath: cwd).lastPathComponent
+    return place.isEmpty ? app : "\(app), \(place)"
+}
+
+/// 폴더가 속한 git 브랜치. 위로 올라가며 .git 을 찾고 HEAD 만 읽는다(git 을 실행하지 않음).
+/// worktree 의 .git 파일(gitdir: ...)도 따라간다. 브랜치가 아닌 커밋에 있으면 커밋 앞 7자.
+func gitBranchName(at cwd: String) -> String? {
+    let fm = FileManager.default
+    var folder = URL(fileURLWithPath: cwd).standardizedFileURL
+    for _ in 0..<24 {
+        let dotGit = folder.appendingPathComponent(".git")
+        var isDirectory: ObjCBool = false
+        if fm.fileExists(atPath: dotGit.path, isDirectory: &isDirectory) {
+            var gitDir = dotGit
+            if !isDirectory.boolValue {
+                guard let text = try? String(contentsOf: dotGit, encoding: .utf8),
+                      let line = text.split(separator: "\n").first, line.hasPrefix("gitdir:") else { return nil }
+                let path = line.dropFirst("gitdir:".count).trimmingCharacters(in: .whitespaces)
+                gitDir = path.hasPrefix("/") ? URL(fileURLWithPath: path) : folder.appendingPathComponent(path)
+            }
+            guard let head = try? String(contentsOf: gitDir.appendingPathComponent("HEAD"), encoding: .utf8)
+                .trimmingCharacters(in: .whitespacesAndNewlines), !head.isEmpty else { return nil }
+            if head.hasPrefix("ref: refs/heads/") { return String(head.dropFirst("ref: refs/heads/".count)) }
+            return head.hasPrefix("ref:") ? nil : String(head.prefix(7))
+        }
+        let parent = folder.deletingLastPathComponent()
+        if parent.path == folder.path { break }
+        folder = parent
+    }
+    return nil
 }

@@ -433,7 +433,60 @@ func assistantInstructions(owner: String, repos: [AssistantRepo], memoryPath: St
 
     기억
     - \(memoryPath) 에 luxia 의 취향과 자주 하는 일을 적어 둬. 대화를 시작할 때 읽고, 새로 알게 된 게 있으면 짧게 고쳐 둬.
+
+    대답 고르기
+    - 답 맨 끝 줄에 luxia 가 이어서 보낼 만한 짧은 말 세 개를 `\(assistantPickMarker) 첫째 | 둘째 | 셋째]]` 한 줄로 붙여. 각각 15자 안, 지금 답에 맞는 말로.
+      화면에서는 이 줄이 버튼 세 개로 바뀌어. 이어 갈 게 딱히 없으면 붙이지 마.
     """
+}
+
+// MARK: - 대답 고르기, 이름표 상태
+
+/// 답 끝 "대답 고르기" 줄의 머리. 화면은 이 줄을 버튼으로 바꾸고 본문에서는 뺀다.
+let assistantPickMarker = "[[고르기:"
+
+/// 답 끝의 고르기 줄을 떼어 본문과 버튼 문구로 나눈다. 줄이 없으면 본문 그대로, 문구는 빈 목록.
+func assistantSplitPicks(_ text: String) -> (body: String, picks: [String]) {
+    var lines = text.components(separatedBy: "\n")
+    while let last = lines.last, last.trimmingCharacters(in: .whitespaces).isEmpty { lines.removeLast() }
+    guard let last = lines.last?.trimmingCharacters(in: .whitespaces),
+          last.hasPrefix(assistantPickMarker), last.hasSuffix("]]") else { return (text, []) }
+    let inner = last.dropFirst(assistantPickMarker.count).dropLast(2)
+    let picks = inner.split(separator: "|")
+        .map { $0.trimmingCharacters(in: .whitespaces) }
+        .filter { !$0.isEmpty }
+        .prefix(3)
+        .map { String($0.prefix(30)) }
+    lines.removeLast()
+    var body = lines.joined(separator: "\n")
+    while body.hasSuffix("\n") { body.removeLast() }
+    return (body, Array(picks))
+}
+
+/// 써지는 중인 답에서 고르기 줄(다 오기 전 조각 포함)을 감춘다. 버튼으로 바뀔 글이 잠깐 보이지 않게.
+func assistantHidePicks(_ text: String) -> String {
+    let lines = text.components(separatedBy: "\n")
+    guard let index = lines.lastIndex(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }) else { return text }
+    let line = lines[index].trimmingCharacters(in: .whitespaces)
+    guard (line == "[" || line.hasPrefix("[[")), line.hasPrefix(assistantPickMarker) || assistantPickMarker.hasPrefix(line) else { return text }
+    var body = lines[..<index].joined(separator: "\n")
+    while body.hasSuffix("\n") { body.removeLast() }
+    return body
+}
+
+/// 이름표에 쓸 진행 상태. 작업 줄 이름("명령 실행: ls")이나 진행 사건("명령 실행 중: ls")에서 고른다.
+func assistantStatusLabel(_ summary: String) -> String {
+    let name = summary.split(separator: ":", maxSplits: 1).first.map { $0.trimmingCharacters(in: .whitespaces) } ?? summary
+    switch name {
+    case "명령 실행", "명령 실행 중": return "명령 실행 중"
+    case "파일 고치기", "파일 쓰기": return "파일 고치는 중"
+    case "파일 읽기": return "파일 읽는 중"
+    case "찾기": return "찾는 중"
+    case "웹 읽기", "웹 검색": return "웹 보는 중"
+    case "하위 작업": return "하위 작업 중"
+    case "생각 중", "답 쓰는 중": return name
+    default: return name.hasSuffix(" 중") ? name : "작업 중"
+    }
 }
 
 // MARK: - 실시간 출력 읽기
@@ -1502,8 +1555,19 @@ func runAssistantSelfTest() -> Int32 {
         && assistantFilterSkills(catalog, query: "문체").map(\.name) == ["luxia-writing"]
         && assistantFilterSkills(catalog, query: "re").map(\.name) == ["retro"]
 
-    let ok = skillOK && branchOK && worktreeOK && claudeOK && codexOK && slugOK && discoveryOK && environmentOK && storeOK && launchOK && guardOK && guardPathOK && extrasOK
-    print("{\"assistantSkillOK\":\(skillOK),\"assistantBranchOK\":\(branchOK),\"assistantWorktreeOK\":\(worktreeOK),\"assistantExtrasOK\":\(extrasOK),\"assistantGuardOK\":\(guardOK),\"assistantGuardPathOK\":\(guardPathOK),\"assistantClaudeParseOK\":\(claudeOK),\"assistantCodexParseOK\":\(codexOK),\"assistantSlugOK\":\(slugOK),\"assistantDiscoveryOK\":\(discoveryOK),\"assistantEnvironmentOK\":\(environmentOK),\"assistantStoreOK\":\(storeOK),\"assistantLaunchOK\":\(launchOK),\"ok\":\(ok)}")
+    let picked = assistantSplitPicks("최근 PR은 42번이에요.\n\n[[고르기: 자세히 봐 줘 | 다른 레포는? | 됐어]]\n")
+    let pickOK = picked.body == "최근 PR은 42번이에요." && picked.picks == ["자세히 봐 줘", "다른 레포는?", "됐어"]
+        && assistantSplitPicks("그냥 답").picks.isEmpty && assistantSplitPicks("그냥 답").body == "그냥 답"
+        && assistantSplitPicks("본문\n[[고르기: 하나]] 뒤에 글").picks.isEmpty
+        && assistantHidePicks("본문\n\n[[고") == "본문" && assistantHidePicks("본문\n[[고르기: 하나 |") == "본문"
+        && assistantHidePicks("본문\n[[다른 것") == "본문\n[[다른 것" && assistantHidePicks("본문") == "본문" && assistantHidePicks("본문\n\n[") == "본문"
+        && assistantStatusLabel("명령 실행: ls") == "명령 실행 중" && assistantStatusLabel("명령 실행 중: ls") == "명령 실행 중"
+        && assistantStatusLabel("파일 고치기: README.md") == "파일 고치는 중" && assistantStatusLabel("파일 쓰기") == "파일 고치는 중"
+        && assistantStatusLabel("mcp__x__y") == "작업 중"
+        && assistantInstructions(owner: "o", repos: [], memoryPath: "/m").contains(assistantPickMarker)
+
+    let ok = skillOK && branchOK && worktreeOK && claudeOK && codexOK && slugOK && discoveryOK && environmentOK && storeOK && launchOK && guardOK && guardPathOK && extrasOK && pickOK
+    print("{\"assistantPickOK\":\(pickOK),\"assistantSkillOK\":\(skillOK),\"assistantBranchOK\":\(branchOK),\"assistantWorktreeOK\":\(worktreeOK),\"assistantExtrasOK\":\(extrasOK),\"assistantGuardOK\":\(guardOK),\"assistantGuardPathOK\":\(guardPathOK),\"assistantClaudeParseOK\":\(claudeOK),\"assistantCodexParseOK\":\(codexOK),\"assistantSlugOK\":\(slugOK),\"assistantDiscoveryOK\":\(discoveryOK),\"assistantEnvironmentOK\":\(environmentOK),\"assistantStoreOK\":\(storeOK),\"assistantLaunchOK\":\(launchOK),\"ok\":\(ok)}")
     return ok ? 0 : 1
 }
 
