@@ -1,0 +1,48 @@
+<svg class="isle cat-island" xmlns="http://www.w3.org/2000/svg" viewBox="0 -16 222 302" aria-hidden="true">
+  <defs>
+    <clipPath id="cat-island-water-edge">
+      <path d="M39 217H178Q187 220 188 231Q190 243 177 247Q112 259 44 248Q30 245 30 235Q30 225 39 217Z"/>
+    </clipPath>
+  </defs>
+
+  <g class="cat-island-wake" fill="#1AA9B9">
+    <path d="M0 241l7-9 7 9zm15 0 8-12 9 12zm18 0 6-8 7 8z"/>
+  </g>
+  <g class="cat-island-wake cat-island-wake-far" fill="#168FAD">
+    <path d="M0 263l9-12 9 12zm19 0 8-17 9 17zm18 0 6-10 7 10z"/>
+  </g>
+
+  <g class="cat-island-land">
+    <g class="cat-island-palm">
+      <path d="M104 145Q108 125 100 99L117 94Q129 121 122 145Z" fill="#E3A120"/>
+      <path d="M103 109q8 1 16-3m-13 16q9 1 16-3m-16 17q9 1 17-3" fill="none" stroke="#F7BE3B" stroke-width="4"/>
+      <path d="M101 93q11-7 24 0 4 8-4 11-1 6-8 4-5 5-10-1-10 0-9-6 0-5 7-8z" fill="#F0AF2E"/>
+
+      <g class="cat-island-fronds cat-island-fronds-left" fill="#08A34B">
+        <path d="M108 97C95 64 62 45 37 55 28 58 21 65 16 72q23-4 41 3-12 3-19 13 20-5 35 0-12 2-19 10 25-6 54 3z"/>
+        <path d="M110 96C84 87 57 97 47 115q-7 14-2 34l11-17 1 8 11-15 2 8 9-15 3 6q8-13 28-24z"/>
+      </g>
+      <g class="cat-island-fronds cat-island-fronds-right" fill="#009A46">
+        <path d="M107 97C94 64 94 29 114 16q9-7 22-9-4 18-14 30l11-4-16 25-2 20q18-28 48-27 26 1 41 20-20-4-36 3 10 4 17 13-12-4-28-2 8 4 10 9-16-3-28 3z"/>
+        <path d="M111 98C137 77 178 89 195 119q3 6 5 14l-18-9 3 9-18-12 2 9-16-10 1 9q-14-15-40-25z"/>
+      </g>
+    </g>
+
+    <path d="M44 196Q45 163 69 148Q109 120 150 150Q173 166 174 196L171 220Q163 242 109 244Q54 243 47 222Z" fill="#D98E51"/>
+    <path d="M51 207l9 5 2 21-6-4zm17-1 9 7 1 25-8-3zm20 2 9 3 1 30-8-1zm19 1 11 1-1 31-9 1zm22-1 10 2-3 29-8 1zm20-3 9 1-5 27-8 3zm16-4 6-3-3 21-7 10z" fill="#E9A75D"/>
+    <path d="M44 196C44 170 59 149 81 139L76 117Q75 112 80 114L100 134Q108 132 116 134L138 114Q143 112 142 118L134 139C158 148 174 170 174 196q-5-2-10 4-5 5-12 0-6-6-12 0-6 7-12 2-6-6-12 0-6 5-12 0-6-5-12 0-6 5-12 0-6-6-12 0-6 6-12 0-6-5-12-6Z" fill="#5BA426"/>
+    <path d="M55 184l12-9 2 14zm19-23 8-9 4 12zm17-4 10-12 6 14zm24-6 9-8 6 10zm27 30 3-15 13 8zm-5 11 10-5 3 8z" fill="#93C953"/>
+    <path d="M81 120q0-1 1 0l12 14-10 3zm56 0q1-1 1 0l-5 17-11-4z" fill="#E7A6A0"/>
+    <path d="M80 176q5 7 12 0m31 0q7 7 12 0m-30 10q3 4 7 0" fill="none" stroke="#385F35" stroke-width="2.8" stroke-linecap="round"/>
+  </g>
+
+  <path class="cat-island-undertow"
+        d="M47 235Q75 230 105 233Q139 231 171 237Q177 245 167 253Q162 258 149 260Q174 261 171 269Q169 279 126 278Q85 278 89 268Q60 265 50 256Q42 248 47 235Z"
+        fill="#078AA3"/>
+  <g clip-path="url(#cat-island-water-edge)">
+    <path d="M33 239Q32 232 47 229L170 229Q184 229 187 237Q190 248 120 249Q36 250 33 242Z" fill="#9ADDFA"/>
+    <path class="cat-island-crest"
+          d="M5 236q6 0 11-7 6-8 11 0 5 7 11 7 6 0 11-7 6-8 11 0 5 7 11 7 6 0 11-7 6-8 11 0 5 7 11 7 6 0 11-7 6-8 11 0 5 7 11 7 6 0 11-7 6-8 11 0 5 7 11 7 6 0 11-7 6-8 11 0 5 7 11 7 6 0 11-7 6-8 11 0 5 7 11 7 6 0 11-7v18H5Z"
+          fill="#9ADDFA"/>
+  </g>
+</svg>
