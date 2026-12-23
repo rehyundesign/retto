@@ -800,7 +800,8 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
         // 작업: 옆 보기 도구 탭과 파일 빨리 열기. 입력칸에 글자가 있어도 메뉴 단축키라 먹힘.
         let workItem = NSMenuItem()
         let work = NSMenu(title: "작업")
-        for (title, key, mods, tool) in [("파일 빨리 열기", "p", NSEvent.ModifierFlags.command, "quick"),
+        for (title, key, mods, tool) in [("파일 목록", "e", [NSEvent.ModifierFlags.command, .shift], "files"),
+                                         ("파일 빨리 열기", "p", .command, "quick"),
                                          ("파일 안 글 찾기", "f", [.command, .shift], "find"),
                                          ("터미널", "`", .control, "term"),
                                          ("바뀐 파일과 커밋", "g", [.command, .shift], "git")] as [(String, String, NSEvent.ModifierFlags, String)] {
@@ -810,7 +811,7 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
             item.target = self
         }
         work.addItem(.separator())
-        let findIn = work.addItem(withTitle: "대화 안에서 찾기", action: #selector(findInChat), keyEquivalent: "f")
+        let findIn = work.addItem(withTitle: "찾기 (대화나 옆 보기)", action: #selector(findInChat), keyEquivalent: "f")
         findIn.target = self
         let copyAll = work.addItem(withTitle: "이 대화를 마크다운으로 복사", action: #selector(copyCurrentMarkdown), keyEquivalent: "")
         copyAll.target = self
@@ -1871,12 +1872,23 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
             toolbox.run(key: toolKey, command: command, start: toolStart)
         case "termStop": toolbox.stop(key: toolKey)
         case "termInfo":
-            callPage("termInfo", ["k": toolKey, "cwd": toolbox.cwd(toolKey, start: toolStart), "run": toolbox.isRunning(toolKey)])
+            let folder = toolbox.cwd(toolKey, start: toolStart)
+            callPage("termInfo", ["k": toolKey, "cwd": folder, "run": toolbox.isRunning(toolKey),
+                                  "tasks": AssistantToolbox.tasks(in: URL(fileURLWithPath: folder))])
         case "git": toolbox.status(key: toolKey, roots: toolWorktrees)
         case "gitCommit":
             guard let rootPath = message["root"] as? String, let root = toolWorktrees.first(where: { $0.path == rootPath }),
                   let text = message["msg"] as? String, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-            toolbox.commit(key: toolKey, root: root, message: text, roots: toolWorktrees)
+            // paths 가 있으면 고른 파일만 커밋. 하나라도 이상한 경로면 커밋하지 않음.
+            var paths: [String]?
+            if let list = message["paths"] as? [String] {
+                guard !list.isEmpty, list.count <= 4000, list.allSatisfy({ validRel($0, in: root) }) else {
+                    callPage("gitDone", ["k": toolKey, "ok": false, "t": "작업 폴더 밖을 가리키는 경로가 있어 커밋하지 않았어요"])
+                    return
+                }
+                paths = list
+            }
+            toolbox.commit(key: toolKey, root: root, message: text, paths: paths, roots: toolWorktrees)
         case "gitDiscard":
             guard let rootPath = message["root"] as? String, let root = toolWorktrees.first(where: { $0.path == rootPath }),
                   let rel = message["r"] as? String, validRel(rel, in: root) else { return }
@@ -2164,6 +2176,15 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
                 ["t": "이전, 다음 대화", "key": "⌘ [  ⌘ ]"],
                 ["t": "1번째부터 9번째 대화", "key": "⌘ 1 ~ ⌘ 9"],
                 ["t": "답하는 중에 보내기", "key": "끝나면 차례로 보냄"],
+                ["t": "파일 목록", "key": "⌘ ⇧ E"],
+                ["t": "파일 빨리 열기", "key": "⌘ P"],
+                ["t": "파일 안 글 찾기", "key": "⌘ ⇧ F"],
+                ["t": "바뀐 파일과 커밋", "key": "⌘ ⇧ G"],
+                ["t": "터미널", "key": "⌃ `"],
+                ["t": "찾기 (대화나 옆 보기)", "key": "⌘ F"],
+                ["t": "옆 보기 파일 저장", "key": "⌘ S"],
+                ["t": "파일 넣기", "key": "@ 뒤에 이름"],
+                ["t": "지난 말 불러오기", "key": "빈 입력칸에서 ↑"],
                 ["t": "창 닫기", "key": "⌘ W"],
             ]],
         ]])
@@ -2479,8 +2500,8 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
     private func validRel(_ rel: String, in root: URL) -> Bool {
         let parts = rel.split(separator: "/", omittingEmptySubsequences: false)
         guard !rel.isEmpty, rel.count < 4096, !rel.hasPrefix("/"), !parts.contains(where: { $0.isEmpty || $0 == "." || $0 == ".." }) else { return false }
-        let url = root.appendingPathComponent(rel)
-        return isInside(url, [root]) && url.resolvingSymlinksInPath().path != root.resolvingSymlinksInPath().path
+        // 마지막 이름은 풀지 않음. 작업 폴더 안의 링크 자체를 다루고, git 도 링크 대상을 따라가지 않음.
+        return isInside(root.appendingPathComponent(rel).deletingLastPathComponent(), [root])
     }
 
     private func isInside(_ url: URL, _ roots: [URL]) -> Bool {
@@ -3830,7 +3851,7 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
         window.contentView?.layoutSubtreeIfNeeded()
         dockMoved()
         // --ask: 레토 모양 확인 창. --usage: 사용량 창(서버 값은 예시, 네트워크 안 씀). --usage-bad: 못 불러온 모습.
-        // --tool <term|git|find|quick>: 도구 탭. term 은 --term-cmd 명령을 실제로 돌림(예시 작업 폴더 안).
+        // --tool <term|git|find|quick|files>: 도구 탭. term 은 --term-cmd 명령을 실제로 돌림(예시 작업 폴더 안).
         if let index = arguments.firstIndex(of: "--tool"), index + 1 < arguments.count {
             let name = arguments[index + 1]
             callPage("tool", name)
@@ -3852,6 +3873,7 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
                 spin(until: { false }, timeout: 0.4)
             }
             if name == "git" { spin(until: { false }, timeout: 1.2) }
+            if name == "files" { spin(until: { false }, timeout: 1.5) }
         }
         // --js <스크립트>: 화면에서 돌린 뒤 찍음(미리보기 전용, 상태 만들기용).
         if let index = arguments.firstIndex(of: "--js"), index + 1 < arguments.count {

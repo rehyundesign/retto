@@ -170,6 +170,61 @@ final class AssistantToolbox {
         for process in terms.values where process.isRunning { kill(-process.processIdentifier, SIGTERM) }
     }
 
+    /// 터미널 명령 버튼: 폴더의 package.json, Makefile, Package.swift, Cargo.toml, go.mod, scripts/*.sh 에서 자주 쓰는 명령.
+    /// 누르면 입력칸에 넣기만 함(바로 실행하지 않음). l 은 버튼 글, c 는 명령.
+    static func tasks(in folder: URL) -> [[String: String]] {
+        let fm = FileManager.default
+        func has(_ name: String) -> Bool { fm.fileExists(atPath: folder.appendingPathComponent(name).path) }
+        func quote(_ text: String) -> String {
+            text.range(of: #"^[A-Za-z0-9_.:/@+-]+$"#, options: .regularExpression) != nil ? text : "'" + text.replacingOccurrences(of: "'", with: #"'\''"#) + "'"
+        }
+        var out: [[String: String]] = []
+        var inRepo = false
+        var up = folder
+        for _ in 0..<12 {
+            if fm.fileExists(atPath: up.appendingPathComponent(".git").path) { inRepo = true; break }
+            let parent = up.deletingLastPathComponent()
+            if parent.path == up.path { break }
+            up = parent
+        }
+        if inRepo {
+            out.append(["l": "git status", "c": "git status -sb"])
+            out.append(["l": "git log", "c": "git log --oneline -15"])
+            out.append(["l": "git pull", "c": "git pull --ff-only"])
+        }
+        if let data = try? Data(contentsOf: folder.appendingPathComponent("package.json")), data.count < 1_000_000,
+           let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            // pnpm, yarn 도 run 을 붙여야 publish 같은 자체 명령 대신 스크립트가 돎.
+            let runner = has("pnpm-lock.yaml") ? "pnpm run" : has("yarn.lock") ? "yarn run" : (has("bun.lockb") || has("bun.lock")) ? "bun run" : "npm run"
+            if let scripts = json["scripts"] as? [String: Any] {
+                let preferred = ["dev", "start", "build", "test", "lint", "typecheck", "format"]
+                let names = scripts.keys.sorted { (preferred.firstIndex(of: $0) ?? 99, $0) < (preferred.firstIndex(of: $1) ?? 99, $1) }
+                for name in names.prefix(10) { out.append(["l": name, "c": "\(runner) \(quote(name))"]) }
+            }
+            if !has("node_modules") { out.append(["l": "설치", "c": runner.replacingOccurrences(of: " run", with: "") + " install"]) }
+        }
+        if let text = try? String(contentsOf: folder.appendingPathComponent("Makefile"), encoding: .utf8) {
+            var seen = Set<String>()
+            for line in text.split(separator: "\n") where seen.count < 8 {
+                guard let match = line.range(of: #"^[A-Za-z0-9][A-Za-z0-9_.-]*:(?!=)"#, options: .regularExpression) else { continue }
+                let name = String(line[match].dropLast())
+                if seen.insert(name).inserted { out.append(["l": "make " + name, "c": "make " + name]) }
+            }
+        }
+        if has("Package.swift") { out += [["l": "swift build", "c": "swift build"], ["l": "swift test", "c": "swift test"]] }
+        if has("Cargo.toml") { out += [["l": "cargo build", "c": "cargo build"], ["l": "cargo test", "c": "cargo test"]] }
+        if has("go.mod") { out += [["l": "go build", "c": "go build ./..."], ["l": "go test", "c": "go test ./..."]] }
+        let scripts = folder.appendingPathComponent("scripts")
+        if let names = try? fm.contentsOfDirectory(atPath: scripts.path) {
+            for name in names.filter({ $0.hasSuffix(".sh") }).sorted().prefix(8) {
+                let head = (try? FileHandle(forReadingFrom: scripts.appendingPathComponent(name)))?.readData(ofLength: 64) ?? Data()
+                let shell = String(decoding: head, as: UTF8.self).hasPrefix("#!/bin/bash") || String(decoding: head, as: UTF8.self).hasPrefix("#!/usr/bin/env bash") ? "bash" : "zsh"
+                out.append(["l": name, "c": "\(shell) scripts/\(quote(name))"])
+            }
+        }
+        return Array(out.prefix(30))
+    }
+
     // MARK: git
 
     private func runGit(_ folder: URL, _ arguments: [String], limit: Int = 8_000_000) -> (Int32, String, String) {
@@ -264,13 +319,19 @@ final class AssistantToolbox {
         }
     }
 
-    /// 모두 담아 로컬 커밋. 커밋 훅이 있으면 그대로 돎.
-    func commit(key: String, root: URL, message: String, roots: [URL]) {
+    /// 로컬 커밋. paths 가 없으면 모두, 있으면 그 파일만 담음(이미 담아 둔 다른 파일은 커밋에 넣지 않음). 커밋 훅이 있으면 그대로 돎.
+    func commit(key: String, root: URL, message: String, paths: [String]? = nil, roots: [URL]) {
         gitQueue.async { [weak self] in
             guard let self else { return }
-            let added = self.runGit(root, ["add", "-A"])
+            let only = paths.map { ["--"] + $0 } ?? []
+            // 이름을 바꿔 이미 담긴 옛 이름처럼 작업 폴더에도 색인에도 없는 경로는 add 에서 빼야 오류가 안 남.
+            let addable: [String] = paths.map { list -> [String] in
+                ["--"] + list.filter { FileManager.default.fileExists(atPath: root.appendingPathComponent($0).path)
+                    || self.runGit(root, ["ls-files", "--error-unmatch", "--", $0]).0 == 0 }
+            } ?? []
+            let added = paths != nil && addable.count == 1 ? (0, "", "") : self.runGit(root, ["add", "-A"] + addable)
             var result = added
-            if added.0 == 0 { result = self.runGit(root, ["commit", "-m", message]) }
+            if added.0 == 0 { result = self.runGit(root, ["commit", "-m", message] + only) }
             let text = (result.1 + result.2).trimmingCharacters(in: .whitespacesAndNewlines)
             DispatchQueue.main.async {
                 self.send("gitDone", ["k": key, "ok": result.0 == 0, "t": String(text.suffix(4000))])
@@ -334,8 +395,11 @@ final class AssistantToolbox {
         queue.async { [weak self] in
             guard let self else { return }
             var items: [[String]] = []
+            // 이름이 같은 레포가 둘 이상이면 위 폴더 이름까지 붙여 구분.
+            let names = roots.map(\.lastPathComponent)
             for root in roots where items.count < 40_000 {
-                let label = root.lastPathComponent
+                let label = names.filter { $0 == root.lastPathComponent }.count > 1
+                    ? root.deletingLastPathComponent().lastPathComponent + "/" + root.lastPathComponent : root.lastPathComponent
                 if self.isRepo(root) {
                     for rel in self.runGit(root, ["ls-files", "-co", "--exclude-standard", "-z"]).1.split(separator: "\0").prefix(40_000 - items.count) {
                         items.append([root.appendingPathComponent(String(rel)).path, label + "/" + rel])
