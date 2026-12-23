@@ -515,6 +515,8 @@ final class AssistantCompletionList: NSObject, NSTableViewDataSource, NSTableVie
     func show(_ skills: [AssistantSkill]) {
         let keep = selected?.name
         items = skills
+        // 설명 줄이 있으면 두 줄이 들어가는 높이. 파일 이름(@)만이면 한 줄 높이.
+        table.rowHeight = skills.contains { !$0.summary.isEmpty } ? az(48) : az(36)
         table.reloadData()
         let row = keep.flatMap { name in skills.firstIndex { $0.name == name } } ?? 0
         table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false)
@@ -1073,8 +1075,9 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
             sendButton.widthAnchor.constraint(equalToConstant: 27),
             sendButton.heightAnchor.constraint(equalToConstant: 29),
 
-            completion.view.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 12),
-            completion.view.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -12),
+            // 입력 카드와 같은 폭. 좁으면 뒤의 답 단추 끝이 옆으로 보임.
+            completion.view.leadingAnchor.constraint(equalTo: card.leadingAnchor),
+            completion.view.trailingAnchor.constraint(equalTo: card.trailingAnchor),
             completion.view.bottomAnchor.constraint(equalTo: card.topAnchor, constant: -az(8)),
         ])
         card.postsFrameChangedNotifications = true
@@ -1235,7 +1238,7 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
             tell("직접 골라야 하는 파일이 있어요", "고치는 사이에 레토가 바꾼 파일은 옆 보기 알림 줄에서 어느 글을 남길지 골라 주세요. 나머지는 저장했어요.")
         case "asking":
             if !window.isVisible { window.makeKeyAndOrderFront(nil) }
-        case "term", "termStop", "termInfo", "git", "gitCommit", "gitDiscard", "files", "grep":
+        case "term", "termStop", "termIn", "termEof", "termInfo", "git", "gitCommit", "gitDiscard", "files", "grep":
             receiveTool(action, message)
         case "answer":
             guard let id = message["id"] as? String, let handler = askHandlers.removeValue(forKey: id) else { return }
@@ -1871,6 +1874,14 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
             guard let command = message["cmd"] as? String, !command.trimmingCharacters(in: .whitespaces).isEmpty, command.count < 20_000 else { return }
             toolbox.run(key: toolKey, command: command, start: toolStart)
         case "termStop": toolbox.stop(key: toolKey)
+        case "termIn":
+            guard let line = message["t"] as? String, line.count < 20_000 else { return }
+            switch toolbox.write(key: toolKey, line: line) {
+            case .sent: break
+            case .closed: callPage("termOut", ["k": toolKey, "t": "(입력을 받지 않는 상태예요)\n"])
+            case .full: callPage("termOut", ["k": toolKey, "t": "(명령이 입력을 읽지 않고 있어서 보내지 못했어요. 일부만 갔을 수 있어요)\n"])
+            }
+        case "termEof": toolbox.endInput(key: toolKey)
         case "termInfo":
             let folder = toolbox.cwd(toolKey, start: toolStart)
             callPage("termInfo", ["k": toolKey, "cwd": folder, "run": toolbox.isRunning(toolKey),

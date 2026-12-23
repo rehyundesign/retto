@@ -38,6 +38,8 @@ final class AssistantToolbox {
     /// 상태, 커밋, 되돌리기는 한 줄로 세움(index.lock 이 겹치지 않게).
     private let gitQueue = DispatchQueue(label: "retto.toolbox.git", qos: .userInitiated)
     private var terms: [String: Process] = [:]
+    /// 돌고 있는 명령의 입력 통로. 사람이 입력칸에서 보낸 줄을 넘김.
+    private var inputs: [String: FileHandle] = [:]
     private var cwds: [String: String] = [:]
     /// 새 대화에서 시작한 명령이 대화 id 를 받은 뒤에도 그 id 로 알리도록 옛 열쇠를 새 열쇠로 이음.
     private var renamed: [String: String] = [:]
@@ -53,6 +55,8 @@ final class AssistantToolbox {
         env["GIT_TERMINAL_PROMPT"] = "0"
         env["TERM"] = "dumb"
         environment = env
+        // 입력을 닫은 프로그램에 쓰면 앱이 꺼지지 않게 함(오류로만 받음).
+        signal(SIGPIPE, SIG_IGN)
     }
 
     // MARK: 터미널
@@ -64,6 +68,7 @@ final class AssistantToolbox {
     /// 새 대화가 id 를 받으면 그 대화의 터미널과 폴더 기억을 옮김.
     func rekey(from old: String, to new: String) {
         if let process = terms.removeValue(forKey: old) { terms[new] = process; renamed[old] = new }
+        if let input = inputs.removeValue(forKey: old) { inputs[new] = input }
         if let folder = cwds.removeValue(forKey: old) { cwds[new] = folder }
     }
 
@@ -88,7 +93,8 @@ final class AssistantToolbox {
         env["RETTO_CWD_FILE"] = marker.path
         process.environment = env
         process.currentDirectoryURL = URL(fileURLWithPath: folder)
-        process.standardInput = FileHandle.nullDevice
+        let input = Pipe()
+        process.standardInput = input
         let pipe = Pipe()
         process.standardOutput = pipe
         process.standardError = pipe
@@ -116,7 +122,10 @@ final class AssistantToolbox {
             // EOF 전에 끝을 알렸다면(뒤에 띄운 프로그램) 이후 출력도 계속 받음. 터미널 앱과 같은 동작.
             let now = self.current(key)
             if let next = exit.1, !next.isEmpty { self.cwds[now] = next }
-            if self.terms[now] === process { self.terms[now] = nil }
+            if self.terms[now] === process {
+                self.terms[now] = nil
+                if let handle = self.inputs.removeValue(forKey: now) { try? handle.close() }
+            }
             if drained { self.renamed[key] = nil }
             self.send("termEnd", ["k": now, "code": Int(exit.0), "cwd": self.cwds[now] ?? folder])
         }
@@ -145,6 +154,10 @@ final class AssistantToolbox {
         do {
             try process.run()
             terms[key] = process
+            // 막히지 않게 씀. 명령이 입력을 읽지 않아 통로가 차면 기다리지 않고 알림.
+            let fd = input.fileHandleForWriting.fileDescriptor
+            _ = fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK)
+            inputs[key] = input.fileHandleForWriting
             send("termStart", ["k": key, "cwd": folder])
         } catch {
             send("termEnd", ["k": key, "code": -1, "cwd": folder, "err": "명령을 시작하지 못했어요"])
@@ -161,6 +174,29 @@ final class AssistantToolbox {
             guard process.isRunning else { return }
             kill(-pid, SIGTERM)
         }
+    }
+
+    enum InputResult { case sent, closed, full }
+
+    /// 돌고 있는 명령에 한 줄을 보냄(끝에 줄바꿈). 막히지 않음: 통로가 차 있으면 full.
+    @discardableResult
+    func write(key: String, line: String) -> InputResult {
+        guard isRunning(key), let handle = inputs[key] else { return .closed }
+        let bytes = Array((line + "\n").utf8)
+        var done = 0
+        while done < bytes.count {
+            let n = bytes.withUnsafeBufferPointer { Darwin.write(handle.fileDescriptor, $0.baseAddress! + done, bytes.count - done) }
+            if n > 0 { done += n; continue }
+            if n < 0 && errno == EINTR { continue }
+            return n < 0 && errno == EAGAIN ? .full : .closed
+        }
+        return .sent
+    }
+
+    /// 입력 끝(Ctrl+D). 입력을 끝까지 읽는 프로그램이 마무리하게 함.
+    func endInput(key: String) {
+        guard let handle = inputs.removeValue(forKey: key) else { return }
+        try? handle.close()
     }
 
     func stopAll() { terms.keys.forEach { stop(key: $0) } }
