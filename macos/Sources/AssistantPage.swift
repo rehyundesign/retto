@@ -548,7 +548,7 @@ document.addEventListener('mouseover',e=>{const el=e.target.closest&&e.target.cl
 document.addEventListener('contextmenu',e=>{const el=e.target.closest&&e.target.closest('a.flink,a[data-href]');if(el){e.preventDefault();showHov(el,e.clientX,e.clientY)}});
 $('hov').addEventListener('click',e=>{const b=e.target.closest('[data-way]');if(!b)return;const k=$('hov').dataset.k,w=b.dataset.way;hideHov();if(w==='side')openSide(k);else if(isWeb(k)&&w==='web')post('link',{url:k});else post('way',{p:k,w})});
 // 옆 보기. 탭은 대화마다 따로. 파일 글은 앱에서 받아 둠(FILES).
-const PANES={},FILES={};let split=.54,pview='view';
+const PANES={},FILES={};let split=.54,pview='view';// split: 목록 뒤 남는 폭에서 옆 보기가 차지하는 몫
 const pk=()=>C&&!C.home?C.id:'new',paneOf=()=>PANES[pk()]||(PANES[pk()]={tabs:[],on:null});
 function openSide(k){const q=paneOf();if(!q.tabs.includes(k))q.tabs.push(k);q.on=k;pview='view';if(!isWeb(k)&&!FILES[k])post('open',{p:k});drawPane()}
 function closeTab(k){delete BUF[k];CLASH.delete(k);delete BACKUP[k];tellDirty();const q=paneOf(),i=q.tabs.indexOf(k);if(i<0)return;q.tabs.splice(i,1);if(q.on===k)q.on=q.tabs[Math.min(i,q.tabs.length-1)]||null;drawPane()}
@@ -559,8 +559,9 @@ function softWrap(t){const out=[];let fence=false;const plain=x=>x.trim()&&!/^\s
  String(t).split('\n').forEach(x=>{if(/^```/.test(x.trim()))fence=!fence;const last=out[out.length-1];if(!fence&&plain(x)&&last!=null&&plain(last)&&!/```/.test(last))out[out.length-1]=last+' '+x.trim();else out.push(x)});return out.join('\n')}
 function codeLines(t){return '<div class="pcode">'+String(t).split('\n').map((x,i)=>`<div><i>${i+1}</i><span>${esc(x)||' '}</span></div>`).join('')+'</div>'}
 function layoutPane(){const p=$('pane'),q=paneOf();if(!q.tabs.length){p.hidden=true;win.classList.remove('paned','pover');win.style.removeProperty('--pw');post('pane',{w:0});return}
- const side=document.querySelector('.side').getBoundingClientRect().width,avail=innerWidth-side,w=Math.round(avail*(1-split)),over=(avail-w)*.75<540;
- p.hidden=false;win.classList.add('paned');win.classList.toggle('pover',over);win.style.setProperty('--pw',(over?avail:w)+'px');win.style.setProperty('--pl',side+'px');post('pane',{w:over?-1:w})}
+ // 목업과 같은 식(pt): 목록 뒤 남는 폭이 540 보다 좁으면 대화를 덮고, 아니면 옆 보기는 남는 폭의 split(기본 54%), 대화는 260 이상.
+ const side=document.querySelector('.side').getBoundingClientRect().width,room=(innerWidth-side)*.75,over=room<540,pw=over?room:Math.max(240,Math.min(room-260,room*split)),w=Math.round(pw/.75);
+ p.hidden=false;win.classList.add('paned');win.classList.toggle('pover',over);win.style.setProperty('--pw',w+'px');win.style.setProperty('--pl',side+'px');post('pane',{w:over?-1:w})}
 // 옆에서 바로 고치기. BUF 는 저장 안 한 글, CLASH 는 고치는 사이 레토가 바꾼 파일, BACKUP 은 "레토 것으로 바꾸기" 전 내 글.
 const BUF={},CLASH=new Set(),BACKUP={},SAVING=new Set(),SENT={},AGAIN=new Set();let savedAt=null,savedT;
 const canEdit=k=>!isWeb(k)&&FILES[k]&&FILES[k].edit&&FILES[k].text!=null;
@@ -613,8 +614,8 @@ function drawPane(){const q=paneOf(),k=q.on,p=$('pane');layoutPane();if(!k){p.in
  else if(ed)editor(o,k);
  else o.innerHTML=codeLines(f.text);
  paneState();
- const g=$('psplit');g.onpointerdown=e=>{e.preventDefault();g.setPointerCapture(e.pointerId);g.onpointermove=v=>{const side=document.querySelector('.side').getBoundingClientRect().width,avail=innerWidth-side;split=Math.max(.3,Math.min(.75,(v.clientX-side)/avail));layoutPane()};g.onpointerup=()=>{g.onpointermove=null}};
- g.onkeydown=e=>{const d={ArrowLeft:-.03,ArrowRight:.03}[e.key];if(d){e.preventDefault();split=Math.max(.3,Math.min(.75,split+d));layoutPane()}}}
+ const g=$('psplit');g.onpointerdown=e=>{e.preventDefault();g.setPointerCapture(e.pointerId);g.onpointermove=v=>{const side=document.querySelector('.side').getBoundingClientRect().width,avail=innerWidth-side;split=Math.max(.3,Math.min(.75,(innerWidth-v.clientX)/avail));layoutPane()};g.onpointerup=()=>{g.onpointermove=null}};
+ g.onkeydown=e=>{const d={ArrowLeft:.03,ArrowRight:-.03}[e.key];if(d){e.preventDefault();split=Math.max(.3,Math.min(.75,split+d));layoutPane()}}}
 // ⌘S 저장
 document.addEventListener('keydown',e=>{if(e.metaKey&&!e.shiftKey&&e.key.toLowerCase()==='s'&&!$('pane').hidden){const k=paneOf().on;if(k&&canEdit(k)){e.preventDefault();save(k,false)}}});
 $('pane').addEventListener('click',async e=>{const t=e.target,q=paneOf();const tab=t.closest('[data-tab]');if(tab){q.on=q.tabs[+tab.dataset.tab];pview='view';drawPane();return}
