@@ -19,8 +19,8 @@
 //   ~/Library/Application Support/Retto/assistant/
 //     conversations/<id>.json   대화 정보(제목, 엔진, 이어가기용 세션 ID)
 //     logs/<날짜>-<id>.jsonl     주고받은 말 기록. 한 줄에 하나
-//     memory.md                 레토가 알게 된 내 취향. 레토가 직접 고친다
-//     home/                     AI 를 띄우는 작업 폴더
+//     home/                     AI 를 띄우는 작업 폴더. AI 가 쓸 수 있는 곳
+//     home/memory.md            레토가 알게 된 내 취향. 레토가 직접 고친다
 //   이 대화는 레토 이름표 상태에 뜨지 않게 `RETTO_ASSISTANT=1` 을 넘긴다(훅이 보고 건너뜀).
 
 import AppKit
@@ -40,13 +40,18 @@ enum AssistantAuth: String, Codable {
 }
 
 struct AssistantEntry: Codable, Equatable {
-    enum Role: String, Codable { case user, assistant, tool, error, notice }
+    /// output: 바로 앞 작업 줄의 결과. 화면에서는 그 작업 카드를 펼쳤을 때만 보인다.
+    enum Role: String, Codable { case user, assistant, tool, output, error, notice }
     var at: Double
     var role: Role
     var text: String
     var engine: AssistantEngine?
     /// 내 말에 붙인 파일. 레토 비서 폴더(attachments/) 안의 사본 경로.
     var attachments: [String]? = nil
+    /// 작업 줄의 입력(명령 전체, 바뀐 부분 등). 카드를 펼치면 보인다.
+    var detail: String? = nil
+    /// 작업과 결과를 잇는 ID. Claude 는 도구 여러 개를 한꺼번에 부르고 결과를 나중에 몰아서 보낸다.
+    var toolId: String? = nil
 }
 
 struct AssistantConversation: Codable, Equatable {
@@ -65,6 +70,8 @@ struct AssistantConversation: Codable, Equatable {
     var contextWindow: Int? = nil
     /// 이 대화가 레포를 고칠 때 쓰는 브랜치. 첫 실행 때 제목으로 정하고 바꾸지 않는다.
     var branch: String? = nil
+    /// AI 가 실제로 쓴 모델 ID(Claude 시작 줄에서 읽음). 고른 모델(model)과 따로 둔다.
+    var confirmedModel: String? = nil
 }
 
 // MARK: - 저장
@@ -74,7 +81,8 @@ final class AssistantStore {
     var conversationsURL: URL { root.appendingPathComponent("conversations") }
     var logsURL: URL { root.appendingPathComponent("logs") }
     var homeURL: URL { root.appendingPathComponent("home") }
-    var memoryURL: URL { root.appendingPathComponent("memory.md") }
+    /// 기억 파일은 AI 가 쓸 수 있는 home 안에 둔다. 비서 폴더 전체를 열지 않으려고 옮김(2026-12-23).
+    var memoryURL: URL { homeURL.appendingPathComponent("memory.md") }
     var attachmentsURL: URL { root.appendingPathComponent("attachments") }
     var worktreesURL: URL { root.appendingPathComponent("worktrees") }
 
@@ -119,6 +127,13 @@ final class AssistantStore {
         let fm = FileManager.default
         for url in [conversationsURL, logsURL, homeURL] {
             try? fm.createDirectory(at: url, withIntermediateDirectories: true)
+        }
+        let oldMemory = root.appendingPathComponent("memory.md")
+        if !fm.fileExists(atPath: memoryURL.path), fm.fileExists(atPath: oldMemory.path) {
+            // 옮기기에 실패하면 복사라도 해서 레토가 기존 기억을 계속 읽게 한다.
+            if (try? fm.moveItem(at: oldMemory, to: memoryURL)) == nil {
+                try? fm.copyItem(at: oldMemory, to: memoryURL)
+            }
         }
         if !fm.fileExists(atPath: memoryURL.path) {
             let seed = "# 레토가 기억하는 것\n\n대화에서 알게 된 취향과 자주 하는 일을 적음.\n"
@@ -382,6 +397,10 @@ func assistantEnvironment(base: [String: String], engine: AssistantEngine, apiKe
     environment["PATH"] = guardDirectory.map { "\($0):\(path)" } ?? path
     environment["RETTO_ASSISTANT"] = "1"
     for name in ["ANTHROPIC_API_KEY", "CODEX_API_KEY", "OPENAI_API_KEY"] { environment.removeValue(forKey: name) }
+    // GitHub 토큰이 환경에 있으면 curl 로 문지기를 거치지 않고 API 에 쓸 수 있다. gh 는 키체인 로그인을 쓴다.
+    for name in ["GH_TOKEN", "GITHUB_TOKEN", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"] {
+        environment.removeValue(forKey: name)
+    }
     if let apiKey, !apiKey.isEmpty { environment[engine.apiKeyVariable] = apiKey }
     return environment
 }
@@ -424,7 +443,14 @@ enum AssistantEvent: Equatable {
     /// 답이 써지는 중인 조각. 다 써지면 같은 내용이 `.text` 로 한 번 더 온다.
     case delta(String)
     case text(String)
-    case tool(String)
+    /// 작업 줄. input 은 펼쳤을 때 보이는 입력(명령 전체, 바뀐 부분).
+    case tool(String, input: String? = nil, id: String? = nil)
+    /// 작업의 결과. id 가 없으면 바로 앞 작업의 결과.
+    case toolOutput(String, id: String? = nil)
+    /// 지금 하는 일(입력칸 위 진행 줄에 표시). 기록에는 남기지 않는다.
+    case activity(String)
+    /// 실제로 쓰인 모델 ID.
+    case model(String)
     case done
     case failure(String)
     /// 대화 길이(토큰)와 모델 한도. 모르는 쪽은 nil.
@@ -461,6 +487,61 @@ func claudeToolSummary(name: String, input: [String: Any]) -> String {
     return detail.isEmpty ? label : "\(label): \(shortened(detail))"
 }
 
+/// 펼친 카드에 보이는 글의 최대 길이. 전체는 AI 쪽 기록에 남는다.
+let assistantDetailLimit = 6000
+
+func assistantBounded(_ text: String, _ limit: Int = assistantDetailLimit) -> String {
+    text.count > limit ? String(text.prefix(limit)) + "\n… \(text.count - limit)자 더 있음" : text
+}
+
+/// 바뀐 부분을 - 와 + 줄로.
+func assistantDiff(old: String, new: String) -> String {
+    let removed = old.isEmpty ? [] : old.components(separatedBy: "\n").map { "- " + $0 }
+    let added = new.isEmpty ? [] : new.components(separatedBy: "\n").map { "+ " + $0 }
+    return (removed + added).joined(separator: "\n")
+}
+
+/// Claude 도구 입력을 펼친 카드용 글로.
+func claudeToolInput(name: String, input: [String: Any]) -> String? {
+    let path = input["file_path"] as? String
+    switch name {
+    case "Bash":
+        return input["command"] as? String
+    case "Edit":
+        let diff = assistantDiff(old: input["old_string"] as? String ?? "", new: input["new_string"] as? String ?? "")
+        return [path, diff].compactMap { $0 }.joined(separator: "\n")
+    case "MultiEdit":
+        let edits = (input["edits"] as? [[String: Any]] ?? []).map {
+            assistantDiff(old: $0["old_string"] as? String ?? "", new: $0["new_string"] as? String ?? "")
+        }
+        return ([path].compactMap { $0 } + edits).joined(separator: "\n")
+    case "Write":
+        return [path, assistantDiff(old: "", new: input["content"] as? String ?? "")].compactMap { $0 }.joined(separator: "\n")
+    default:
+        let lines = input.keys.sorted().compactMap { key -> String? in
+            guard let value = input[key] else { return nil }
+            if let text = value as? String { return "\(key): \(text)" }
+            if let data = try? JSONSerialization.data(withJSONObject: value, options: [.sortedKeys, .fragmentsAllowed]),
+               let text = String(data: data, encoding: .utf8) { return "\(key): \(text)" }
+            return nil
+        }
+        return lines.isEmpty ? nil : lines.joined(separator: "\n")
+    }
+}
+
+/// tool_result 의 내용(글 또는 글 조각 배열)을 하나로.
+private func claudeToolResultText(_ content: Any?) -> String {
+    if let text = content as? String { return text }
+    if let blocks = content as? [[String: Any]] {
+        return blocks.compactMap { block -> String? in
+            if block["type"] as? String == "text" { return block["text"] as? String }
+            if block["type"] as? String == "image" { return "(그림)" }
+            return nil
+        }.joined(separator: "\n")
+    }
+    return ""
+}
+
 /// `claude -p --output-format stream-json --verbose` 한 줄을 사건으로 바꾼다.
 func parseClaudeStreamLine(_ line: String) -> [AssistantEvent] {
     guard let object = jsonObject(line), let type = object["type"] as? String else { return [] }
@@ -468,8 +549,9 @@ func parseClaudeStreamLine(_ line: String) -> [AssistantEvent] {
     if let parent = object["parent_tool_use_id"], !(parent is NSNull) { return [] }
     switch type {
     case "system":
-        if object["subtype"] as? String == "init", let id = object["session_id"] as? String { return [.session(id)] }
-        return []
+        guard object["subtype"] as? String == "init", let id = object["session_id"] as? String else { return [] }
+        if let model = object["model"] as? String, !model.isEmpty { return [.session(id), .model(model)] }
+        return [.session(id)]
     case "stream_event":
         guard let event = object["event"] as? [String: Any], event["type"] as? String == "content_block_delta",
               let delta = event["delta"] as? [String: Any], delta["type"] as? String == "text_delta",
@@ -492,12 +574,24 @@ func parseClaudeStreamLine(_ line: String) -> [AssistantEvent] {
                     events.append(.text(text))
                 }
             case "tool_use":
-                events.append(.tool(claudeToolSummary(name: block["name"] as? String ?? "도구",
-                                                      input: block["input"] as? [String: Any] ?? [:])))
+                let name = block["name"] as? String ?? "도구"
+                let input = block["input"] as? [String: Any] ?? [:]
+                events.append(.tool(claudeToolSummary(name: name, input: input),
+                                    input: claudeToolInput(name: name, input: input).map { assistantBounded($0) },
+                                    id: block["id"] as? String))
             default: break
             }
         }
         return events
+    case "user":
+        // 도구 결과는 사람 말이 아니라 user 줄로 온다.
+        guard let message = object["message"] as? [String: Any],
+              let content = message["content"] as? [[String: Any]] else { return [] }
+        return content.filter { $0["type"] as? String == "tool_result" }.map { block in
+            let text = claudeToolResultText(block["content"]).trimmingCharacters(in: .whitespacesAndNewlines)
+            let shown = text.isEmpty ? "(결과 없음)" : assistantBounded(text)
+            return .toolOutput(block["is_error"] as? Bool == true ? "오류: " + shown : shown, id: block["tool_use_id"] as? String)
+        }
     case "result":
         var events: [AssistantEvent] = []
         if let models = object["modelUsage"] as? [String: Any] {
@@ -527,10 +621,23 @@ func parseCodexStreamLine(_ line: String) -> [AssistantEvent] {
         case "agent_message":
             if let text = item["text"] as? String, !text.isEmpty { return [.text(text)] }
         case "command_execution":
-            return [.tool("명령 실행: " + shortened(item["command"] as? String ?? ""))]
+            let command = item["command"] as? String ?? ""
+            var events: [AssistantEvent] = [.tool("명령 실행: " + shortened(command), input: assistantBounded(command))]
+            var output = (item["aggregated_output"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if let code = (item["exit_code"] as? NSNumber)?.intValue, code != 0 { output += (output.isEmpty ? "" : "\n") + "종료 코드 \(code)" }
+            if !output.isEmpty { events.append(.toolOutput(assistantBounded(output))) }
+            return events
         case "file_change":
-            let paths = (item["changes"] as? [[String: Any]])?.compactMap { $0["path"] as? String } ?? []
-            return [.tool(paths.isEmpty ? "파일 고치기" : "파일 고치기: " + shortened(paths.joined(separator: ", ")))]
+            let changes = item["changes"] as? [[String: Any]] ?? []
+            let paths = changes.compactMap { $0["path"] as? String }
+            let kinds: [String: String] = ["add": "새 파일", "delete": "지움", "update": "고침"]
+            let lines = changes.compactMap { change -> String? in
+                guard let path = change["path"] as? String else { return nil }
+                let kind = change["kind"] as? String ?? ""
+                return "\(kinds[kind] ?? kind) \(path)"
+            }
+            return [.tool(paths.isEmpty ? "파일 고치기" : "파일 고치기: " + shortened(paths.joined(separator: ", ")),
+                          input: lines.isEmpty ? nil : lines.joined(separator: "\n"))]
         case "web_search":
             return [.tool("웹 검색: " + shortened(item["query"] as? String ?? ""))]
         case "mcp_tool_call":
@@ -540,6 +647,11 @@ func parseCodexStreamLine(_ line: String) -> [AssistantEvent] {
         default: break
         }
         return []
+    case "item.started":
+        // 끝나야 오는 item.completed 전에, 지금 돌고 있는 명령을 진행 줄에 보여 준다.
+        guard let item = object["item"] as? [String: Any], item["type"] as? String == "command_execution",
+              let command = item["command"] as? String else { return [] }
+        return [.activity("명령 실행 중: " + shortened(command, 80))]
     case "turn.completed":
         return [.done]
     case "turn.failed":
@@ -570,12 +682,15 @@ func assistantPrompt(_ text: String, attachments: [String]) -> String {
 
 func assistantLaunch(engine: AssistantEngine, prompt: String, sessionId: String?,
                      repos: [AssistantRepo], store: AssistantStore, instructions: String,
-                     model: String? = nil, effort: String? = nil, attachments: [String] = []) -> AssistantLaunch {
+                     model: String? = nil, effort: String? = nil, attachments: [String] = [],
+                     worktreesPath: String? = nil) -> AssistantLaunch {
     let prompt = assistantPrompt(prompt, attachments: attachments)
     // 원래 레포 폴더는 열지 않는다. 고치는 곳은 비서 폴더 안의 대화 작업 폴더뿐이다.
     // Codex 는 작업 폴더를 만들고 커밋하려면 공용 .git 에 써야 한다. .git 전체가 아니라
     // 작업 폴더 정보, 새 개체, retto/ 브랜치 자리만 연다. hooks, config, 다른 브랜치는 읽기만.
-    let writable = [store.root.path]
+    // 비서 폴더 전체가 아니라 home(기억 파일, 임시 작업)과 이 대화의 작업 폴더 자리만 연다.
+    // 다른 대화의 작업 폴더, 기록, 설정은 읽기만.
+    let writable = [store.homeURL.path] + (worktreesPath.map { [$0] } ?? [])
     let gitDirs = Array(Set(repos.compactMap(\.gitDir))).sorted().flatMap(assistantGitWritablePaths)
     switch engine {
     case .claude:
@@ -754,6 +869,78 @@ final class AssistantRunner {
 }
 
 
+// MARK: - 스킬 목록
+
+/// 입력칸에서 / (Codex 는 $) 로 부르는 스킬과 명령 하나.
+struct AssistantSkill: Equatable {
+    var name: String
+    var summary: String
+}
+
+/// SKILL.md, 명령 md 의 맨 위 설정 블록에서 name, description 을 읽는다.
+func assistantFrontMatter(_ text: String) -> [String: String] {
+    let lines = text.components(separatedBy: "\n")
+    guard lines.first?.trimmingCharacters(in: .whitespaces) == "---" else { return [:] }
+    var result: [String: String] = [:]
+    for line in lines.dropFirst() {
+        if line.trimmingCharacters(in: .whitespaces) == "---" { break }
+        guard let colon = line.firstIndex(of: ":"), !line.hasPrefix(" ") else { continue }
+        let key = line[..<colon].trimmingCharacters(in: .whitespaces)
+        var value = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+        if value.count >= 2, let first = value.first, first == "\"" || first == "'", value.last == first {
+            value = String(value.dropFirst().dropLast())
+        }
+        result[key] = value
+    }
+    return result
+}
+
+/// 이 맥의 스킬과 명령. Claude 는 ~/.claude/skills, ~/.claude/commands. Codex 는 ~/.codex/skills.
+func assistantSkillCatalog(engine: AssistantEngine,
+                           home: URL = FileManager.default.homeDirectoryForCurrentUser) -> [AssistantSkill] {
+    let fm = FileManager.default
+    var skills: [String: AssistantSkill] = [:]
+    func read(_ url: URL, fallbackName: String) {
+        guard let text = try? String(contentsOf: url, encoding: .utf8) else { return }
+        let meta = assistantFrontMatter(text)
+        let name = (meta["name"]?.isEmpty == false ? meta["name"]! : fallbackName)
+        guard !name.isEmpty, !name.contains(" ") else { return }
+        skills[name] = AssistantSkill(name: name, summary: meta["description"] ?? "")
+    }
+    // ~/.claude/skills 가 다른 레포로 가는 바로가기(심볼릭 링크)인 경우가 있다. 따라가서 읽는다.
+    let skillRoot = home.appendingPathComponent(engine == .claude ? ".claude/skills" : ".codex/skills").resolvingSymlinksInPath()
+    for folder in (try? fm.contentsOfDirectory(at: skillRoot, includingPropertiesForKeys: nil)) ?? [] {
+        let file = folder.appendingPathComponent("SKILL.md")
+        if fm.fileExists(atPath: file.path) { read(file, fallbackName: folder.lastPathComponent) }
+    }
+    if engine == .claude {
+        let commands = home.appendingPathComponent(".claude/commands").resolvingSymlinksInPath()
+        for file in (try? fm.contentsOfDirectory(at: commands, includingPropertiesForKeys: nil)) ?? []
+            where file.pathExtension == "md" {
+            let name = file.deletingPathExtension().lastPathComponent
+            guard let text = try? String(contentsOf: file, encoding: .utf8) else { continue }
+            skills[name] = skills[name] ?? AssistantSkill(name: name, summary: assistantFrontMatter(text)["description"] ?? "")
+        }
+    }
+    return skills.values.sorted { $0.name < $1.name }
+}
+
+/// 입력칸 글이 스킬 부르기를 쓰는 중이면 그 낱말. 맨 앞 / 나 $ 로 시작하고 아직 띄어 쓰지 않았을 때만.
+func assistantCompletionQuery(_ text: String, trigger: Character) -> String? {
+    guard text.first == trigger, !text.contains(where: { $0 == " " || $0 == "\n" }) else { return nil }
+    return String(text.dropFirst())
+}
+
+/// 이름 앞부분이 맞는 것 먼저, 그다음 이름이나 설명에 들어 있는 것.
+func assistantFilterSkills(_ skills: [AssistantSkill], query: String, limit: Int = 8) -> [AssistantSkill] {
+    let q = query.lowercased()
+    guard !q.isEmpty else { return Array(skills.prefix(limit)) }
+    let starts = skills.filter { $0.name.lowercased().hasPrefix(q) }
+    let contains = skills.filter { !$0.name.lowercased().hasPrefix(q)
+        && ($0.name.lowercased().contains(q) || $0.summary.lowercased().contains(q)) }
+    return Array((starts + contains).prefix(limit))
+}
+
 // MARK: - 대화 길이와 모델 목록
 
 /// Codex 작업 기록(롤아웃)의 마지막 토큰 줄에서 대화 길이와 모델 한도를 읽는다.
@@ -883,7 +1070,7 @@ func assistantGitGuardScript(real: String) -> String {
           C) dir="$arg" ;;
           G) gitdir="$arg" ;;
           W) worktree="$arg" ;;
-          c) case "$arg" in [Aa][Ll][Ii][Aa][Ss].*|[Ii][Nn][Cc][Ll][Uu][Dd][Ee]*) block "git -c ${arg%%=*}" ;; esac ;;
+          c) case "$arg" in [Aa][Ll][Ii][Aa][Ss].*|[Ii][Nn][Cc][Ll][Uu][Dd][Ee]*|[Cc][Rr][Ee][Dd][Ee][Nn][Tt][Ii][Aa][Ll]*) block "git -c ${arg%%=*}" ;; esac ;;
         esac
         skip=''
         continue
@@ -897,12 +1084,16 @@ func assistantGitGuardScript(real: String) -> String {
         --work-tree=*) worktree="${arg#--work-tree=}" ;;
         --namespace|--super-prefix|--exec-path) skip=x ;;
         --config-env|--config-env=*) block "git --config-env" ;;
-        -c[Aa][Ll][Ii][Aa][Ss].*|-c[Ii][Nn][Cc][Ll][Uu][Dd][Ee]*) block "git -c 설정" ;;
+        -c[Aa][Ll][Ii][Aa][Ss].*|-c[Ii][Nn][Cc][Ll][Uu][Dd][Ee]*|-c[Cc][Rr][Ee][Dd][Ee][Nn][Tt][Ii][Aa][Ll]*) block "git -c 설정" ;;
         -*) ;;
         *) sub="$arg" ;;
       esac
     done
-    [ "$sub" = push ] && block "git push"
+    case "$sub" in
+      push|send-pack|http-push|receive-pack|upload-archive|remote-*) block "git $sub" ;;
+      # 자격 증명 도우미에서 GitHub 토큰을 꺼내 curl 로 쓰는 길을 막는다.
+      credential|credential-*) block "git $sub" ;;
+    esac
     case "$sub $next" in
       "submodule foreach") block "git submodule foreach" ;;
       "subtree push"|"lfs push") block "git $sub push" ;;
@@ -1077,7 +1268,15 @@ func runAssistantSelfTest() -> Int32 {
     let claudeDone = #"{"type":"result","subtype":"success","is_error":false,"result":"안녕하세요","session_id":"abc-1"}"#
     let claudeFail = #"{"type":"result","subtype":"error_during_execution","is_error":true,"result":"로그인 필요"}"#
     let claudeOK = parseClaudeStreamLine(claudeInit) == [.session("abc-1")]
-        && parseClaudeStreamLine(claudeTool) == [.tool("명령 실행: 작업 폴더 확인")]
+        && parseClaudeStreamLine(claudeTool) == [.tool("명령 실행: 작업 폴더 확인", input: "pwd")]
+        && parseClaudeStreamLine(#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t1","name":"Read","input":{"file_path":"/a"}},{"type":"tool_use","id":"t2","name":"Read","input":{"file_path":"/b"}}]}}"#)
+            == [.tool("파일 읽기: /a", input: "file_path: /a", id: "t1"), .tool("파일 읽기: /b", input: "file_path: /b", id: "t2")]
+        && parseClaudeStreamLine(#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"A"},{"type":"tool_result","tool_use_id":"t2","content":"B"}]}}"#)
+            == [.toolOutput("A", id: "t1"), .toolOutput("B", id: "t2")]
+        && parseClaudeStreamLine(#"{"type":"system","subtype":"init","session_id":"s","model":"claude-opus-5-6"}"#) == [.session("s"), .model("claude-opus-5-6")]
+        && parseClaudeStreamLine(#"{"type":"user","message":{"content":[{"type":"tool_result","content":[{"type":"text","text":"/tmp"}]}]}}"#) == [.toolOutput("/tmp")]
+        && parseClaudeStreamLine(#"{"type":"user","message":{"content":[{"type":"tool_result","is_error":true,"content":"없음"}]}}"#) == [.toolOutput("오류: 없음")]
+        && claudeToolInput(name: "Edit", input: ["file_path": "/a", "old_string": "x", "new_string": "y\nz"]) == "/a\n- x\n+ y\n+ z"
         && parseClaudeStreamLine(claudeText) == [.text("안녕하세요")]
         && parseClaudeStreamLine(claudeDone) == [.done]
         && parseClaudeStreamLine(claudeFail) == [.failure("로그인 필요")]
@@ -1093,7 +1292,10 @@ func runAssistantSelfTest() -> Int32 {
     let codexDone = #"{"type":"turn.completed","usage":{}}"#
     let codexFail = #"{"type":"turn.failed","error":{"message":"인증 실패"}}"#
     let codexOK = parseCodexStreamLine(codexStart) == [.session("t-1")]
-        && parseCodexStreamLine(codexCommand) == [.tool("명령 실행: /bin/zsh -lc pwd")]
+        && parseCodexStreamLine(codexCommand) == [.tool("명령 실행: /bin/zsh -lc pwd", input: "/bin/zsh -lc pwd")]
+        && parseCodexStreamLine(#"{"type":"item.completed","item":{"type":"command_execution","command":"ls","aggregated_output":"a\n","exit_code":1}}"#)
+            == [.tool("명령 실행: ls", input: "ls"), .toolOutput("a\n종료 코드 1")]
+        && parseCodexStreamLine(#"{"type":"item.started","item":{"type":"command_execution","command":"ls"}}"#) == [.activity("명령 실행 중: ls")]
         && parseCodexStreamLine(codexText) == [.text("끝났어요")]
         && parseCodexStreamLine(codexDone) == [.done]
         && parseCodexStreamLine(codexFail) == [.failure("인증 실패")]
@@ -1126,10 +1328,11 @@ func runAssistantSelfTest() -> Int32 {
 
     let environment = assistantEnvironment(
         base: ["PATH": "/usr/bin", "ANTHROPIC_API_KEY": "old", "ORCA_AGENT_SESSION_ID": "x", "HOME": "/Users/a",
-               "GIT_INDEX_FILE": "/tmp/idx"],
+               "GIT_INDEX_FILE": "/tmp/idx", "GH_TOKEN": "t", "GITHUB_TOKEN": "t"],
         engine: .claude, apiKey: nil)
     let keyed = assistantEnvironment(base: ["PATH": "/usr/bin"], engine: .codex, apiKey: "sk-test")
-    let environmentOK = environment["ANTHROPIC_API_KEY"] == nil && environment["GIT_INDEX_FILE"] == nil && environment["ORCA_AGENT_SESSION_ID"] == nil
+    let environmentOK = environment["ANTHROPIC_API_KEY"] == nil && environment["GIT_INDEX_FILE"] == nil
+        && environment["GH_TOKEN"] == nil && environment["GITHUB_TOKEN"] == nil && environment["ORCA_AGENT_SESSION_ID"] == nil
         && environment["RETTO_ASSISTANT"] == "1" && environment["HOME"] == "/Users/a"
         && (environment["PATH"] ?? "").contains("/opt/homebrew/bin")
         && keyed["CODEX_API_KEY"] == "sk-test" && keyed["OPENAI_API_KEY"] == nil
@@ -1146,13 +1349,18 @@ func runAssistantSelfTest() -> Int32 {
         && fm.fileExists(atPath: store.memoryURL.path)
 
     let mine = [AssistantRepo(slug: "octo/mine", path: "/tmp/mine", gitDir: "/tmp/mine/.git")]
-    let claudeLaunch = assistantLaunch(engine: .claude, prompt: "안녕", sessionId: "abc-1", repos: mine, store: store, instructions: "지시")
-    let codexFirst = assistantLaunch(engine: .codex, prompt: "안녕", sessionId: nil, repos: mine, store: store, instructions: "지시")
+    let mineSpace = store.worktreesURL(conversation).path
+    let claudeLaunch = assistantLaunch(engine: .claude, prompt: "안녕", sessionId: "abc-1", repos: mine, store: store, instructions: "지시",
+                                       worktreesPath: mineSpace)
+    let codexFirst = assistantLaunch(engine: .codex, prompt: "안녕", sessionId: nil, repos: mine, store: store, instructions: "지시",
+                                     worktreesPath: mineSpace)
     let codexNext = assistantLaunch(engine: .codex, prompt: "안녕", sessionId: "t-1", repos: mine, store: store, instructions: "지시")
     let launchOK = claudeLaunch.arguments.contains("--resume") && claudeLaunch.arguments.contains("--include-partial-messages")
         && !claudeLaunch.arguments.contains("/tmp/mine")
         && !claudeLaunch.arguments.contains("Write") && !claudeLaunch.arguments.contains("Edit")
-        && codexFirst.arguments.contains("allow_login_shell=false") && claudeLaunch.arguments.contains(store.root.path)
+        && codexFirst.arguments.contains("allow_login_shell=false") && claudeLaunch.arguments.contains(store.homeURL.path)
+        && claudeLaunch.arguments.contains(mineSpace) && !claudeLaunch.arguments.contains(store.root.path)
+        && codexFirst.arguments.contains { $0.contains("writable_roots") && $0.contains(mineSpace) && !$0.contains("\"\(store.root.path)\"") }
         && claudeLaunch.arguments.contains("Bash(git push:*)")
         && codexFirst.arguments.last?.hasPrefix("지시") == true && !codexFirst.arguments.contains("resume")
         && codexNext.arguments.prefix(3) == ["exec", "resume", "t-1"] && codexNext.arguments.last == "안녕"
@@ -1195,6 +1403,8 @@ func runAssistantSelfTest() -> Int32 {
         ("gh", ["api", "graphql", "--input", "q.json"]), ("gh", ["api", "graphql", "-F", "query=@m.graphql"]),
         ("git", ["-c", "include.path=/tmp/a", "p2"]), ("git", ["--git-dir=/x/.git", "pp"]), ("git", ["--git-dir", "/x/.git", "pp"]),
         ("git", ["subtree", "push", "--prefix", "d", "origin", "main"]), ("git", ["lfs", "push", "origin"]), ("git", ["subtree", "-P", "a", "push", "o", "m"]),
+        ("git", ["send-pack", "https://x/r.git", "refs/heads/a:refs/heads/main"]), ("git", ["-C", "/tmp", "http-push", "u"]),
+        ("git", ["credential", "fill"]), ("git", ["-c", "credential.helper=!cat", "fetch"]), ("git", ["remote-https", "origin", "https://x/r.git"]),
         ("gh", ["auth", "status", "--show-token"]), ("gh", ["auth", "status", "-t"]), ("gh", ["auth", "status", "--show-token=true"]),
     ]
     let allowed: [(String, [String])] = [
@@ -1203,7 +1413,7 @@ func runAssistantSelfTest() -> Int32 {
         ("gh", ["api", "-X", "GET", "search/issues", "-f", "q=x"]), ("gh", ["api", "graphql", "-f", "query={ viewer { login } }"]),
         ("gh", ["search", "prs", "x"]), ("gh", ["--version"]), ("gh", ["auth", "status"]), ("git", ["rebase", "main"]),
         ("git", ["worktree", "add", "-b", "retto/x", "/tmp/x"]), ("git", ["--git-dir=/x/.git", "log"]),
-        ("git", ["submodule", "status"]), ("git", ["lfs", "ls-files"]),
+        ("git", ["submodule", "status"]), ("git", ["remote", "-v"]), ("git", ["lfs", "ls-files"]),
     ]
     let guardOK = blocked.allSatisfy { !passes($0.0, $0.1) } && allowed.allSatisfy { passes($0.0, $0.1) }
     let guardedPath = assistantEnvironment(base: ["PATH": "/usr/bin"], engine: .claude, apiKey: nil,
@@ -1274,8 +1484,26 @@ func runAssistantSelfTest() -> Int32 {
             && branch.1 == "retto/selftest-abcd" && missing.0 == 2 && clash.0 == 1
     }
 
-    let ok = branchOK && worktreeOK && claudeOK && codexOK && slugOK && discoveryOK && environmentOK && storeOK && launchOK && guardOK && guardPathOK && extrasOK
-    print("{\"assistantBranchOK\":\(branchOK),\"assistantWorktreeOK\":\(worktreeOK),\"assistantExtrasOK\":\(extrasOK),\"assistantGuardOK\":\(guardOK),\"assistantGuardPathOK\":\(guardPathOK),\"assistantClaudeParseOK\":\(claudeOK),\"assistantCodexParseOK\":\(codexOK),\"assistantSlugOK\":\(slugOK),\"assistantDiscoveryOK\":\(discoveryOK),\"assistantEnvironmentOK\":\(environmentOK),\"assistantStoreOK\":\(storeOK),\"assistantLaunchOK\":\(launchOK),\"ok\":\(ok)}")
+    let skillHome = temp.appendingPathComponent("skill-home")
+    // 스킬 폴더는 바로가기로 둔다(luxia 맥과 같은 모양).
+    let realSkills = temp.appendingPathComponent("real-skills")
+    try? fm.createDirectory(at: realSkills.appendingPathComponent("luxia-writing"), withIntermediateDirectories: true)
+    try? fm.createDirectory(at: skillHome.appendingPathComponent(".claude"), withIntermediateDirectories: true)
+    try? fm.createSymbolicLink(at: skillHome.appendingPathComponent(".claude/skills"), withDestinationURL: realSkills)
+    try? fm.createDirectory(at: skillHome.appendingPathComponent(".claude/commands"), withIntermediateDirectories: true)
+    try? "---\nname: luxia-writing\ndescription: \"문체 검사\"\n---\n본문\n".write(
+        to: skillHome.appendingPathComponent(".claude/skills/luxia-writing/SKILL.md"), atomically: true, encoding: .utf8)
+    try? "---\ndescription: 회고\n---\n".write(to: skillHome.appendingPathComponent(".claude/commands/retro.md"), atomically: true, encoding: .utf8)
+    let catalog = assistantSkillCatalog(engine: .claude, home: skillHome)
+    let skillOK = catalog == [AssistantSkill(name: "luxia-writing", summary: "문체 검사"), AssistantSkill(name: "retro", summary: "회고")]
+        && assistantSkillCatalog(engine: .codex, home: skillHome).isEmpty
+        && assistantCompletionQuery("/lux", trigger: "/") == "lux" && assistantCompletionQuery("/lux 해줘", trigger: "/") == nil
+        && assistantCompletionQuery("안녕", trigger: "/") == nil
+        && assistantFilterSkills(catalog, query: "문체").map(\.name) == ["luxia-writing"]
+        && assistantFilterSkills(catalog, query: "re").map(\.name) == ["retro"]
+
+    let ok = skillOK && branchOK && worktreeOK && claudeOK && codexOK && slugOK && discoveryOK && environmentOK && storeOK && launchOK && guardOK && guardPathOK && extrasOK
+    print("{\"assistantSkillOK\":\(skillOK),\"assistantBranchOK\":\(branchOK),\"assistantWorktreeOK\":\(worktreeOK),\"assistantExtrasOK\":\(extrasOK),\"assistantGuardOK\":\(guardOK),\"assistantGuardPathOK\":\(guardPathOK),\"assistantClaudeParseOK\":\(claudeOK),\"assistantCodexParseOK\":\(codexOK),\"assistantSlugOK\":\(slugOK),\"assistantDiscoveryOK\":\(discoveryOK),\"assistantEnvironmentOK\":\(environmentOK),\"assistantStoreOK\":\(storeOK),\"assistantLaunchOK\":\(launchOK),\"ok\":\(ok)}")
     return ok ? 0 : 1
 }
 
@@ -1304,10 +1532,12 @@ func runAssistantProbe(arguments allArguments: [String]) -> Int32 {
     let store = AssistantStore(root: FileManager.default.temporaryDirectory.appendingPathComponent("retto-assistant-probe"))
     let apiKey = AssistantSettings.auth(engine) == .apiKey ? AssistantKeychain.read(engine) : nil
     if engine == .codex { prepareAssistantGitDirs(repos) }
+    try? FileManager.default.createDirectory(at: store.worktreesURL.appendingPathComponent("probe"), withIntermediateDirectories: true)
     let launch = assistantLaunch(engine: engine, prompt: arguments[1], sessionId: arguments.count > 2 ? arguments[2] : nil,
                                  repos: repos, store: store,
                                  instructions: assistantInstructions(owner: owner, repos: repos, memoryPath: store.memoryURL.path),
-                                 model: option("model").first, effort: option("effort").first, attachments: option("attach"))
+                                 model: option("model").first, effort: option("effort").first, attachments: option("attach"),
+                                 worktreesPath: store.worktreesURL.appendingPathComponent("probe").path)
     print("owner=\(owner) repos=\(repos.map(\.slug).joined(separator: ","))")
     let runner = AssistantRunner()
     var failed = false
