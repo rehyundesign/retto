@@ -351,6 +351,44 @@ func assistantRelays(home: URL = FileManager.default.homeDirectoryForCurrentUser
     return relays
 }
 
+/// sub2api /v1/usage 응답을 사용량 창에 그릴 값으로 바꿈. 모르는 모양이면 nil.
+/// limits: 키나 구독에 걸린 금액 창(이름, 쓴 돈, 한도). today: 오늘 금액, 토큰, 요청. total: 누적 금액. rest: 잔액이나 남은 한도.
+func assistantRelayUsageInfo(_ data: Data) -> [String: Any]? {
+    guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+    func number(_ value: Any?) -> Double? { (value as? NSNumber)?.doubleValue }
+    var info: [String: Any] = [:]
+    var limits: [[String: Any]] = []
+    if let subscription = object["subscription"] as? [String: Any] {
+        for (label, used, limit) in [("하루 한도", "daily_usage_usd", "daily_limit_usd"), ("한 주 한도", "weekly_usage_usd", "weekly_limit_usd"), ("한 달 한도", "monthly_usage_usd", "monthly_limit_usd")] {
+            if let u = number(subscription[used]), let l = number(subscription[limit]), l > 0 { limits.append(["t": label, "u": u, "l": l]) }
+        }
+    }
+    if let windows = object["rate_limits"] as? [[String: Any]] {
+        for window in windows {
+            if let name = window["window"] as? String, let u = number(window["used"]), let l = number(window["limit"]), l > 0 {
+                limits.append(["t": (["5h": "5시간", "1d": "하루", "7d": "7일"][name] ?? name) + " 한도", "u": u, "l": l])
+            }
+        }
+    }
+    if !limits.isEmpty { info["limits"] = limits }
+    if let usage = object["usage"] as? [String: Any] {
+        if let today = usage["today"] as? [String: Any] {
+            var t: [String: Any] = [:]
+            if let cost = number(today["actual_cost"]) ?? number(today["cost"]) { t["cost"] = cost }
+            if let tokens = number(today["total_tokens"]) { t["tokens"] = tokens }
+            if let requests = number(today["requests"]) { t["req"] = requests }
+            if !t.isEmpty { info["today"] = t }
+        }
+        if let total = usage["total"] as? [String: Any], let cost = number(total["actual_cost"]) ?? number(total["cost"]) { info["total"] = cost }
+    }
+    if let quota = object["quota"] as? [String: Any], let remaining = number(quota["remaining"]) {
+        info["rest"] = ["t": "남은 한도", "v": remaining]
+    } else if let balance = number(object["balance"]) ?? number(object["remaining"]) {
+        info["rest"] = ["t": "잔액", "v": balance]
+    }
+    return info.isEmpty ? nil : info
+}
+
 /// sub2api /v1/usage 응답을 화면 줄로 바꿈. 모르는 모양이면 빈 목록.
 func assistantRelayUsageLines(_ data: Data) -> [String] {
     guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [] }
@@ -1752,6 +1790,8 @@ func runAssistantSelfTest() -> Int32 {
     let relayOK = relays.count == 2 && relays[0].usageURL.absoluteString == "https://relay.example.com/v1/usage"
         && relays[1].usageURL.absoluteString == "https://relay.example.com/v1/usage" && relays[1].token == "t2"
         && assistantRelayUsageLines(Data(usageSample.utf8)) == ["오늘: 토큰 2.5M, $1.25, 요청 40번", "누적: $30.00", "잔액: $12.50"]
+        && (assistantRelayUsageInfo(Data(usageSample.utf8))?["total"] as? Double) == 30
+        && ((assistantRelayUsageInfo(Data(usageSample.utf8))?["rest"] as? [String: Any])?["v"] as? Double) == 12.5
     let settingsOK = relayOK && !trimmed.contains(assistantPickMarker) && !trimmed.contains("/m 에") && trimmed.contains("읽기만 하기")
         && trimmed.hasSuffix("짧게 답해") && trimmed.contains("할 수 있는 것")
         && assistantLaunch(engine: .claude, prompt: "a", sessionId: nil, repos: [], store: store,

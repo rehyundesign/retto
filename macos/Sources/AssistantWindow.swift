@@ -314,6 +314,18 @@ final class AssistantPassthroughView: NSView {
     }
 }
 
+/// 레토 확인 창이 떠 있는 동안 입력칸 묶음을 어둡게 덮고 누르기를 막는 막. 웹 화면 쪽은 웹이 같은 색으로 덮음.
+final class AssistantShadeView: NSView {
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        layer?.backgroundColor = NSColor(srgbRed: 92 / 255, green: 68 / 255, blue: 42 / 255, alpha: 0.34).cgColor
+    }
+    required init?(coder: NSCoder) { nil }
+    override func hitTest(_ point: NSPoint) -> NSView? { frame.contains(point) ? self : nil }
+    override func mouseDown(with event: NSEvent) {}
+}
+
 /// 제목 막대 대신 창을 끄는 띠. 창 맨 위 28pt.
 final class AssistantDragStrip: NSView {
     override func mouseDown(with event: NSEvent) {
@@ -585,8 +597,14 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
     private var dirtyFiles: Set<String> = []
     /// 창을 닫으려다 "모두 저장"을 고른 상태. 저장이 끝나 dirtyFiles 가 비면 닫음.
     private var closeAfterSave = false
+    private let askShade = AssistantShadeView()
+    private var closeAsking = false
+    private var quitAsking = false
+    private var usageSeq = 0
     /// 작업 줄 id 와 이름. 결과가 오면 어떤 파일을 고쳤는지 알려고 둠.
     private var toolLabels: [String: String] = [:]
+    /// 레토 모양 확인 창에서 답을 기다리는 곳.
+    private var askHandlers: [String: (Int) -> Void] = [:]
     private let card = AssistantComposerCard()
     private let input = AssistantInputView()
     private var inputHeight: NSLayoutConstraint!
@@ -711,7 +729,8 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        confirmDiscardUnsaved(quitting: false)
+        guard dirtyFiles.isEmpty else { askBeforeClose(); return false }
+        return true
     }
 
     func windowWillClose(_ notification: Notification) {
@@ -1054,6 +1073,14 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         pageReady = false
+        // 다시 뜬 화면은 기다리던 확인 창을 모름. 모두 취소(-1)로 끝내 입력칸 막과 앱 종료 대기를 풂.
+        // 고치던 글도 웹과 함께 사라졌으므로 저장 안 한 글 목록을 비움.
+        dirtyFiles = []
+        closeAfterSave = false
+        let waiting = askHandlers.values
+        askHandlers.removeAll()
+        shadeDock()
+        waiting.forEach { $0(-1) }
         web.loadHTMLString(assistantPageHTML(), baseURL: nil)
     }
 
@@ -1105,7 +1132,8 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
             case "new": newConversation()
             case "settings": openSettings()
             case "fold": toggleSidebar()
-            case "usage": showUsage()
+            case "usage": showUsage(anchor: "side")
+            case "dash": openRelayDashboard()
             case "showquiet":
                 AssistantPrefs.set("listHide", "off")
                 pushList()
@@ -1156,10 +1184,13 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
         case "saveBlocked":
             // "모두 저장" 중 직접 골라야 하는 파일(고치는 사이 바뀐 파일)이 있음. 창은 닫지 않음.
             closeAfterSave = false
-            let alert = NSAlert()
-            alert.messageText = "직접 골라야 하는 파일이 있어요"
-            alert.informativeText = "고치는 사이에 레토가 바꾼 파일은 옆 보기 알림 줄에서 어느 글을 남길지 골라 주세요. 나머지는 저장했어요."
-            alert.runModal()
+            tell("직접 골라야 하는 파일이 있어요", "고치는 사이에 레토가 바꾼 파일은 옆 보기 알림 줄에서 어느 글을 남길지 골라 주세요. 나머지는 저장했어요.")
+        case "asking":
+            if !window.isVisible { window.makeKeyAndOrderFront(nil) }
+        case "answer":
+            guard let id = message["id"] as? String, let handler = askHandlers.removeValue(forKey: id) else { return }
+            shadeDock()
+            handler(message["n"] as? Int ?? -1)
         case "dirty":
             dirtyFiles = Set(message["paths"] as? [String] ?? [])
             if closeAfterSave && dirtyFiles.isEmpty { closeAfterSave = false; window.performClose(nil) }
@@ -1358,15 +1389,12 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
     }
 
     /// 정리를 켜기 전에 지금 빠질 개수를 알리고 묻기.
-    private func confirmCleanup(days: Double) -> Bool {
+    private func confirmCleanup(days: Double, then: @escaping (Bool) -> Void) {
         let count = oldConversations(days: days).count
-        let alert = NSAlert()
-        alert.messageText = "\(Int(days))일 넘은 대화를 목록에서 뺄까요?"
-        alert.informativeText = (count > 0 ? "지금 \(count)개가 목록에서 빠져요. " : "지금 빠질 대화는 없어요. ")
-            + "기록 파일은 남지만 앱에서 이어서 대화할 수는 없어요. 앞으로도 창을 열 때마다 같은 기준으로 정리해요."
-        alert.addButton(withTitle: "정리 켜기")
-        alert.addButton(withTitle: "취소")
-        return alert.runModal() == .alertFirstButtonReturn
+        ask("\(Int(days))일 넘은 대화를 목록에서 뺄까요?",
+            (count > 0 ? "지금 \(count)개가 목록에서 빠져요. " : "지금 빠질 대화는 없어요. ")
+                + "기록 파일은 남지만 앱에서 이어서 대화할 수는 없어요. 고정한 대화는 남아요. 앞으로도 창을 열 때마다 같은 기준으로 정리해요.",
+            [("정리 켜기", "go"), ("취소", "")]) { then($0 == 0) }
     }
 
     private func select(_ conversation: AssistantConversation) {
@@ -1559,19 +1587,19 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
                 problems.append("\(folder.lastPathComponent): " + parts.joined(separator: ", "))
             }
         }
-        let alert = NSAlert()
         if !problems.isEmpty {
-            alert.messageText = "정리하지 않았어요"
-            alert.informativeText = problems.joined(separator: "\n") + "\n\n합치거나 커밋한 뒤 다시 해 주세요. 아무것도 지우지 않았어요."
-            alert.runModal()
+            tell("정리하지 않았어요", problems.joined(separator: "\n") + "\n\n합치거나 커밋한 뒤 다시 해 주세요. 아무것도 지우지 않았어요.")
             return
         }
-        alert.messageText = "작업 폴더를 정리할까요?"
-        alert.informativeText = folders.map(\.lastPathComponent).joined(separator: ", ") + " 작업 폴더와 \(target.branch ?? "retto/") 브랜치를 지워요. 커밋은 다 기본 브랜치에 합쳐져 있어요."
-            + (ignored > 0 ? " git 이 무시하는 파일 \(ignored)개(.env, 빌드 결과 등)도 함께 지워져요." : "") + " 대화 기록은 남아요."
-        alert.addButton(withTitle: "정리")
-        alert.addButton(withTitle: "취소")
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        ask("작업 폴더를 정리할까요?",
+            folders.map(\.lastPathComponent).joined(separator: ", ") + " 작업 폴더와 \(target.branch ?? "retto/") 브랜치를 지워요. 커밋은 다 기본 브랜치에 합쳐져 있어요."
+                + (ignored > 0 ? " git 이 무시하는 파일 \(ignored)개(.env, 빌드 결과 등)도 함께 지워져요." : "") + " 대화 기록은 남아요.",
+            [("정리", ignored > 0 ? "lose" : "go"), ("취소", "")]) { [weak self] n in
+            if n == 0 { self?.removeWorktrees(target, folders, run) }
+        }
+    }
+
+    private func removeWorktrees(_ target: AssistantConversation, _ folders: [URL], _ run: ([String]) -> (Int32, String)) {
         var failures: [String] = []
         for folder in folders {
             // 공용 .git 경로로 부름. bare 레포여도 맞는 곳을 가리킴.
@@ -1583,12 +1611,7 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
                 failures.append("\(branch): 브랜치를 지우지 못함(합쳐졌는지 git 이 다시 막음)")
             }
         }
-        if !failures.isEmpty {
-            let report = NSAlert()
-            report.messageText = "일부를 정리하지 못했어요"
-            report.informativeText = failures.joined(separator: "\n")
-            report.runModal()
-        }
+        if !failures.isEmpty { tell("일부를 정리하지 못했어요", failures.joined(separator: "\n")) }
         rowInfo[target.id] = nil
         reloadConversations()
         updateFooter()
@@ -1737,7 +1760,7 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
 
     private func openSettings() {
         settingsOpen = true
-        dock.isHidden = true
+        dock.isHidden = true; shadeDock()
         completion.hide()
         pushSettings()
     }
@@ -1745,7 +1768,7 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
     private func closeSettings() {
         guard settingsOpen else { return }
         settingsOpen = false
-        dock.isHidden = paneCovers
+        dock.isHidden = paneCovers; shadeDock()
         callPage("settings", NSNull())
         window.makeFirstResponder(input)
     }
@@ -2004,7 +2027,14 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
         switch kind {
         case "pref":
             guard let value, AssistantPrefs.choices[arg]?.contains(value) == true else { return }
-            if arg == "cleanup", let days = Double(value), !confirmCleanup(days: days) { break }
+            if arg == "cleanup", let days = Double(value) {
+                confirmCleanup(days: days) { [weak self] ok in
+                    guard let self else { return }
+                    if ok { AssistantPrefs.set(arg, value); self.cleanupOldConversations() }
+                    self.pushSettings()
+                }
+                return
+            }
             AssistantPrefs.set(arg, value)
             switch arg {
             case "width": cardMaxWidth.constant = az(AssistantPrefs.columnWidth)
@@ -2113,16 +2143,21 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
         let waiting = queueIndices(id).count
         let draft = UserDefaults.standard.string(forKey: draftKeyPrefix + id) ?? (id == current?.id ? input.string : "")
         if waiting > 0 || !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            let alert = NSAlert()
-            alert.messageText = "목록에서 지울까요?"
             var lines: [String] = []
             if waiting > 0 { lines.append("이어서 보낼 말 \(waiting)개") }
             if !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { lines.append("쓰던 글") }
-            alert.informativeText = lines.joined(separator: "와 ") + "이 함께 사라져요. 대화 기록 파일은 남아요."
-            alert.addButton(withTitle: "그래도 지우기")
-            alert.addButton(withTitle: "취소")
-            guard alert.runModal() == .alertFirstButtonReturn else { return }
+            ask("목록에서 지울까요?", lines.joined(separator: "와 ") + "이 함께 사라져요. 대화 기록 파일은 남아요.",
+                [("그래도 지우기", "lose"), ("취소", "")]) { [weak self] n in
+                if n == 0 { self?.removeFromList(target) }
+            }
+            return
         }
+        removeFromList(target)
+    }
+
+    private func removeFromList(_ target: AssistantConversation) {
+        let id = target.id
+        guard id != runningConversationId else { NSSound.beep(); return }
         queue.removeAll { $0.conversationId == id }
         UserDefaults.standard.removeObject(forKey: draftKeyPrefix + id)
         store.delete(target)
@@ -2222,6 +2257,49 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
         sendButton.isEnabled = stop || hasContent
         sendButton.needsDisplay = true
         haltButton.isHidden = !(mine && hasContent)
+    }
+
+    // MARK: 레토 모양 확인 창
+
+    /// 확인 창. buttons 는 (글, 종류). 종류 "go" 는 하려던 일(초록), "lose" 는 글이 사라지는 일(붉은색, 처음 초점은 취소).
+    /// 답은 고른 번호. Esc 는 "취소" 번호(없으면 -1). 웹 화면이 아직 없으면 맥 기본 창으로 대신 물음.
+    private func ask(_ title: String, _ text: String, _ buttons: [(String, String)], then: @escaping (Int) -> Void) {
+        guard pageReady else {
+            let alert = NSAlert()
+            alert.messageText = title
+            alert.informativeText = text
+            buttons.forEach { alert.addButton(withTitle: $0.0) }
+            let answer = alert.runModal().rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
+            then(answer)
+            return
+        }
+        let id = UUID().uuidString
+        askHandlers[id] = then
+        shadeDock()
+        if !window.isVisible { window.makeKeyAndOrderFront(nil) }
+        window.makeFirstResponder(web)
+        var payload: [String: Any] = ["id": id, "title": title, "text": text, "btns": buttons.map { [$0.0, $0.1] }]
+        if !dock.isHidden {
+            let hole = web.convert(dock.bounds, from: dock)
+            payload["hole"] = [hole.minX, web.bounds.width - hole.maxX, hole.height].map { Double($0 / assistantScale) }
+        }
+        callPage("ask", payload)
+    }
+
+    /// 답을 기다리는 확인 창이 있으면 입력칸 묶음을 덮음.
+    private func shadeDock() {
+        if askHandlers.isEmpty || dock.isHidden {
+            askShade.removeFromSuperview()
+        } else if askShade.superview == nil {
+            askShade.frame = dock.bounds
+            askShade.autoresizingMask = [.width, .height]
+            dock.addSubview(askShade, positioned: .above, relativeTo: nil)
+        }
+    }
+
+    /// 알리기만 하는 창(확인 단추 하나).
+    private func tell(_ title: String, _ text: String) {
+        ask(title, text, [("확인", "go")]) { _ in }
     }
 
     // MARK: 파일과 링크, 옆 보기
@@ -2390,10 +2468,7 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
                          "workflow", "app", "pkg", "mpkg", "dmg", "jar", "webloc", "inetloc", "fileloc", "mobileconfig", "shortcut"]
             if FileManager.default.isExecutableFile(atPath: url.path) || risky.contains(url.pathExtension.lowercased()) {
                 NSWorkspace.shared.activateFileViewerSelecting([url])
-                let alert = NSAlert()
-                alert.messageText = "실행되는 파일이라 열지 않았어요"
-                alert.informativeText = "\(url.lastPathComponent) 는 열면 바로 실행될 수 있어요. Finder 에서 보여 드렸으니 확인한 뒤 직접 열어 주세요."
-                alert.runModal()
+                tell("실행되는 파일이라 열지 않았어요", "\(url.lastPathComponent) 는 열면 바로 실행될 수 있어요. Finder 에서 보여 드렸으니 확인한 뒤 직접 열어 주세요.")
             } else {
                 NSWorkspace.shared.open(url)
             }
@@ -2450,25 +2525,34 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
         }
     }
 
-    /// 창을 닫거나 앱을 끌 때 저장 안 한 글이 있으면 물음. true 면 닫아도 됨.
-    func confirmDiscardUnsaved(quitting: Bool) -> Bool {
-        guard !dirtyFiles.isEmpty else { return true }
-        let alert = NSAlert()
-        alert.messageText = "저장 안 한 글이 있어요"
-        alert.informativeText = dirtyFiles.map { URL(fileURLWithPath: $0).lastPathComponent }.sorted().joined(separator: ", ")
-            + (quitting ? "\n저장하지 않고 끝내면 고친 글이 사라져요." : "\n저장하지 않고 닫으면 고친 글이 사라져요.")
-        if !quitting { alert.addButton(withTitle: "모두 저장") }
-        alert.addButton(withTitle: "취소")
-        alert.addButton(withTitle: quitting ? "저장하지 않고 끝내기" : "저장하지 않고 닫기")
-        let answer = alert.runModal()
-        if !quitting && answer == .alertFirstButtonReturn {
-            closeAfterSave = true
-            callPage("saveAll", true)
-            return false
+    var hasUnsavedFiles: Bool { !dirtyFiles.isEmpty }
+    private var unsavedNames: String { dirtyFiles.map { URL(fileURLWithPath: $0).lastPathComponent }.sorted().joined(separator: ", ") }
+
+    /// 창을 닫으려는데 저장 안 한 글이 있으면 레토 모양 창으로 물음.
+    private func askBeforeClose() {
+        guard !closeAsking, !quitAsking else { window.makeKeyAndOrderFront(nil); return }
+        closeAsking = true
+        ask("저장 안 한 글이 있어요", unsavedNames + "\n저장하지 않고 닫으면 고친 글이 사라져요.",
+            [("모두 저장", "go"), ("취소", ""), ("저장하지 않고 닫기", "lose")]) { [weak self] n in
+            guard let self else { return }
+            self.closeAsking = false
+            if n == 0 { self.closeAfterSave = true; self.callPage("saveAll", true) }
+            else if n == 2 { self.dirtyFiles = []; self.callPage("dropUnsaved", true); self.window.performClose(nil) }
         }
-        let discard = quitting ? NSApplication.ModalResponse.alertSecondButtonReturn : .alertThirdButtonReturn
-        if answer == discard { dirtyFiles = []; callPage("dropUnsaved", true); return true }
-        return false
+    }
+
+    /// 앱을 끄려는데 저장 안 한 글이 있으면 물음. reply 로 끌지 알려 줌.
+    func askBeforeQuit(reply: @escaping (Bool) -> Void) {
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+        // 닫기나 종료 확인이 이미 떠 있으면 이번 종료는 취소. 그 창에 먼저 답하고 다시 끄면 됨.
+        guard !closeAsking, !quitAsking else { reply(false); return }
+        quitAsking = true
+        ask("저장 안 한 글이 있어요", unsavedNames + "\n저장하지 않고 끝내면 고친 글이 사라져요.",
+            [("취소", ""), ("저장하지 않고 끝내기", "lose")]) { [weak self] n in
+            self?.quitAsking = false
+            if n == 1 { self?.dirtyFiles = []; reply(true) } else { reply(false) }
+        }
     }
 
     /// 옆 보기 폭(웹 px). 0 이면 닫힘, 음수면 대화를 덮는 모드(입력 카드 숨김).
@@ -2476,9 +2560,9 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
     private func layoutForPane(_ width: Double) {
         paneCovers = width < 0
         if width < 0 {
-            dock.isHidden = true
+            dock.isHidden = true; shadeDock()
         } else {
-            dock.isHidden = settingsOpen
+            dock.isHidden = settingsOpen; shadeDock()
             dockTrailing.constant = -CGFloat(width) * assistantScale
         }
         let open = width != 0
@@ -2493,62 +2577,61 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
 
     /// 고리를 누르면: 이 대화 길이, 그리고 중계 서버(sub2api)를 쓰면 그 서버가 세는 사용량.
     /// Anthropic 자체 한도는 중계 서버를 거치면 맞지 않아 보이지 않음.
-    private func showUsage() {
+    /// 사용량 창(목업 모양). 대화 길이 막대, 중계 서버(sub2api)가 있으면 그 서버의 한도 막대, 오늘, 누적, 잔액, 대시보드 단추.
+    /// Anthropic 자체 한도는 중계 서버를 거치면 맞지 않아 보이지 않음. anchor 는 연 곳(고리, 목록 아래 단추).
+    private func showUsage(anchor: String = "ring") {
         let engine = activeEngine
         let relay = assistantRelays().first { $0.engine == engine }
-        var lines = [ring.toolTip?.components(separatedBy: ". ").first ?? "대화 길이 0%"]
-        func present(_ extra: [String], footer: String?) {
-            let menu = NSMenu()
-            menu.autoenablesItems = false
-            for line in lines + extra {
-                let item = NSMenuItem(title: line, action: nil, keyEquivalent: "")
-                item.isEnabled = false
-                menu.addItem(item)
+        usageSeq += 1
+        var payload: [String: Any] = ["anchor": anchor, "eng": engine.displayName, "seq": usageSeq]
+        if anchor == "ring" {
+            // 고리 자리를 웹 화면 좌표(CSS px)로. 웹 보기는 위가 0.
+            let spot = web.convert(ring.bounds, from: ring)
+            payload["at"] = [Double(spot.maxX / assistantScale), Double((web.isFlipped ? spot.minY : web.bounds.height - spot.maxY) / assistantScale)]
+        }
+        if let used = current?.contextUsed {
+            if let limit = current?.contextWindow, limit > 0 {
+                payload["ctx"] = Int((Double(used) / Double(limit) * 100).rounded())
+                payload["ctxSub"] = "\(shortTokenCount(used)) / \(shortTokenCount(limit)). 꽉 차면 앞부분을 요약해요"
+            } else {
+                payload["ctx"] = 0
+                payload["ctxSub"] = shortTokenCount(used)
             }
-            if let footer {
-                let note = NSMenuItem(title: footer, action: nil, keyEquivalent: "")
-                note.isEnabled = false
-                menu.addItem(note)
-            }
-            if let relay {
-                menu.addItem(.separator())
-                let open = NSMenuItem(title: "\(relay.host) 대시보드 열기", action: #selector(openRelayDashboard(_:)), keyEquivalent: "")
-                open.target = self
-                open.representedObject = relay.dashboardURL.absoluteString
-                menu.addItem(open)
-            }
-            menu.popUp(positioning: nil, at: NSPoint(x: 0, y: ring.bounds.height + 4), in: ring)
+        } else {
+            payload["ctx"] = 0
+            payload["ctxSub"] = "아직 쓴 양이 없어요"
         }
         guard let relay else {
-            present([], footer: "\(engine.displayName) 사용량과 한도는 각 프로그램 계정에서 확인")
+            payload["note"] = "\(engine.displayName) 사용량과 한도는 각 프로그램 계정에서 확인해 주세요."
+            callPage("usage", payload)
             return
         }
-        lines.append("\(engine.displayName): \(relay.host) 경유")
-        guard let token = relay.token, !token.isEmpty else {
-            present([], footer: "키를 찾지 못해 서버 사용량은 대시보드에서 확인")
-            return
-        }
-        guard relay.usageURL.scheme == "https" else {
-            present([], footer: "https 주소가 아니라 사용량을 부르지 않음")
-            return
-        }
+        payload["host"] = relay.host
+        func fail(_ why: String) { payload["bad"] = why; callPage("usage", payload) }
+        guard let token = relay.token, !token.isEmpty else { return fail("키를 찾지 못해 서버 사용량을 불러오지 못했어요. 대시보드에서 확인해 주세요.") }
+        guard relay.usageURL.scheme == "https" else { return fail("https 주소가 아니라 사용량을 부르지 않았어요. 대시보드에서 확인해 주세요.") }
+        payload["loading"] = true
+        callPage("usage", payload)
+        payload["loading"] = nil
+        payload["upd"] = true
         var request = URLRequest(url: relay.usageURL, timeoutInterval: 6)
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         // 다른 주소로 넘기는 응답은 따라가지 않음. 키가 다른 곳으로 가지 않게.
         let session = URLSession(configuration: .ephemeral, delegate: AssistantNoRedirect.shared, delegateQueue: nil)
-        session.dataTask(with: request) { data, response, _ in
+        session.dataTask(with: request) { [weak self] data, response, _ in
             session.finishTasksAndInvalidate()
             let ok = (response as? HTTPURLResponse)?.statusCode == 200
-            let usage = ok ? data.map(assistantRelayUsageLines) ?? [] : []
+            let info = ok ? data.flatMap(assistantRelayUsageInfo) : nil
             DispatchQueue.main.async {
-                present(usage, footer: usage.isEmpty ? "서버 사용량을 불러오지 못함" : "\(relay.host) 기준")
+                if let info { payload["relay"] = info } else { payload["bad"] = "서버 사용량을 불러오지 못했어요. 대시보드에서 확인해 주세요." }
+                self?.callPage("usage", payload)
             }
         }.resume()
     }
 
-    @objc private func openRelayDashboard(_ sender: NSMenuItem) {
-        guard let raw = sender.representedObject as? String, let url = URL(string: raw), url.scheme == "https" else { return }
-        NSWorkspace.shared.open(url)
+    private func openRelayDashboard() {
+        guard let relay = assistantRelays().first(where: { $0.engine == activeEngine }), relay.dashboardURL.scheme == "https" else { return }
+        NSWorkspace.shared.open(relay.dashboardURL)
     }
 
     // MARK: 이어서 보낼 말
@@ -3462,6 +3545,19 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
         }
         window.contentView?.layoutSubtreeIfNeeded()
         dockMoved()
+        // --ask: 레토 모양 확인 창. --usage: 사용량 창(서버 값은 예시, 네트워크 안 씀). --usage-bad: 못 불러온 모습.
+        if arguments.contains("--ask") {
+            ask("목록에서 지울까요?", "대화 1개와 작업 폴더 1개가 함께 사라져요. 대화 기록 파일은 남아요.", [("그래도 지우기", "lose"), ("취소", "")]) { _ in }
+        }
+        if arguments.contains("--usage") || arguments.contains("--usage-bad") {
+            spin(until: { false }, timeout: 0.3)
+            let spot = web.convert(ring.bounds, from: ring)
+            var payload: [String: Any] = ["anchor": "ring", "eng": "Claude", "ctx": 34, "ctxSub": "68k / 200k. 꽉 차면 앞부분을 요약해요", "host": "relay.example.com",
+                                          "at": [Double(spot.maxX / assistantScale), Double((web.isFlipped ? spot.minY : web.bounds.height - spot.maxY) / assistantScale)]]
+            if arguments.contains("--usage-bad") { payload["bad"] = "서버 사용량을 불러오지 못했어요. 대시보드에서 확인해 주세요." }
+            else { payload["relay"] = assistantRelayUsageInfo(Data(#"{"subscription":{"daily_usage_usd":4.1,"daily_limit_usd":5},"usage":{"today":{"requests":40,"total_tokens":2500000,"actual_cost":1.25},"total":{"actual_cost":30}},"balance":12.5}"#.utf8)) ?? [:] }
+            callPage("usage", payload)
+        }
         // 화면 밖 창에서는 웹 움직임이 멈춰 첫 장면(투명)에 걸린다. 미리보기는 움직임 없이 마지막 모습으로 찍는다.
         var styled = false
         web.evaluateJavaScript("""

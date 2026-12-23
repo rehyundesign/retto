@@ -266,9 +266,10 @@ a.flink{color:inherit;text-decoration:underline;text-decoration-color:#B9A27C;te
 .ped{position:relative;display:flex;min-width:max-content;font:14.7px/21px ui-monospace,SFMono-Regular,Menlo,monospace}.ped i{flex:none;width:48px;padding:10px 13px 0 0;text-align:right;color:#8B7760;font-style:normal;white-space:pre;-webkit-user-select:none;user-select:none}
 .ped textarea{flex:1;min-width:500px;border:0;outline:0;resize:none;background:transparent;font:inherit;color:#3F2E1F;padding:10px 18px 30px 0;white-space:pre;overflow:hidden}
 .pcode h4{margin:6px 16px 8px;font:600 14px ui-rounded,sans-serif;color:#75604B}.pcode .new{background:#E8F1D9}.pcode .gone{background:#F7DED8}.pcode .hunk{color:#8B7760;background:#F5EEDC}
-.dlg{position:fixed;inset:0;z-index:60;display:grid;place-items:center;background:rgba(60,40,20,.22)}.dlg[hidden]{display:none}
-.dlgb{width:min(450px,calc(100% - 40px));padding:20px 22px 16px;border-radius:22px;background:#FFFBEC;border:2px solid #EADFC6;box-shadow:0 14px 40px rgba(80,55,30,.3)}.dlgb h2{margin:0 0 6px;font:400 20px Jua,ui-rounded,sans-serif;color:#3F2E1F}.dlgb p{margin:0 0 16px;font-size:16px;color:#5A4129;line-height:1.5}
-.dlgb .bt{display:flex;gap:8px;justify-content:flex-end}.dlgb button{padding:6px 15px;border-radius:12px;background:#F3E8D0;border:1.5px solid #E3D3B2;font-weight:600;color:#4E3524}.dlgb button.go{background:#A9CF86;border-color:#8DB266;color:#2F4A1C}.dlgb button.no{background:#F2B8B5;border-color:#D8928D;color:#5A1F18}
+.dlg{position:fixed;inset:0;z-index:60;display:grid;place-items:center;background:rgba(92,68,42,.34)}.dlg.holed{background:none}.dlg .shd{position:fixed;background:rgba(92,68,42,.34)}.dlg .dlgb{position:relative}.dlg[hidden]{display:none}
+.dlgb{width:min(400px,calc(100% - 40px));padding:24px 27px 21px;border-radius:29px;background:#FFFBEC;box-shadow:0 4px 0 #E8D3AE,0 24px 59px rgba(80,55,30,.34)}.dlgb h2{margin:0 0 7px;font:400 22px/29px Jua,ui-rounded,sans-serif;color:#4A3827}.dlgb p{margin:0 0 20px;font-size:16px;color:#5E4A32;line-height:1.5;white-space:pre-line;overflow-wrap:anywhere}
+.dlgb .bt{display:flex;flex-direction:row-reverse;align-items:center;gap:11px}.dlgb button{padding:7px 20px 8px;border-radius:19px;background:#F3E4BF;box-shadow:0 3px 0 #E0CB9B;font-weight:650;color:#4A3827}.dlgb button:active{transform:translateY(2px);box-shadow:0 1px 0 #E0CB9B}.dlgb button.go{background:#A9CF86;color:#2F4A1C;box-shadow:0 3px 0 #8DB266}.dlgb button.lose{margin-right:auto;margin-left:-11px;padding-left:11px;padding-right:11px;background:none;box-shadow:none;color:#A5432F}.dlgb button.lose:hover{background:#FBE6DE}.dlgb button.stopgo{background:#C4523F;color:#fff;box-shadow:0 3px 0 #9C3D2D}.dlgb button:focus-visible{outline:3px solid #8DB266;outline-offset:2px}
+.usebox{width:301px;padding:13px 16px}.usebox div{margin-bottom:12px}.usebox div:last-child{margin:0}.usebox b{display:flex;justify-content:space-between;gap:8px;font-size:15px}.usebox i{display:block;height:7px;margin:4px 0 3px;border-radius:4px;background:#EADFC6;overflow:hidden}.usebox i:after{content:"";display:block;height:100%;width:var(--v);background:#7FA35A;border-radius:4px}.usebox .warn i:after{background:#E39C5B}.usebox .sums{padding-top:12px;border-top:1px solid #EADFC6}.usebox .sums b{line-height:25px}.usebox .bad{color:#A5432F;font-size:15px}.usebox button{justify-content:center;height:33px;margin-top:9px;background:#F3E4BF;font-weight:600}.usebox small{display:block;font-size:14px;line-height:20px;color:#75604B}
 .chg{align-self:flex-start;width:min(100%,420px);margin:8px 0 0;padding:7px 8px 8px;background:#FFFDF6;border-radius:14px;box-shadow:0 0 0 1.5px #E9DCC0;font-size:14.7px;line-height:20px;box-sizing:border-box}
 .chg p{margin:0 6px 3px;font-size:14px;color:#75604B}.chg button{display:flex;align-items:center;gap:8px;width:100%;height:27px;padding:0 6px;border-radius:8px;color:#4A3827;font-family:inherit}.chg button:hover{background:#F8E2A0}
 .chg b{font-weight:600}.chg span{flex:1;min-width:0;text-align:left;font-size:14px;color:#75604B;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.chg em,.chg i{font:normal 14px ui-monospace,Menlo,monospace;color:#44731F}.chg i{color:#A5432F}
@@ -292,7 +293,7 @@ a.flink{color:inherit;text-decoration:underline;text-decoration-color:#B9A27C;te
  </section>
  <div class="setp" id="setp" hidden></div>
  <section class="pane" id="pane" aria-label="옆 보기" hidden></section>
- <div class="hov" id="hov" role="menu" hidden></div>
+ <div class="hov" id="hov" role="menu" hidden></div><div class="hov usebox" id="usebox" role="dialog" aria-label="사용량" hidden></div>
  <div class="dlg" id="dlg" hidden></div>
 </div>
 <script>
@@ -373,6 +374,24 @@ $('list').addEventListener('drop',e=>{const b=e.target.closest('.rowb[draggable]
 $('list').addEventListener('dragend',()=>{dragId=null;document.querySelectorAll('.dragto').forEach(x=>x.classList.remove('dragto'))});
 document.querySelector('.sign').onclick=()=>post('scope');document.querySelector('.sign').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();post('scope')}};
 $('help').onclick=()=>post('cmd',{c:'keys'});$('use').onclick=()=>post('cmd',{c:'usage'});
+/* 사용량 창. 앱이 고리(at)나 목록 아래 단추(side) 옆에 띄움. upd 는 서버 값이 늦게 온 것이라 닫혀 있으면 그리지 않음 */
+let useSeq=0;
+function usage(d){const u=$('usebox');if(d.upd){if(u.hidden||d.seq!==useSeq)return}else if(!u.hidden){u.hidden=true;return}useSeq=d.seq;
+ const bar=(t,v,sub)=>`<div${v>=80?' class="warn"':''}><b><span>${esc(t)}</span><span>${v}%</span></b><i style="--v:${Math.min(100,v)}%"></i><small>${esc(sub)}</small></div>`,line=(a,b)=>`<b><span>${esc(a)}</span><span>${esc(b)}</span></b>`,usd=n=>'$'+(+n).toFixed(2),big=n=>n>=1e6?(n/1e6).toFixed(1).replace(/\.0$/,'')+'M':n>=1e3?Math.round(n/1e3)+'k':String(Math.round(n)),r=d.relay;
+ let h=bar('대화 길이',d.ctx||0,d.ctxSub||'');
+ if(r&&r.limits)h+=r.limits.map(l=>bar(l.t,Math.round(l.u/l.l*100),`${usd(l.u)} / ${usd(l.l)}. 이 키에 정해 둔 금액이에요`)).join('');
+ let sums='';
+ if(d.bad)sums=`<small class="bad">${esc(d.bad)}</small>`;
+ else if(d.loading)sums='<small>서버 사용량을 불러오는 중이에요</small>';
+ else if(r){if(r.today){const t=r.today,x=[t.tokens!=null?'토큰 '+big(t.tokens):'',t.req!=null?'요청 '+Math.round(t.req)+'번':''].filter(Boolean).join(', ');sums+=line('오늘',t.cost!=null?usd(t.cost):'')+(x?`<small>${x}</small>`:'')}if(r.total!=null)sums+=line('누적',usd(r.total));if(r.rest)sums+=line(r.rest.t,usd(r.rest.v))}
+ else if(d.note)sums=`<small>${esc(d.note)}</small>`;
+ if(d.host)sums+=`<button data-dash>${esc(d.host)} 대시보드 열기</button>`;
+ u.innerHTML=h+(sums?`<div class="sums">${sums}</div>`:'');
+ const b=u.querySelector('[data-dash]');if(b)b.onclick=()=>{u.hidden=true;post('cmd',{c:'dash'})};
+ u.hidden=false;let px,py;if(d.anchor==='side'){const a=$('use').getBoundingClientRect();px=a.left;py=a.top-6}else{/* 고리는 앱 입력칸 안이라 웹 화면이 가려짐. 입력칸 위에 띄움 */const a=d.at||[innerWidth-14,innerHeight],dk=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--dock'))||0;px=a[0]-288;py=Math.min(a[1],innerHeight-dk)-9}
+ u.style.left=Math.max(8,Math.min(px,innerWidth-u.offsetWidth-8))+'px';u.style.top=Math.max(8,Math.min(py-u.offsetHeight,innerHeight-u.offsetHeight-8))+'px'}
+document.addEventListener('mousedown',e=>{const u=$('usebox');if(!u.hidden&&!e.target.closest('#usebox,#use'))u.hidden=true});
+document.addEventListener('keydown',e=>{const u=$('usebox');if(e.key==='Escape'&&!u.hidden){e.preventDefault();e.stopPropagation();u.hidden=true}},true);
 // 목록 자리에서 이름 바꾸기. 바꾸는 중에는 목록을 다시 그리지 않음.
 function rename(id){const b=document.querySelector(`.rowb[data-id="${CSS.escape(id)}"]`);const shut=win.classList.contains('shut');
  const host=!shut&&b?b.querySelector('.nm'):id===(C&&C.id)?$('ttl'):null;if(!host){post('select',{id});return}
@@ -574,12 +593,17 @@ const canEdit=k=>!isWeb(k)&&FILES[k]&&FILES[k].edit&&FILES[k].text!=null;
 const dirty=k=>k in BUF&&canEdit(k)&&BUF[k]!==FILES[k].text;
 function tellDirty(){post('dirty',{paths:Object.keys(BUF).filter(dirty)})}
 // 레토 모양 확인 창. 하려던 일은 초록, 글이 사라지는 일은 붉은색(처음 초점은 취소).
-function askDlg(title,text,btns,danger){return new Promise(ok=>{const d=$('dlg');d.innerHTML=`<div class="dlgb" role="alertdialog" aria-modal="true" aria-label="${esc(title)}"><h2>${esc(title)}</h2><p>${esc(text)}</p><div class="bt">${btns.map((b,i)=>`<button data-b="${i}" class="${b[1]||''}">${esc(b[0])}</button>`).join('')}</div></div>`;d.hidden=false;
+let askQ=Promise.resolve();
+/* 앱 입력칸 묶음 자리(hole: 왼쪽, 폭, 높이)는 앱이 덮으므로 웹은 그 둘레만 덮음 */
+/* hole: 왼쪽 거리, 오른쪽 거리, 높이. 창 크기가 바뀌어도 맞게 가장자리 기준으로 둠 */
+const shades=([x,r,h])=>[`left:0;right:0;top:0;bottom:${h}px`,x>0?`left:0;bottom:0;width:${x}px;height:${h}px`:'',r>0?`right:0;bottom:0;width:${r}px;height:${h}px`:''].filter(Boolean).map(c=>`<i class="shd" style="${c}"></i>`).join('');
+function askDlg(...a){const p=askQ.then(()=>drawDlg(...a));askQ=p.catch(()=>{});return p}
+function drawDlg(title,text,btns,danger,from){if(from)post('asking');const hole=from&&from.length===3?from:null;btns=btns.map((b,i)=>{const k=b[1]==='no'?'lose':b[1];return[b[0],k==='lose'&&i===0?'stopgo':k]});danger=danger||btns.some(b=>b[1]==='lose'||b[1]==='stopgo');return new Promise(ok=>{const d=$('dlg');d.classList.toggle('holed',!!hole);d.innerHTML=(hole?shades(hole):'')+`<div class="dlgb" role="alertdialog" aria-modal="true" aria-label="${esc(title)}"><h2>${esc(title)}</h2><p>${esc(text)}</p><div class="bt">${btns.map((b,i)=>`<button data-b="${i}" class="${b[1]||''}">${esc(b[0])}</button>`).join('')}</div></div>`;d.hidden=false;
  const bs=[...d.querySelectorAll('button')],first=danger?bs.find(b=>b.textContent==='취소'):bs[0];(first||bs[0]).focus();
  const done=n=>{d.hidden=true;d.innerHTML='';document.removeEventListener('keydown',key,true);ok(n)};const key=e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();done(btns.findIndex(b=>b[0]==='취소'))}};document.addEventListener('keydown',key,true);
  d.onclick=e=>{const b=e.target.closest('[data-b]');if(b)done(+b.dataset.b)}})}
 async function askClose(k){if(!dirty(k)){delete BUF[k];delete BACKUP[k];return true}
- const n=await askDlg(`${baseName(k)}에 저장 안 한 글이 있어요`,'저장하지 않고 닫으면 고친 글이 사라져요.',[['저장','go'],['취소',''],['저장 안 함','no']]);
+ const n=await askDlg(`${baseName(k)}에 저장 안 한 글이 있어요`,'저장하지 않고 닫으면 고친 글이 사라져요.',[['저장','go'],['취소',''],['저장 안 함','lose']]);
  if(n===1||n<0)return false;if(n===2){delete BUF[k];CLASH.delete(k);delete BACKUP[k];tellDirty();return true}
  return save(k,false)}
 function save(k,force){if(!dirty(k)){CLASH.delete(k);return true}if(CLASH.has(k)&&!force){paneState();const b=$('pban')&&$('pban').querySelector('button');if(b)b.focus();return false}
@@ -628,10 +652,10 @@ $('pane').addEventListener('click',async e=>{const t=e.target,q=paneOf();const t
  const x=t.closest('[data-tx]');if(x){const k=q.tabs[+x.dataset.tx];if(await askClose(k))closeTab(k);return}
  if(t.closest('[data-pclose]')){for(const k of [...q.tabs]){if(!await askClose(k))return}q.tabs=[];q.on=null;drawPane();return}
  if(t.closest('[data-save]')){save(q.on,false);return}if(t.closest('[data-undo]')){undoMine(q.on);return}
- const cl=t.closest('[data-cl]');if(cl){const k=q.on,w=cl.dataset.cl;if(w==='see'){pview='cmp';drawPane()}else if(w==='mine'){const ok=await askDlg('레토가 바꾼 내용을 덮어쓸까요?','고치는 사이에 레토가 이 파일을 바꿨어요. 저장하면 레토가 바꾼 내용은 사라져요.',[['내 것으로 덮어쓰기','no'],['취소','']],true);if(ok===0)save(k,true)}else if(w==='ai'){BACKUP[k]={t:BUF[k],c:true};delete BUF[k];CLASH.delete(k);pview='edit';tellDirty();drawPane()}return}
+ const cl=t.closest('[data-cl]');if(cl){const k=q.on,w=cl.dataset.cl;if(w==='see'){pview='cmp';drawPane()}else if(w==='mine'){const ok=await askDlg('레토가 바꾼 내용을 덮어쓸까요?','고치는 사이에 레토가 이 파일을 바꿨어요. 저장하면 레토가 바꾼 내용은 사라져요.',[['내 것으로 덮어쓰기','lose'],['취소','']],true);if(ok===0)save(k,true)}else if(w==='ai'){BACKUP[k]={t:BUF[k],c:true};delete BUF[k];CLASH.delete(k);pview='edit';tellDirty();drawPane()}return}
  const v=t.closest('[data-pv]');if(v){pview=v.dataset.pv;drawPane();return}const w=t.closest('[data-pway]');if(w&&q.on){if(isWeb(q.on))post('link',{url:q.on});else post('way',{p:q.on,w:w.dataset.pway})}});
 window.addEventListener('resize',()=>{if(paneOf().tabs.length)layoutPane()});
-window.R={list,chat,settings,prefs,paneFile,openSide,editPane:extra=>{const k=paneOf().on;if(!k||!canEdit(k))return 'no';pview='edit';if(extra)BUF[k]=(FILES[k].text||'')+extra;tellDirty();drawPane();return 'ok'},saveResult,fileChanged,saveAll:()=>{let blocked=false;Object.keys(BUF).filter(dirty).forEach(k=>{if(!save(k,false))blocked=true});if(blocked)post('saveBlocked')},dropUnsaved:()=>{Object.keys(BUF).forEach(k=>delete BUF[k]);CLASH.clear()},find:()=>pal(true),pal,palres:d=>{if($('pal').hidden||d.q!==$('palq').value)return;palRes=d;palAt=0;drawPal()},rename,nth,step,need,nums:b=>win.classList.toggle('num',!!b),side:w=>win.style.setProperty('--sw',w+'px'),bottom:()=>{follow=true;end()},live,time:t=>{win.dataset.t=t},shut:b=>{win.classList.toggle('shut',!!b);if(paneOf().tabs.length)setTimeout(layoutPane,480);drawList('drop')},dock:h=>document.documentElement.style.setProperty('--dock',h+'px')};
+window.R={list,chat,settings,prefs,usage,ask:d=>{askDlg(d.title,d.text,d.btns,false,d.hole||[]).then(n=>post('answer',{id:d.id,n}))},paneFile,openSide,editPane:extra=>{const k=paneOf().on;if(!k||!canEdit(k))return 'no';pview='edit';if(extra)BUF[k]=(FILES[k].text||'')+extra;tellDirty();drawPane();return 'ok'},saveResult,fileChanged,saveAll:()=>{let blocked=false;Object.keys(BUF).filter(dirty).forEach(k=>{if(!save(k,false))blocked=true});if(blocked)post('saveBlocked')},dropUnsaved:()=>{Object.keys(BUF).forEach(k=>delete BUF[k]);CLASH.clear()},find:()=>pal(true),pal,palres:d=>{if($('pal').hidden||d.q!==$('palq').value)return;palRes=d;palAt=0;drawPal()},rename,nth,step,need,nums:b=>win.classList.toggle('num',!!b),side:w=>win.style.setProperty('--sw',w+'px'),bottom:()=>{follow=true;end()},live,time:t=>{win.dataset.t=t},shut:b=>{win.classList.toggle('shut',!!b);if(paneOf().tabs.length)setTimeout(layoutPane,480);drawList('drop')},dock:h=>document.documentElement.style.setProperty('--dock',h+'px')};
 post('ready');
 })();
 </script></html>
