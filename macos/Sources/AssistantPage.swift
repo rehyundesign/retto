@@ -151,19 +151,39 @@ details ol{list-style:none;margin:7px 0 0 4px;padding:2px 0 2px 16px;border-left
 .win[data-t="밤"] .bar h1,.win[data-t="밤"] .meta,.win[data-t="밤"] summary,.win[data-t="밤"] details,.win[data-t="밤"] .line,.win[data-t="밤"] .hi h2,.win[data-t="밤"] .hi p{color:#FFF6E3}
 @media (max-width:820px){.let{grid-template-columns:1fr}}
 @media (prefers-reduced-motion:reduce){*,*:before{animation-duration:.01ms!important;animation-iteration-count:1!important;animation-delay:0s!important;transition-duration:.01ms!important}}
-/* 설정 페이지: 톱니바퀴를 누르면 대화 화면 자리를 덮음 */
-.setp{position:absolute;inset:0;z-index:6;background:#F5F5E6;overflow-y:auto;padding:58px 28px 40px}.setp[hidden]{display:none}
-.sethd{display:flex;align-items:center;justify-content:space-between;max-width:700px;margin:0 auto 18px}
-.sethd h2{font-family:Jua,ui-rounded,-apple-system,sans-serif;font-weight:400;font-size:26px;color:var(--ink2);margin:0}
-.setb{max-width:700px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
-.sets{background:#FFFDF6;border-radius:22px;padding:18px 24px 6px;box-shadow:0 3px 0 #E9DCC0,0 6px 12px rgba(150,100,60,.08)}
-.sets h3{font-family:Jua,ui-rounded,-apple-system,sans-serif;font-weight:400;font-size:20px;color:var(--ink2);margin:0 0 4px}
-.setr{display:flex;gap:16px;padding:13px 0;border-top:1.5px dashed #EADBB8}.sets h3+.setr{border-top:0}
-.setl{flex:0 0 160px;font-weight:600;color:#4E3524;font-size:17.3px;line-height:1.4}.setl small{display:block;font-weight:400;font-size:14.7px;color:#80624D;margin-top:2px}
-.setv{flex:1;display:flex;flex-wrap:wrap;gap:8px;align-items:center;min-width:0}
-.opt{font-family:inherit;font-size:16px;font-weight:550;padding:6px 15px 7px;border-radius:14px;background:#F6EBD3;color:#5A4129;box-shadow:0 2px 0 #E2CFA8}
-.opt:hover{background:#F2E2C0}.opt.on{background:#A9CF86;color:#2F4A1C;box-shadow:0 2px 0 #8DB266;font-weight:700}.opt:disabled{opacity:.45;cursor:default}
-.setbr{flex-basis:100%;height:0}.sett{font-size:16px;color:#5A4129;overflow-wrap:anywhere;line-height:1.5}
+/* 설정 페이지: 톱니바퀴를 누르면 대화 화면 자리를 덮음. 왼쪽 목차, 오른쪽 "이름, 설명, 조작" 줄 */
+.setp{position:fixed;inset:0;z-index:30;background:#F5F5E6;display:grid;grid-template-columns:210px 1fr;grid-template-rows:auto 1fr}.setp[hidden]{display:none}
+.sethd{grid-column:1/3;display:flex;align-items:center;gap:14px;padding:44px 28px 14px 24px;border-bottom:1.5px solid #E9DFC7}
+.sethd h2{font-family:Jua,ui-rounded,-apple-system,sans-serif;font-weight:400;font-size:24px;color:var(--ink2);margin:0;flex:none}
+.setq{flex:1;max-width:420px;height:36px;border:1.5px solid #E3D3B2;outline:0;border-radius:10px;background:#FFFDF6;padding:0 13px;font:inherit;font-size:16px;color:#4E3524}.setq:focus{border-color:#B9A27C}
+.setx{margin-left:auto}
+.setn{overflow-y:auto;padding:16px 12px;border-right:1.5px solid #E9DFC7}
+.setn button{display:block;width:100%;text-align:left;font-family:inherit;font-size:16.5px;font-weight:550;color:#5A4129;padding:8px 12px;border-radius:9px;margin-bottom:2px}
+.setn button:hover{background:#EFE6D0}.setn button.on{background:#E5EFD6;color:#2F4A1C;font-weight:700}
+.setc{overflow-y:auto;padding:8px 32px 60px}
+.sets{max-width:760px;margin:18px auto 0}.sets[hidden]{display:none}
+.sets h3{font-family:Jua,ui-rounded,-apple-system,sans-serif;font-weight:400;font-size:20px;color:var(--ink2);margin:0 0 8px 2px}
+.setl0{background:#FFFDF6;border:1.5px solid #EADFC6;border-radius:14px;overflow:hidden}
+.setr{display:flex;align-items:center;gap:20px;padding:14px 18px;border-top:1.5px solid #F0E7D3}.setr:first-child{border-top:0}.setr[hidden]{display:none}
+.setr.col{flex-direction:column;align-items:stretch;gap:10px}
+.setl{flex:1;min-width:0}.setl b{display:block;font-size:17.3px;font-weight:650;color:#3F2E1F;line-height:1.4}.setl small{display:block;font-size:15.3px;color:#8A715A;margin-top:3px;line-height:1.45}
+.setv{flex:none;display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end;max-width:60%}
+.sett{font-size:15.5px;color:#5A4129;overflow-wrap:anywhere;text-align:right;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.sw{position:relative;width:46px;height:27px;border-radius:14px;background:#DCCFB4;transition:background .2s;flex:none}
+.sw:after{content:"";position:absolute;top:3px;left:3px;width:21px;height:21px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(80,50,20,.3);transition:transform .2s var(--spring)}
+.sw.on{background:#8DB266}.sw.on:after{transform:translateX(19px)}
+.sel{-webkit-appearance:none;appearance:none;font:inherit;font-size:16px;color:#3F2E1F;background:#FBF4E4 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%237A6046' stroke-width='1.8'/%3E%3C/svg%3E") no-repeat right 11px center/11px;border:1.5px solid #E3D3B2;border-radius:9px;padding:6px 32px 6px 12px;min-width:150px;cursor:pointer}
+.sel:focus{outline:0;border-color:#B9A27C}
+.sbtn{font-family:inherit;font-size:15.5px;font-weight:600;color:#4E3524;background:#F3E8D0;border:1.5px solid #E3D3B2;border-radius:9px;padding:5px 13px}.sbtn:hover{background:#EDDFC0}
+.sarea{width:100%;min-height:110px;resize:vertical;box-sizing:border-box;font:inherit;font-size:16px;line-height:1.55;color:#3F2E1F;background:#FBF4E4;border:1.5px solid #E3D3B2;border-radius:10px;padding:10px 12px;outline:0}.sarea:focus{border-color:#B9A27C}
+.slist{list-style:none;margin:0;padding:0;border:1.5px solid #F0E7D3;border-radius:10px;max-height:260px;overflow-y:auto}
+.slist li{display:flex;align-items:baseline;gap:10px;padding:7px 12px;border-top:1px solid #F3ECDD;font-size:15.5px}.slist li:first-child{border-top:0}
+.slist b{font-weight:600;color:#3F2E1F;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:15px}.slist span{color:#8A715A;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.slist .sx{margin-left:auto;font-size:14.5px;color:#A0523F;text-decoration:underline;text-underline-offset:3px}
+.slist .none{color:#8A715A}
+.sbr{display:flex;gap:8px;justify-content:flex-end}
+.skeys{display:grid;grid-template-columns:1fr auto;gap:8px 20px;font-size:16px}.skeys kbd{font:inherit;font-weight:600;color:#3F2E1F;background:#F3E8D0;border:1.5px solid #E3D3B2;border-radius:7px;padding:1px 9px;justify-self:end}
+.snone{padding:40px 0;text-align:center;color:#8A715A;font-size:16px}
 .notime .meta span{display:none}
 </style>
 <div class="win" id="win" data-t="낮">
@@ -179,8 +199,8 @@ details ol{list-style:none;margin:7px 0 0 4px;padding:2px 0 2px 16px;border-left
   <div class="bar"><button class="ico toy clay" style="--c:#F3E4BF" id="tog" aria-label="대화 목록 여닫기" title="대화 목록 여닫기"><svg class="i" viewBox="0 0 24 24"><path d="M5 6h14M5 12h9M5 18h12"/></svg></button><h1 id="ttl">새 대화</h1></div>
   <div class="log" id="log"><div class="col" id="col" aria-live="polite"></div></div>
   <button class="toy clay" id="latest" hidden>최신 메시지로</button>
-  <div class="setp" id="setp" hidden></div>
  </section>
+ <div class="setp" id="setp" hidden></div>
 </div>
 <script>
 (()=>{
@@ -304,20 +324,43 @@ $('new').onclick=()=>post('new');$('tog').onclick=()=>post('toggle');$('set').on
 $('sk').onclick=()=>{const f=$('fd');f.hidden=!f.hidden;$('sk').setAttribute('aria-expanded',!f.hidden);if(f.hidden){$('q').value='';drawList()}else $('q').focus()};
 $('q').oninput=()=>drawList();$('q').onkeydown=e=>{if(e.key==='Escape'){$('sk').click();$('sk').focus()}};
 $('list').onkeydown=e=>{const d={ArrowDown:1,ArrowUp:-1}[e.key];if(!d)return;e.preventDefault();const b=[...document.querySelectorAll('.rowb')],n=b[b.indexOf(document.activeElement)+d];if(n)n.focus()};
-// 설정 페이지. 항목과 값은 앱이 보내고, 누르면 id 만 돌려보냄.
+// 설정 페이지. 항목과 값은 앱이 보내고, 바꾸면 id 와 값만 돌려보냄.
 const XICON='<svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>';
-function settings(d){const p=$('setp');if(!d){p.hidden=true;p.innerHTML='';return}
- const keep=p.hidden?0:p.scrollTop;
- let h=`<div class="sethd"><h2>설정</h2><button class="ico toy clay" style="--c:#F3E4BF" id="setx" aria-label="설정 닫기" title="닫기 (esc)">${XICON}</button></div><div class="setb">`;
- (d.sections||[]).forEach(s=>{h+=`<section class="sets"><h3>${esc(s.title)}</h3>`;
-  (s.rows||[]).forEach(r=>{h+=`<div class="setr"><div class="setl">${esc(r.label)}${r.sub?`<small>${esc(r.sub)}</small>`:''}</div><div class="setv">`;
-   if(r.text)h+=`<span class="sett">${esc(r.text)}</span>`;
-   (r.opts||[]).forEach(o=>{h+=o.br?'<i class="setbr"></i>':`<button class="opt${o.on?' on':''}" data-set="${esc(o.id)}"${o.off?' disabled':''}>${esc(o.t)}</button>`});
-   h+='</div></div>'});
-  h+='</section>'});
- p.innerHTML=h+'</div>';p.hidden=false;p.scrollTop=keep}
-$('setp').addEventListener('click',e=>{const t=e.target;if(t.closest('#setx')){post('setclose');return}const b=t.closest('[data-set]');if(b&&!b.disabled)post('set',{id:b.dataset.set})});
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('setp').hidden){e.preventDefault();post('setclose')}});
+let SETQ='',SETNAV='';
+function setRow(r){const sub=r.sub?`<small>${esc(r.sub)}</small>`:'';const lab=`<div class="setl"><b>${esc(r.label)}</b>${sub}</div>`;
+ const key=esc((r.label+' '+(r.sub||'')+' '+(r.text||'')+' '+((r.opts||[]).map(o=>o.t).join(' '))+' '+((r.items||[]).map(o=>o.t).join(' '))).toLowerCase());
+ const btns=(r.btns||[]).map(b=>`<button class="sbtn" data-act="${esc(b.id)}">${esc(b.t)}</button>`).join('');
+ if(r.k==='switch')return `<div class="setr" data-key="${key}">${lab}<div class="setv"><button class="sw${r.on?' on':''}" role="switch" aria-checked="${r.on?'true':'false'}" aria-label="${esc(r.label)}" data-sw="${esc(r.id)}"></button></div></div>`;
+ if(r.k==='select')return `<div class="setr" data-key="${key}">${lab}<div class="setv"><select class="sel" aria-label="${esc(r.label)}" data-sel="${esc(r.id)}">${(r.opts||[]).map(o=>`<option value="${esc(o.v)}"${o.v===r.value?' selected':''}${o.off?' disabled':''}>${esc(o.t)}</option>`).join('')}${(r.opts||[]).some(o=>o.v===r.value)?'':'<option value="" selected disabled>고르기</option>'}</select></div></div>`;
+ if(r.k==='area')return `<div class="setr col" data-key="${key}">${lab}<textarea class="sarea" data-area="${esc(r.id)}" placeholder="${esc(r.ph||'')}" aria-label="${esc(r.label)}">${esc(r.value||'')}</textarea></div>`;
+ if(r.k==='list'){const li=(r.items||[]).map(o=>`<li><b>${esc(o.t)}</b>${o.s?`<span>${esc(o.s)}</span>`:'<span></span>'}${o.x?`<button class="sx" data-act="${esc(o.x)}">빼기</button>`:''}</li>`).join('')||(r.empty?`<li class="none">${esc(r.empty)}</li>`:'');
+  return `<div class="setr col" data-key="${key}">${lab}${li?`<ul class="slist">${li}</ul>`:''}${btns?`<div class="sbr">${btns}</div>`:''}</div>`}
+ if(r.k==='keys')return `<div class="setr col" data-key="${key}"><div class="skeys">${(r.items||[]).map(o=>`<span>${esc(o.t)}</span><kbd>${esc(o.key)}</kbd>`).join('')}</div></div>`;
+ return `<div class="setr" data-key="${key}">${lab}<div class="setv">${r.text?`<span class="sett">${esc(r.text)}</span>`:''}${btns}</div></div>`}
+function settings(d){const p=$('setp');if(!d){p.hidden=true;p.innerHTML='';SETQ='';return}
+ const first=p.hidden,c0=p.querySelector('.setc'),keep=c0?c0.scrollTop:0,area=document.activeElement&&document.activeElement.dataset?document.activeElement.dataset.area:null;
+ if(area)return;
+ const secs=d.sections||[];
+ let h=`<div class="sethd"><h2>설정</h2><input class="setq" id="setq" type="search" placeholder="설정 찾기" aria-label="설정 찾기" value="${esc(SETQ)}"><button class="ico toy clay setx" style="--c:#F3E4BF" id="setx" aria-label="설정 닫기" title="닫기 (esc)">${XICON}</button></div>`;
+ h+=`<nav class="setn" aria-label="설정 목차">${secs.map(s=>`<button data-nav="${esc(s.id)}"${s.id===SETNAV?' class="on"':''}>${esc(s.title)}</button>`).join('')}</nav><div class="setc" id="setc">`;
+ secs.forEach(s=>{h+=`<section class="sets" id="set-${esc(s.id)}"><h3>${esc(s.title)}</h3><div class="setl0">${(s.rows||[]).map(setRow).join('')}</div></section>`});
+ p.innerHTML=h+'<div class="snone" id="snone" hidden>맞는 설정이 없어요</div></div>';p.hidden=false;
+ filterSettings();$('setc').scrollTop=first?0:keep;if(first)setTimeout(()=>$('setq').focus(),30)}
+function filterSettings(){const q=SETQ.trim().toLowerCase();let any=false;
+ document.querySelectorAll('#setp .sets').forEach(sec=>{let n=0;const titleHit=q&&sec.querySelector('h3').textContent.toLowerCase().includes(q);
+  sec.querySelectorAll('.setr').forEach(r=>{const hit=!q||titleHit||r.dataset.key.includes(q);r.hidden=!hit;if(hit)n++});
+  sec.hidden=n===0;if(n)any=true});
+ const none=$('snone');if(none)none.hidden=any}
+let areaTimer=null;
+$('setp').addEventListener('input',e=>{const t=e.target;if(t.id==='setq'){SETQ=t.value;filterSettings();return}
+ if(t.dataset.area){clearTimeout(areaTimer);const v=t.value,id=t.dataset.area;areaTimer=setTimeout(()=>post('set',{id,v}),500)}});
+$('setp').addEventListener('change',e=>{const t=e.target;if(t.dataset.sel)post('set',{id:t.dataset.sel,v:t.value})});
+$('setp').addEventListener('focusout',e=>{const t=e.target;if(t.dataset&&t.dataset.area){clearTimeout(areaTimer);post('set',{id:t.dataset.area,v:t.value})}});
+$('setp').addEventListener('click',e=>{const t=e.target;if(t.closest('#setx')){post('setclose');return}
+ const nv=t.closest('[data-nav]');if(nv){SETNAV=nv.dataset.nav;document.querySelectorAll('.setn button').forEach(b=>b.classList.toggle('on',b===nv));const sec=$('set-'+SETNAV);if(sec)$('setc').scrollTo({top:sec.offsetTop-12,behavior:reduce.matches?'auto':'smooth'});return}
+ const sw=t.closest('[data-sw]');if(sw){const on=!sw.classList.contains('on');sw.classList.toggle('on',on);sw.setAttribute('aria-checked',on);post('set',{id:sw.dataset.sw,v:on?'on':'off'});return}
+ const a=t.closest('[data-act]');if(a)post('set',{id:a.dataset.act})});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('setp').hidden){if(e.target.id==='setq'&&SETQ){SETQ='';e.target.value='';filterSettings();return}e.preventDefault();post('setclose')}});
 function prefs(p){P=p;win.classList.toggle('notime',!p.timestamps);const r=document.documentElement.style;r.setProperty('--colw',(p.width||700)+'px');r.setProperty('--txt',p.size||1)}
 window.R={list,chat,settings,prefs,bottom:()=>{follow=true;end()},live,time:t=>{win.dataset.t=t},shut:b=>{win.classList.toggle('shut',!!b);if(b&&!$('fd').hidden)$('sk').click();drawList('drop')},dock:h=>document.documentElement.style.setProperty('--dock',h+'px')};
 post('ready');

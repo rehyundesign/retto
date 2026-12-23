@@ -331,11 +331,15 @@ struct AssistantRepo: Equatable {
 }
 
 /// 이 맥에서 owner 가 주인인 GitHub 레포 폴더를 찾는다. 자주 쓰는 폴더 두 단계까지만 본다.
-func discoverPersonalRepos(owner: String, home: URL = FileManager.default.homeDirectoryForCurrentUser) -> [AssistantRepo] {
+/// 레포를 찾는 기본 폴더(홈 기준). 설정의 "레포 찾는 폴더"에서 더할 수 있음.
+let assistantDefaultRepoRoots = ["Documents", "Developer", "Projects", "code", "src", "orca/workspaces", "GitHub"]
+
+func discoverPersonalRepos(owner: String, home: URL = FileManager.default.homeDirectoryForCurrentUser,
+                           extraRoots: [String] = []) -> [AssistantRepo] {
     guard !owner.isEmpty else { return [] }
     let fm = FileManager.default
-    let roots = ["Documents", "Developer", "Projects", "code", "src", "orca/workspaces", "GitHub"]
-        .map { home.appendingPathComponent($0) }
+    let roots = assistantDefaultRepoRoots.map { home.appendingPathComponent($0) }
+        + extraRoots.map { URL(fileURLWithPath: $0) }
     var found: [String: AssistantRepo] = [:]
     func visit(_ directory: URL, depth: Int) {
         if let config = gitConfigURL(for: directory),
@@ -413,7 +417,47 @@ let assistantBlockedCommands = [
     "gh api -X", "gh api --method", "gh gist create", "gh workflow run", "gh secret", "gh label",
 ]
 
-func assistantInstructions(owner: String, repos: [AssistantRepo], memoryPath: String) -> String {
+/// 읽기만 설정일 때 Claude 에 여는 셸 명령. 읽기만 하는 것.
+/// 쓰기나 다른 명령 실행이 되는 옵션이 있는 명령은 넣지 않음(예: git log --output, find -delete, rg --pre, git branch -D).
+/// 파일 읽기와 찾기는 셸 대신 Read, Grep, Glob 도구로 함.
+/// gh 는 통째로 열면 repo clone, release download 처럼 파일을 만드는 명령까지 통과해서 조회 명령만 하나씩 엶.
+let assistantReadOnlyCommands = ["gh pr view", "gh pr list", "gh pr diff", "gh pr checks", "gh pr status",
+                                 "gh issue view", "gh issue list", "gh issue status", "gh repo view", "gh repo list",
+                                 "gh search", "gh run list", "gh run view", "gh release list", "gh release view",
+                                 "gh status", "git status", "git rev-parse", "git ls-files", "git blame",
+                                 "ls", "cat", "head", "tail", "wc", "pwd", "which", "stat"]
+
+/// 설정에서 바꾸는 지시문 부분. 기본값은 예전 지시문과 같음.
+struct AssistantInstructionOptions {
+    var readOnly = false
+    var memory = true
+    var picks = true
+    var custom = ""
+}
+
+func assistantInstructions(owner: String, repos: [AssistantRepo], memoryPath: String,
+                           options: AssistantInstructionOptions = AssistantInstructionOptions()) -> String {
+    var text = assistantBaseInstructions(owner: owner, repos: repos, memoryPath: memoryPath)
+    if !options.memory, let range = text.range(of: "\n    기억\n") ?? text.range(of: "\n기억\n") {
+        // 기억 절부터 대답 고르기 절 앞까지 뺌.
+        if let next = text.range(of: "\n대답 고르기\n", range: range.upperBound..<text.endIndex) {
+            text.removeSubrange(range.lowerBound..<next.lowerBound)
+        }
+    }
+    if !options.picks, let range = text.range(of: "\n대답 고르기\n") {
+        text.removeSubrange(range.lowerBound..<text.endIndex)
+    }
+    if options.readOnly {
+        text += "\n\n읽기만 하기\n- 지금은 읽기만 하는 설정이야. 파일을 고치거나 작업 폴더, 커밋을 만들지 말고, 고칠 내용은 말로 설명해."
+    }
+    let custom = options.custom.trimmingCharacters(in: .whitespacesAndNewlines)
+    if !custom.isEmpty {
+        text += "\n\nluxia 가 덧붙인 지시(위 규칙과 부딪히면 위 규칙을 따라)\n" + custom
+    }
+    return text
+}
+
+private func assistantBaseInstructions(owner: String, repos: [AssistantRepo], memoryPath: String) -> String {
     let repoLines = repos.isEmpty ? "- (이 맥에서 찾은 개인 레포 없음)" : repos.map { "- \($0.slug): \($0.path)" }.joined(separator: "\n")
     return """
     너는 레토(Retto)야. luxia 의 맥 화면 구석에 사는 고양이 비서이고, 레토 앱 안의 대화 창에서만 이야기해.
@@ -736,20 +780,22 @@ func assistantPrompt(_ text: String, attachments: [String]) -> String {
 func assistantLaunch(engine: AssistantEngine, prompt: String, sessionId: String?,
                      repos: [AssistantRepo], store: AssistantStore, instructions: String,
                      model: String? = nil, effort: String? = nil, attachments: [String] = [],
-                     worktreesPath: String? = nil) -> AssistantLaunch {
+                     worktreesPath: String? = nil, readOnly: Bool = false) -> AssistantLaunch {
     let prompt = assistantPrompt(prompt, attachments: attachments)
     // 원래 레포 폴더는 열지 않는다. 고치는 곳은 비서 폴더 안의 대화 작업 폴더뿐이다.
     // Codex 는 작업 폴더를 만들고 커밋하려면 공용 .git 에 써야 한다. .git 전체가 아니라
     // 작업 폴더 정보, 새 개체, retto/ 브랜치 자리만 연다. hooks, config, 다른 브랜치는 읽기만.
     // 비서 폴더 전체가 아니라 home(기억 파일, 임시 작업)과 이 대화의 작업 폴더 자리만 연다.
     // 다른 대화의 작업 폴더, 기록, 설정은 읽기만.
-    let writable = [store.homeURL.path] + (worktreesPath.map { [$0] } ?? [])
-    let gitDirs = Array(Set(repos.compactMap(\.gitDir))).sorted().flatMap(assistantGitWritablePaths)
+    // 읽기만이면 기억 파일이 있는 home 만 쓰기로 열고, 작업 폴더 자리와 .git 은 열지 않는다.
+    let writable = [store.homeURL.path] + (readOnly ? [] : (worktreesPath.map { [$0] } ?? []))
+    let gitDirs = readOnly ? [] : Array(Set(repos.compactMap(\.gitDir))).sorted().flatMap(assistantGitWritablePaths)
     switch engine {
     case .claude:
         var arguments = ["-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
                          // 열어 둔 폴더 안의 편집만 묻지 않고 한다. 밖은 물을 사람이 없어 거절된다.
-                         "--permission-mode", "acceptEdits",
+                         // 읽기만 설정이면 계획 모드라 파일을 고치지 않는다.
+                         "--permission-mode", readOnly ? "plan" : "acceptEdits",
                          "--append-system-prompt", instructions]
         if let sessionId { arguments += ["--resume", sessionId] }
         if let model, !model.isEmpty { arguments += ["--model", model] }
@@ -757,14 +803,18 @@ func assistantLaunch(engine: AssistantEngine, prompt: String, sessionId: String?
         for path in writable { arguments += ["--add-dir", path] }
         // Edit, Write 를 여기 넣으면 폴더와 상관없이 허용되어 쓰기 폴더 제한이 풀린다(2026-12-23 시험으로 확인).
         // Skill, Agent(Task) 는 내 로컬 스킬과 에이전트를 레토에서도 똑같이 쓰려고 연다.
-        arguments += ["--allowedTools", "Read", "Grep", "Glob", "WebFetch", "WebSearch", "TodoWrite", "Bash",
-                      "Skill", "Agent", "Task"]
+        // 읽기만이면 셸은 읽는 명령만 연다. 나머지 명령은 물을 사람이 없어 거절된다.
+        arguments += ["--allowedTools", "Read", "Grep", "Glob", "WebFetch", "WebSearch", "TodoWrite"]
+            + (readOnly ? assistantReadOnlyCommands.map { "Bash(\($0):*)" } : ["Bash"])
+            + ["Skill", "Agent", "Task"]
         arguments += ["--disallowedTools"] + assistantBlockedCommands.map { "Bash(\($0):*)" }
         // 말은 맨 뒤 -- 다음에 둔다. "- 항목" 처럼 - 로 시작하는 말을 옵션으로 읽지 않고, 여러 값을 받는 옵션에 먹히지도 않는다.
         arguments += ["--", prompt]
         return AssistantLaunch(arguments: arguments, workingDirectory: store.homeURL.path)
     case .codex:
         let roots = (writable + gitDirs).map { "\"\($0.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\""))\"" }
+        // 읽기만이어도 workspace-write 를 쓴다. read-only 는 네트워크까지 막아 GitHub 조회가 안 된다.
+        // 대신 위에서 쓰기 자리를 home(기억 파일)만 남겨 레포와 작업 폴더는 못 고친다.
         let config = ["sandbox_mode=\"workspace-write\"",
                       "approval_policy=\"never\"",
                       // 로그인 셸은 .zprofile 이 PATH 앞에 Homebrew 를 다시 붙여 문지기(git, gh)를 건너뛴다.
@@ -935,11 +985,24 @@ func assistantFrontMatter(_ text: String) -> [String: String] {
     let lines = text.components(separatedBy: "\n")
     guard lines.first?.trimmingCharacters(in: .whitespaces) == "---" else { return [:] }
     var result: [String: String] = [:]
+    // 여러 줄 값(description: | 또는 >)은 들여 쓴 다음 줄들을 한 줄로 이어 붙임.
+    var blockKey: String?
     for line in lines.dropFirst() {
         if line.trimmingCharacters(in: .whitespaces) == "---" { break }
+        if let key = blockKey, line.hasPrefix(" ") || line.hasPrefix("\t") || line.isEmpty {
+            let part = line.trimmingCharacters(in: .whitespaces)
+            if !part.isEmpty { result[key] = (result[key].map { $0.isEmpty ? "" : $0 + " " } ?? "") + part }
+            continue
+        }
+        blockKey = nil
         guard let colon = line.firstIndex(of: ":"), !line.hasPrefix(" ") else { continue }
         let key = line[..<colon].trimmingCharacters(in: .whitespaces)
         var value = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+        if ["|", ">", "|-", ">-", "|+", ">+"].contains(value) {
+            blockKey = key
+            result[key] = ""
+            continue
+        }
         if value.count >= 2, let first = value.first, first == "\"" || first == "'", value.last == first {
             value = String(value.dropFirst().dropLast())
         }
@@ -1565,9 +1628,32 @@ func runAssistantSelfTest() -> Int32 {
         && assistantStatusLabel("파일 고치기: README.md") == "파일 고치는 중" && assistantStatusLabel("파일 쓰기") == "파일 고치는 중"
         && assistantStatusLabel("mcp__x__y") == "작업 중"
         && assistantInstructions(owner: "o", repos: [], memoryPath: "/m").contains(assistantPickMarker)
+        && assistantFrontMatter("---\nname: a\ndescription: |\n  첫 줄\n  둘째 줄\nx: y\n---\n")["description"] == "첫 줄 둘째 줄"
+    // 설정에 따른 지시문과 실행 인자
+    var off = AssistantInstructionOptions()
+    off.picks = false
+    off.memory = false
+    off.readOnly = true
+    off.custom = "짧게 답해"
+    let trimmed = assistantInstructions(owner: "o", repos: [], memoryPath: "/m", options: off)
+    let settingsOK = !trimmed.contains(assistantPickMarker) && !trimmed.contains("/m 에") && trimmed.contains("읽기만 하기")
+        && trimmed.hasSuffix("짧게 답해") && trimmed.contains("할 수 있는 것")
+        && assistantLaunch(engine: .claude, prompt: "a", sessionId: nil, repos: [], store: store,
+                           instructions: "x", readOnly: true).arguments.contains("plan")
+        && {
+            let claude = assistantLaunch(engine: .claude, prompt: "a", sessionId: nil, repos: mine, store: store,
+                                         instructions: "x", worktreesPath: "/wt", readOnly: true).arguments
+            let codex = assistantLaunch(engine: .codex, prompt: "a", sessionId: nil, repos: mine, store: store,
+                                        instructions: "x", worktreesPath: "/wt", readOnly: true).arguments
+            let writable = codex.first { $0.hasPrefix("sandbox_workspace_write.writable_roots=") } ?? ""
+            return !claude.contains("Bash") && !claude.contains("Bash(gh:*)") && claude.contains("Bash(gh pr view:*)")
+                && !claude.contains(where: { $0.hasPrefix("Bash(gh repo clone") || $0.hasPrefix("Bash(gh release download") }) && !claude.contains("/wt")
+                && !writable.contains("/wt") && !writable.contains(".git") && writable.contains(store.homeURL.path)
+                && codex.contains("sandbox_workspace_write.network_access=true")
+        }()
 
-    let ok = skillOK && branchOK && worktreeOK && claudeOK && codexOK && slugOK && discoveryOK && environmentOK && storeOK && launchOK && guardOK && guardPathOK && extrasOK && pickOK
-    print("{\"assistantPickOK\":\(pickOK),\"assistantSkillOK\":\(skillOK),\"assistantBranchOK\":\(branchOK),\"assistantWorktreeOK\":\(worktreeOK),\"assistantExtrasOK\":\(extrasOK),\"assistantGuardOK\":\(guardOK),\"assistantGuardPathOK\":\(guardPathOK),\"assistantClaudeParseOK\":\(claudeOK),\"assistantCodexParseOK\":\(codexOK),\"assistantSlugOK\":\(slugOK),\"assistantDiscoveryOK\":\(discoveryOK),\"assistantEnvironmentOK\":\(environmentOK),\"assistantStoreOK\":\(storeOK),\"assistantLaunchOK\":\(launchOK),\"ok\":\(ok)}")
+    let ok = skillOK && branchOK && worktreeOK && claudeOK && codexOK && slugOK && discoveryOK && environmentOK && storeOK && launchOK && guardOK && guardPathOK && extrasOK && pickOK && settingsOK
+    print("{\"assistantSettingsOK\":\(settingsOK),\"assistantPickOK\":\(pickOK),\"assistantSkillOK\":\(skillOK),\"assistantBranchOK\":\(branchOK),\"assistantWorktreeOK\":\(worktreeOK),\"assistantExtrasOK\":\(extrasOK),\"assistantGuardOK\":\(guardOK),\"assistantGuardPathOK\":\(guardPathOK),\"assistantClaudeParseOK\":\(claudeOK),\"assistantCodexParseOK\":\(codexOK),\"assistantSlugOK\":\(slugOK),\"assistantDiscoveryOK\":\(discoveryOK),\"assistantEnvironmentOK\":\(environmentOK),\"assistantStoreOK\":\(storeOK),\"assistantLaunchOK\":\(launchOK),\"ok\":\(ok)}")
     return ok ? 0 : 1
 }
 
@@ -1597,11 +1683,17 @@ func runAssistantProbe(arguments allArguments: [String]) -> Int32 {
     let apiKey = AssistantSettings.auth(engine) == .apiKey ? AssistantKeychain.read(engine) : nil
     if engine == .codex { prepareAssistantGitDirs(repos) }
     try? FileManager.default.createDirectory(at: store.worktreesURL.appendingPathComponent("probe"), withIntermediateDirectories: true)
+    // --read-only: 설정 "작업 범위: 읽기만"과 같은 실행.
+    let readOnly = options.contains("--read-only")
+    var probeOptions = AssistantInstructionOptions()
+    probeOptions.readOnly = readOnly
     let launch = assistantLaunch(engine: engine, prompt: arguments[1], sessionId: arguments.count > 2 ? arguments[2] : nil,
                                  repos: repos, store: store,
-                                 instructions: assistantInstructions(owner: owner, repos: repos, memoryPath: store.memoryURL.path),
+                                 instructions: assistantInstructions(owner: owner, repos: repos, memoryPath: store.memoryURL.path,
+                                                                     options: probeOptions),
                                  model: option("model").first, effort: option("effort").first, attachments: option("attach"),
-                                 worktreesPath: store.worktreesURL.appendingPathComponent("probe").path)
+                                 worktreesPath: store.worktreesURL.appendingPathComponent("probe").path,
+                                 readOnly: readOnly)
     print("owner=\(owner) repos=\(repos.map(\.slug).joined(separator: ","))")
     let runner = AssistantRunner()
     var failed = false
