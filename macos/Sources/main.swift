@@ -153,6 +153,21 @@ if CommandLine.arguments.contains("--self-test-slack") {
     exit(runSlackSelfTest())
 }
 
+if let index = CommandLine.arguments.firstIndex(of: "--assistant-preview"), index + 1 < CommandLine.arguments.count {
+    let app = NSApplication.shared
+    app.setActivationPolicy(.prohibited)
+    app.finishLaunching()
+    exit(renderAssistantPreview(to: CommandLine.arguments[index + 1]))
+}
+
+if let index = CommandLine.arguments.firstIndex(of: "--assistant-probe") {
+    exit(runAssistantProbe(arguments: Array(CommandLine.arguments.dropFirst(index + 1))))
+}
+
+if CommandLine.arguments.contains("--self-test-assistant") {
+    exit(runAssistantSelfTest())
+}
+
 if CommandLine.arguments.contains("--self-test") {
     exit(runSelfTest())
 }

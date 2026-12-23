@@ -545,6 +545,8 @@ function updateRegistry(input, fallbackState) {
 process.stdin.setEncoding('utf8');
 process.stdin.on('data', (chunk) => chunks.push(chunk));
 process.stdin.on('end', () => {
+  // 레토와 대화 창이 띄운 Claude, Codex 는 레토 안에서만 보이는 대화라 이름표 세션으로 올리지 않는다.
+  if (process.env.RETTO_ASSISTANT === '1') return;
   let input = {};
   try { input = JSON.parse(chunks.join('') || '{}'); } catch {}
   const transcriptPath = input.transcript_path || input.transcriptPath;

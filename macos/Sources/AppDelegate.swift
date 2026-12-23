@@ -23,6 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var setupWindow: SetupWindow?
     private let slack = SlackIntegration(readProbe: SlackReadProbe.fromArguments(CommandLine.arguments))
     private var slackSettings: SlackSettingsWindow?
+    private var assistantWindow: AssistantWindow?
     private var slackMenuItem: NSMenuItem?
     /// 켤 때 스스로 정리한 것. 설정 창이 이걸 그대로 보여준다.
     private var tidyNotes: [String] = []
@@ -284,6 +285,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         petView.onExpansionChanged = { [weak self] expanded in
             self?.applyRibbonExpansion(expanded)
         }
+        petView.onOpenChat = { [weak self] in self?.showAssistant() }
         panel.contentView = petView
         panel.orderFrontRegardless()
     }
@@ -339,6 +341,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let aboutItem = NSMenuItem(title: Retto.englishName + " · " + Retto.koreanName + " 정보", action: #selector(showAbout), keyEquivalent: "")
         aboutItem.target = self
         menu.addItem(aboutItem)
+        // 레토를 더블클릭해도 열린다. 메뉴에도 두어야 더블클릭을 모르는 사람도 찾는다.
+        let chatItem = NSMenuItem(title: "레토와 대화…", action: #selector(showAssistant), keyEquivalent: "")
+        chatItem.target = self
+        menu.addItem(chatItem)
         menu.addItem(.separator())
 
         let displayItem = NSMenuItem(title: "표시", action: nil, keyEquivalent: "")
@@ -540,6 +546,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         case .disabled: suffix = ""
         }
         slackMenuItem?.title = "Slack 설정" + suffix + "…"
+    }
+
+    @objc private func showAssistant() {
+        if assistantWindow == nil { assistantWindow = AssistantWindow() }
+        assistantWindow?.show()
     }
 
     @objc private func showSlackSettings() {

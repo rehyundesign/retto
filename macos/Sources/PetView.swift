@@ -151,6 +151,10 @@ final class RettoView: NSView {
     private(set) var isRibbonExpanded = false
     private var ribbonExpandTimer: Timer?
     var onExpansionChanged: ((Bool) -> Void)?
+    /// 레토를 더블클릭하면 "레토와 대화" 창을 연다. 비어 있으면 한 번 누르기를 기다리지 않고 바로 연다.
+    var onOpenChat: (() -> Void)?
+    /// 한 번 누르기는 더블클릭이 아닌 게 확인된 뒤(시스템 더블클릭 간격) 세션으로 데려간다.
+    private var pendingClick: DispatchWorkItem?
 
     /// 코덱스·동물의 숲처럼 멘트가 한 글자씩 찍히게 한다. 새 멘트가 올 때마다 처음부터 다시 찍는다.
     /// 앱이 트랜스크립트에서 직접 읽어 넘겨 주는 문장. 훅보다 빠르다.
@@ -1138,6 +1142,9 @@ final class RettoView: NSView {
         }
 
         if dragged, let window {
+            // 끌기 뒤 바로 누른 건 더블클릭으로 세지 않게 기다리던 누르기를 지운다.
+            pendingClick?.cancel()
+            pendingClick = nil
             // 화면 가장자리 밖으로 끌어 놓으면 다음 실행 때도 그 자리로 복원되어 레토가 안 보임. 놓는 순간 화면 안으로 옮김.
             if let origin = onScreenOrigin(for: window.frame, visibleFrames: NSScreen.screens.map(\.visibleFrame)),
                origin != window.frame.origin {
@@ -1148,15 +1155,35 @@ final class RettoView: NSView {
 
         switch target {
         case .badge:
+            pendingClick?.cancel()
+            pendingClick = nil
             // 배지는 여러 세션을 대표하므로 하나를 골라 열 수 있게 목록을 배지 바로 아래 띄운다.
             onOpenAttention(NSPoint(x: badgeFrame.midX, y: badgeFrame.minY))
-        case .ribbon:
-            onOpenClaude(payload, event.modifierFlags.contains(.option))
-        case .body:
+        case .ribbon, .body:
+            // 두 번째 누르기면 기다리던 한 번 누르기를 지우고 대화 창을 연다.
+            // 바로 앞이 몸통 한 번 누르기였을 때만 센다. 끌기나 배지 뒤의 누르기는 한 번 누르기로 본다.
+            if event.clickCount >= 2, pendingClick != nil, let onOpenChat {
+                pendingClick?.cancel()
+                pendingClick = nil
+                onOpenChat()
+                return
+            }
             // 코덱스 펫은 클릭하면 현재 창을 띄우고 입력창에 포커스한다(open-current-main-window).
             // 여기서는 그 세션이 사는 창을 앞으로 보내고 그 탭까지 되살린다. ⌥ 면 창만.
-            playReaction()
-            onOpenClaude(payload, event.modifierFlags.contains(.option))
+            if target == .body { playReaction() }
+            let clickedPayload = payload
+            let windowOnly = event.modifierFlags.contains(.option)
+            guard onOpenChat != nil else {
+                onOpenClaude(clickedPayload, windowOnly)
+                return
+            }
+            pendingClick?.cancel()
+            let work = DispatchWorkItem { [weak self] in
+                self?.pendingClick = nil
+                self?.onOpenClaude(clickedPayload, windowOnly)
+            }
+            pendingClick = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + NSEvent.doubleClickInterval, execute: work)
         case nil:
             break
         }
