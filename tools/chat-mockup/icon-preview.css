@@ -1,0 +1,48 @@
+#set::before {
+  background: #F7CE85;
+}
+
+#set svg.i {
+  stroke: #5A483C;
+  stroke-width: 3;
+}
+
+#set circle {
+  fill: #FFFBEA;
+}
+
+#tog::before {
+  background: #97CEC2;
+}
+
+#tog svg.i {
+  stroke: #355D55;
+  stroke-width: 3.6;
+}
+
+.shut #new svg.i {
+  stroke: #435E35;
+  stroke-width: 3.8;
+}
+
+#sk svg,
+.lhd [data-l="find"] svg {
+  visibility: hidden;
+}
+
+#sk::after,
+.lhd [data-l="find"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--search-art) center / 25px no-repeat;
+  pointer-events: none;
+}
+
+.lhd [data-l="find"] {
+  position: relative;
+}
+
+.lhd [data-l="find"]::after {
+  background-size: 23px;
+}
