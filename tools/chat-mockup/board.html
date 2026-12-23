@@ -182,7 +182,11 @@ const clock=()=>{const h=new Date().getHours();return h<6||h>=20?'밤':h<11?'아
 /* 앱이 웹 화면에 보내는 값 */
 function pushList(fx){convs.sort((a,b)=>!!b.pin-!!a.pin||b.up-a.up);const d0=new Date().setHours(0,0,0,0);
  R.list({cur,fx,items:convs.map(c=>{const day=c.up>=d0?'오늘':c.up>=d0-DAY?'어제':'이전',d=new Date(c.up);return{id:c.id,t:c.t,day:c.pin?'고정':day,tm:day==='오늘'?at(c.up):`${d.getMonth()+1}월 ${d.getDate()}일`,busy:!!run&&run.id===c.id,un:unread.has(c.id),ini:[...c.t][0].toUpperCase()}})})}
-function pushChat(){const c=now();R.chat(c?{id:c.id,title:c.t,home:false,entries:c.entries,running:!!run&&run.id===c.id,picks:P.picks==='on'?c.picks:[]}:{id:'new',title:'새 대화',home:true,entries:[],running:false,picks:[]})}
+function pushChat(){
+ const c=now();
+ R.chat(c?{id:c.id,title:c.t,home:false,entries:c.entries,running:!!run&&run.id===c.id,picks:P.picks==='on'?c.picks:[]}:{id:'new',title:'새 대화',home:true,entries:[],running:false,picks:[]});
+ if(!c)fr.contentDocument.getElementById('col').replaceChildren()
+}
 function pushLive(){if(run&&run.id===cur)R.live({text:run.text,state:run.state})}
 function pushPrefs(){R.prefs({timestamps:P.timestamps==='on',width:colw(),size:{small:dense?.96:.9,large:1.12}[P.textSize]||1,tasks:P.tasks==='on',typing:P.typing==='on'})}
 const colw=()=>({narrow:560,wide:900}[P.width]||700);

@@ -86,3 +86,38 @@
   transform-origin: center;
   transform: scale(.88);
 }
+
+#win .askc:has(:is([data-ask="yes"], [data-do="yes"])) {
+  background: #FFFAEF;
+  box-shadow: 0 4px 14px rgba(86, 65, 43, .13);
+}
+
+#win .askc :is([data-ask="yes"], [data-do="yes"]) {
+  color: #FFFBEA;
+  background-color: #315C43;
+  box-shadow: none;
+}
+
+#win .askc :is([data-ask="always"], [data-do="always"]) {
+  color: #514739;
+  background-color: #EFE9DA;
+  box-shadow: none;
+}
+
+#win .askc:has(:is([data-ask="yes"], [data-do="yes"])) :is([data-ask="no"], [data-do="no"]) {
+  color: #853F37;
+  background: transparent;
+  box-shadow: none;
+}
+
+#win .askc :is([data-ask="yes"], [data-do="yes"]):hover:not(:disabled) {
+  background-color: #264A35;
+}
+
+#win .askc :is([data-ask="always"], [data-do="always"]):hover:not(:disabled) {
+  background-color: #E7DDC9;
+}
+
+#win .askc:has(:is([data-ask="yes"], [data-do="yes"])) :is([data-ask="no"], [data-do="no"]):hover:not(:disabled) {
+  background-color: #F5E4DE;
+}
