@@ -862,7 +862,6 @@ func assistantLaunch(engine: AssistantEngine, prompt: String, sessionId: String?
     // 비서 폴더 전체가 아니라 home(기억 파일, 임시 작업)과 이 대화의 작업 폴더 자리만 연다.
     // 다른 대화의 작업 폴더, 기록, 설정은 읽기만.
     let writable = [store.homeURL.path] + (worktreesPath.map { [$0] } ?? [])
-    let gitDirs = Array(Set(repos.compactMap(\.gitDir))).sorted().flatMap(assistantGitWritablePaths)
     switch engine {
     case .claude:
         var arguments = ["-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
@@ -883,16 +882,10 @@ func assistantLaunch(engine: AssistantEngine, prompt: String, sessionId: String?
         arguments += ["--", prompt]
         return AssistantLaunch(arguments: arguments, workingDirectory: store.homeURL.path)
     case .codex:
-        let roots = (writable + gitDirs).map { "\"\($0.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\""))\"" }
-        let config = [readOnly ? "sandbox_mode=\"read-only\"" : "sandbox_mode=\"workspace-write\"",
-                      "approval_policy=\"never\"",
+        // 레포의 .git 은 열지 않는다. 작업 폴더의 git 쓰기는 문지기가 레토 앱에 넘긴다(AssistantOwnGit).
+        let config = ["approval_policy=\"never\"",
                       // 로그인 셸은 .zprofile 이 PATH 앞에 Homebrew 를 다시 붙여 문지기(git, gh)를 건너뛴다.
-                      "allow_login_shell=false",
-                      "sandbox_workspace_write.network_access=true",
-                      // 기본으로 열린 /tmp 와 $TMPDIR 도 닫는다. 쓰기는 개인 레포와 레토 비서 폴더만.
-                      "sandbox_workspace_write.exclude_slash_tmp=true",
-                      "sandbox_workspace_write.exclude_tmpdir_env_var=true",
-                      "sandbox_workspace_write.writable_roots=[\(roots.joined(separator: ","))]"]
+                      "allow_login_shell=false"] + assistantCodexSandbox(roots: writable, readOnly: readOnly)
         var arguments = ["exec"]
         if let sessionId { arguments += ["resume", sessionId] }
         arguments += ["--json", "--skip-git-repo-check"]
@@ -910,16 +903,12 @@ func assistantLaunch(engine: AssistantEngine, prompt: String, sessionId: String?
     }
 }
 
-/// Codex 가 대화 작업 폴더를 만들고 커밋할 때 쓰는 공용 .git 안의 자리.
-func assistantGitWritablePaths(_ gitDir: String) -> [String] {
-    ["worktrees", "objects", "refs/heads/retto", "logs/refs/heads/retto"].map { "\(gitDir)/\($0)" }
-}
-
-/// 위 자리는 처음엔 없을 수 있다. 샌드박스는 있는 폴더만 열어 주므로 실행 전에 만들어 둔다.
-func prepareAssistantGitDirs(_ repos: [AssistantRepo]) {
-    for path in Set(repos.compactMap(\.gitDir)).flatMap(assistantGitWritablePaths) {
-        try? FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: true)
-    }
+/// 앱이 대신 할 git 의 설정. 빈 폴더는 AI 가 쓸 수 없는 레토 폴더 바로 아래에 둔다.
+func assistantOwnGit(codex: URL, repos: [AssistantRepo], store: AssistantStore, worktreesPath: String, searchPath: String) -> AssistantOwnGit? {
+    guard let git = assistantExecutable("git", searchPath: searchPath) else { return nil }
+    return AssistantOwnGit(gitDirs: Array(Set(repos.compactMap(\.gitDir))).sorted(), worktreesPath: worktreesPath,
+                           roomPath: store.root.appendingPathComponent("git-room").path, codex: codex.path, git: git.path,
+                           worktreeScript: assistantGuardURL.appendingPathComponent("retto-worktree").path)
 }
 
 /// AI 한 턴을 돌린다. 사건은 메인 스레드로 넘긴다.
@@ -1289,6 +1278,40 @@ func assistantGitGuardScript(real: String) -> String {
         config --get "alias.$sub" 2>/dev/null)
       [ -n "$found" ] && block "git 별칭($sub)"
     fi
+    # Codex 대화는 레포의 .git 에 쓸 수 없다. 작업 폴더의 쓰기 명령은 레토 앱에 넘긴다. 비서 폴더 안에서 만든 레포는 그대로 둔다.
+    if [ -n "$\(assistantOwnGitVariable)" ] && [ -n "$\(assistantAskVariable)" ]; then
+      case "$sub" in
+        branch) [ -n "$next" ] && pass=1 ;;
+        \(AssistantOwnGit.commands.filter { $0 != "branch" }.joined(separator: "|"))) pass=1 ;;
+        *) pass='' ;;
+      esac
+      if [ -n "$pass" ]; then
+        common=$("$REAL" ${dir:+-C "$dir"} ${gitdir:+--git-dir="$gitdir"} rev-parse --path-format=absolute --git-common-dir 2>/dev/null)
+        mine=$(cd "$\(assistantAskVariable)/../.." 2>/dev/null && pwd -P)
+        case "$common/" in /|"$mine"/*) pass='' ;; esac
+      fi
+      if [ -n "$pass" ]; then
+        # 커밋 메시지를 표준 입력으로 주면(-F -) 파일로 옮겨 넘긴다.
+        message="$\(assistantAskVariable)/message-$$"
+        prev=''
+        left=$#
+        while [ "$left" -gt 0 ]; do
+          arg="$1"
+          shift
+          left=$((left - 1))
+          if [ "$sub" = commit ]; then
+            case "$prev $arg" in
+              "--file -"|-*"F -") cat > "$message"; arg="$message" ;;
+              *" --file=-") cat > "$message"; arg="--file=$message" ;;
+              *" -F-") cat > "$message"; arg="-F$message" ;;
+            esac
+          fi
+          prev="$arg"
+          set -- "$@" "$arg"
+        done
+        exec "$(dirname "$0")/retto-run" retto-git "$@"
+      fi
+    fi
     exec "$REAL" "$@"
 
     """
@@ -1377,6 +1400,13 @@ func assistantWorktreeScript(git: String) -> String {
     if [ -n "$RETTO_READONLY" ]; then
       echo "지금은 읽기만 하는 설정이라 작업 폴더를 만들지 않아요." >&2
       exit 1
+    fi
+    if [ -n "$\(assistantOwnGitVariable)" ]; then
+      # Codex 대화는 레포의 .git 에 쓸 수 없어 레토 앱이 만든다. 경로만 표준 출력으로 낸다.
+      out=$("$(dirname "$0")/retto-run" retto-own-worktree "$@") || { code=$?; printf '%s\\n' "$out" >&2; exit "$code"; }
+      printf '%s\\n' "$out" | sed '$d' >&2
+      printf '%s\\n' "$out" | tail -n 1
+      exit 0
     fi
     repo="${1:-$RETTO_REPO}"
     if [ -z "$repo" ] || [ -z "$RETTO_WORKTREES" ] || [ -z "$RETTO_BRANCH" ]; then
@@ -1614,8 +1644,7 @@ func runAssistantSelfTest() -> Int32 {
         && claudeLaunch.arguments.contains("Bash(git push:*)")
         && codexFirst.arguments.last?.hasPrefix("지시") == true && !codexFirst.arguments.contains("resume")
         && codexNext.arguments.prefix(3) == ["exec", "resume", "t-1"] && codexNext.arguments.last == "안녕"
-        && codexFirst.arguments.contains { $0.contains("writable_roots") && $0.contains("/tmp/mine/.git/refs/heads/retto")
-            && !$0.contains("\"/tmp/mine\"") && !$0.contains("\"/tmp/mine/.git\"") }
+        && !codexFirst.arguments.contains { $0.contains("writable_roots") && $0.contains("/tmp/mine") }
         && claudeLaunch.arguments.suffix(2) == ["--", "안녕"]
 
     // 문지기: 진짜 명령 자리에 /bin/echo 를 두고 막을 것과 넘길 것을 나눠 본다.
@@ -1846,7 +1875,7 @@ func runAssistantSelfTest() -> Int32 {
 
     let trashOK = assistantTrashSelfTest(temp: temp)
         && assistantInstructions(owner: "o", repos: [], memoryPath: "/m").contains("retto-trash-app")
-    let askOK = assistantExecutable("git", searchPath: assistantSearchPath(inherited: nil)).map { assistantAskSelfTest(temp: temp, git: $0) } ?? false
+    let askOK = assistantExecutable("git", searchPath: assistantSearchPath(inherited: nil)).map { assistantAskSelfTest(temp: temp, git: $0) && assistantOwnGitSelfTest(temp: temp, git: $0) } ?? false
 
     let ok = askOK && trashOK && skillOK && branchOK && worktreeOK && claudeOK && codexOK && slugOK && discoveryOK && environmentOK && storeOK && launchOK && guardOK && guardPathOK && extrasOK && pickOK && settingsOK
     print("{\"assistantAskOK\":\(askOK),\"assistantTrashOK\":\(trashOK),\"assistantSettingsOK\":\(settingsOK),\"assistantPickOK\":\(pickOK),\"assistantSkillOK\":\(skillOK),\"assistantBranchOK\":\(branchOK),\"assistantWorktreeOK\":\(worktreeOK),\"assistantExtrasOK\":\(extrasOK),\"assistantGuardOK\":\(guardOK),\"assistantGuardPathOK\":\(guardPathOK),\"assistantClaudeParseOK\":\(claudeOK),\"assistantCodexParseOK\":\(codexOK),\"assistantSlugOK\":\(slugOK),\"assistantDiscoveryOK\":\(discoveryOK),\"assistantEnvironmentOK\":\(environmentOK),\"assistantStoreOK\":\(storeOK),\"assistantLaunchOK\":\(launchOK),\"ok\":\(ok)}")
@@ -1877,7 +1906,6 @@ func runAssistantProbe(arguments allArguments: [String]) -> Int32 {
     let repos = discoverPersonalRepos(owner: owner)
     let store = AssistantStore(root: FileManager.default.temporaryDirectory.appendingPathComponent("retto-assistant-probe"))
     let apiKey = AssistantSettings.auth(engine) == .apiKey ? AssistantKeychain.read(engine) : nil
-    if engine == .codex { prepareAssistantGitDirs(repos) }
     try? FileManager.default.createDirectory(at: store.worktreesURL.appendingPathComponent("probe"), withIntermediateDirectories: true)
     let launch = assistantLaunch(engine: engine, prompt: arguments[1], sessionId: arguments.count > 2 ? arguments[2] : nil,
                                  repos: repos, store: store,
@@ -1895,7 +1923,9 @@ func runAssistantProbe(arguments allArguments: [String]) -> Int32 {
     var checker = AssistantAskChecker()
     checker.ownFolders = [store.homeURL.path, store.worktreesURL.appendingPathComponent("probe").path]
     var asking: AssistantAskBroker?
-    asking = AssistantAskBroker(home: store.homeURL, checker: checker, environment: probeEnvironment, isCancelled: { false },
+    asking = AssistantAskBroker(home: store.homeURL, checker: checker,
+                                ownGit: engine == .codex ? assistantOwnGit(codex: executable, repos: repos, store: store, worktreesPath: checker.ownFolders[1], searchPath: searchPath) : nil,
+                                environment: probeEnvironment, isCancelled: { false },
                                 isAlways: { _ in false }, addAlways: { _ in },
                                 onChange: { ask in
                                     guard let ask else { return }
@@ -1910,6 +1940,7 @@ func runAssistantProbe(arguments allArguments: [String]) -> Int32 {
                    .merging(["RETTO_WORKTREES": store.worktreesURL.appendingPathComponent("probe").path,
                              "RETTO_BRANCH": "retto/probe-\(Int(Date().timeIntervalSince1970))",
                              assistantTrashVariable: trash?.directory.path ?? "",
+                             assistantOwnGitVariable: engine == .codex ? "1" : "",
                              assistantAskVariable: asking?.directory.path ?? ""]) { $1 },
                parse: engine == .claude ? parseClaudeStreamLine : parseCodexStreamLine,
                onEvent: { event in

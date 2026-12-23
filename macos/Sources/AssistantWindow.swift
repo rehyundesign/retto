@@ -2307,7 +2307,6 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
             conversation.toldRepoPath = picked?.path
             update(conversation)
         }
-        if engine == .codex { prepareAssistantGitDirs(repos) }
         // 샌드박스는 있는 폴더만 열어 주므로 이 대화의 작업 폴더 자리를 먼저 만든다.
         let worktreesPath = store.worktreesURL(conversation).path
         try? FileManager.default.createDirectory(atPath: worktreesPath, withIntermediateDirectories: true)
@@ -2341,7 +2340,9 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
             let open = assistantEnvironment(base: ProcessInfo.processInfo.environment, engine: engine, apiKey: nil)
                 .merging(environment.filter { ["RETTO_WORKTREES", "RETTO_BRANCH", "RETTO_REPO", "RETTO_BASE"].contains($0.key) }) { $1 }
             askBroker = AssistantAskBroker(
-                home: store.homeURL, checker: checker, environment: open,
+                home: store.homeURL, checker: checker,
+                ownGit: engine == .codex ? assistantOwnGit(codex: executable, repos: repos, store: store, worktreesPath: worktreesPath, searchPath: searchPath) : nil,
+                environment: open,
                 isCancelled: { [weak self] in self?.runner.stopped ?? true },
                 isAlways: { [weak self] in self?.askAlways[conversationId]?.contains($0) == true },
                 addAlways: { [weak self] in self?.askAlways[conversationId, default: []].insert($0) },
@@ -2352,6 +2353,8 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
                 })
         }
         environment[assistantAskVariable] = askBroker?.directory.path
+        // Codex 는 레포의 .git 에 쓸 수 없다. 작업 폴더의 git 쓰기는 문지기가 앱에 넘긴다.
+        environment[assistantOwnGitVariable] = engine == .codex && askBroker != nil ? "1" : nil
         let asking = askBroker
         runner.run(executable: executable, launch: launch, environment: environment,
                    parse: engine == .claude ? parseClaudeStreamLine : parseCodexStreamLine,

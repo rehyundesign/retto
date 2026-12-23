@@ -747,6 +747,8 @@ enum AssistantAskAnswer: String { case yes, always, no }
 final class AssistantAskBroker {
     let directory: URL
     private let checker: AssistantAskChecker
+    /// Codex 대화의 작업 폴더 git. 묻지 않고 좁은 샌드박스에서 돌린다.
+    private let ownGit: AssistantOwnGit?
     private let environment: [String: String]
     private let isCancelled: () -> Bool
     /// 카드가 바뀔 때마다 불린다. 카드가 없으면 nil.
@@ -764,11 +766,12 @@ final class AssistantAskBroker {
 
     var current: AssistantAsk? { waiting.first?.ask }
 
-    init?(home: URL, checker: AssistantAskChecker, environment: [String: String],
+    init?(home: URL, checker: AssistantAskChecker, ownGit: AssistantOwnGit? = nil, environment: [String: String],
           isCancelled: @escaping () -> Bool, isAlways: @escaping (String) -> Bool, addAlways: @escaping (String) -> Void,
           onChange: @escaping (AssistantAsk?) -> Void, onNote: @escaping (String) -> Void) {
         directory = home.appendingPathComponent(".ask-requests/\(UUID().uuidString)")
         self.checker = checker
+        self.ownGit = ownGit
         self.environment = environment
         self.isCancelled = isCancelled
         self.isAlways = isAlways
@@ -785,11 +788,17 @@ final class AssistantAskBroker {
     func stop() {
         guard !stopped else { return }
         stopped = true
-        if isCancelled() { running.forEach { $0.interrupt() } }
+        if isCancelled() { running.forEach(Self.interrupt) }
         timer?.invalidate()
         timer = nil
         dropWaiting()
         try? FileManager.default.removeItem(at: directory)
+    }
+
+    /// 샌드박스로 감싼 명령은 겉만 멈추면 안쪽이 남는다. 앱이 띄운 프로세스는 자기 묶음을 가지므로 묶음째 멈춘다.
+    private static func interrupt(_ process: Process) {
+        let id = process.processIdentifier
+        if id > 0, getpgid(id) == id { kill(-id, SIGINT) } else { process.interrupt() }
     }
 
     private func dropWaiting() {
@@ -802,7 +811,7 @@ final class AssistantAskBroker {
         if isCancelled() {
             // 멈춤을 누르면 답하지 않은 카드를 치우고 실행 중인 명령도 멈춘다.
             dropWaiting()
-            running.forEach { $0.interrupt() }
+            running.forEach(Self.interrupt)
             return
         }
         let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
@@ -816,6 +825,14 @@ final class AssistantAskBroker {
             guard parts.count >= 3 else { finish(id, 2, "부탁을 읽지 못했어요."); continue }
             let arguments = Array(parts.dropFirst(2))
             do {
+                if let ownGit, AssistantOwnGit.names.contains(arguments[0]) {
+                    let launch = try ownGit.launch(arguments, directory: parts[0], environment: environment)
+                    let done = report(id, arguments.map(assistantAskQuoted).joined(separator: " "), quiet: "")
+                    start(launch.executable, launch.arguments, launch.directory, launch.environment) { code, text in
+                        done(code, AssistantOwnGit.cleaned(code, text))
+                    }
+                    continue
+                }
                 let plan = try checker.plan(arguments, directory: parts[0])
                 let ask = AssistantAsk(id: id, why: String(parts[1].prefix(300)), plan: plan)
                 if let key = plan.alwaysKey, isAlways(key) {
@@ -854,15 +871,19 @@ final class AssistantAskBroker {
         try? "\(code)\n\(text)\n".write(to: directory.appendingPathComponent("\(id).result"), atomically: true, encoding: .utf8)
     }
 
-    private func execute(_ ask: AssistantAsk) {
-        let done: (Int32, String) -> Void = { code, message in
+    private func report(_ id: String, _ command: String, quiet: String) -> (Int32, String) -> Void {
+        { code, message in
             // 답을 읽을 AI 가 없으면 결과를 대화에 직접 남긴다.
             if self.stopped || self.isCancelled() {
-                self.onNote((code == 0 ? "끝남: " : "실패함: ") + ask.plan.command + (message.isEmpty ? "" : "\n" + String(message.suffix(600))))
+                self.onNote((code == 0 ? "끝남: " : "실패함: ") + command + (message.isEmpty ? "" : "\n" + String(message.suffix(600))))
             } else {
-                self.finish(ask.id, code, message.isEmpty && code == 0 ? "끝났어요." : message)
+                self.finish(id, code, message.isEmpty && code == 0 ? quiet : message)
             }
         }
+    }
+
+    private func execute(_ ask: AssistantAsk) {
+        let done = report(ask.id, ask.plan.command, quiet: "끝났어요.")
         switch ask.plan.action {
         case .process(let name, let arguments, let folder): runProcess(name, arguments, folder, ask.plan.environment, done)
         case .trash(let paths): Self.recycle(paths, done)
@@ -954,12 +975,16 @@ final class AssistantAskBroker {
     private func runProcess(_ name: String, _ arguments: [String], _ folder: String, _ pinned: [String: String], _ done: @escaping (Int32, String) -> Void) {
         let path = name == "retto-worktree" ? assistantGuardURL.path : checker.searchPath
         guard let executable = assistantExecutable(name, searchPath: path) else { return done(127, "\(name) 를 찾지 못했어요.") }
+        start(executable.path, arguments, folder, pinned, done)
+    }
+
+    private func start(_ executable: String, _ arguments: [String], _ folder: String, _ pinned: [String: String], _ done: @escaping (Int32, String) -> Void) {
         // 출력은 파일로 받는다. 파이프는 읽지 않으면 차서 멈출 수 있다.
         let output = FileManager.default.temporaryDirectory.appendingPathComponent("retto-ask-\(UUID().uuidString)")
         FileManager.default.createFile(atPath: output.path, contents: nil, attributes: [.posixPermissions: 0o600])
         guard let handle = try? FileHandle(forWritingTo: output) else { return done(1, "결과를 받을 파일을 만들지 못했어요.") }
         let process = Process()
-        process.executableURL = executable
+        process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = arguments
         process.currentDirectoryURL = URL(fileURLWithPath: folder)
         // 물어볼 화면이 없으므로 암호나 편집기를 기다리지 않고 실패하게 한다.
@@ -981,7 +1006,7 @@ final class AssistantAskBroker {
         do { try process.run(); running.append(process) } catch {
             try? handle.close()
             try? FileManager.default.removeItem(at: output)
-            done(126, "\(name) 를 실행하지 못했어요: \(error.localizedDescription)")
+            done(126, "\(executable) 를 실행하지 못했어요: \(error.localizedDescription)")
         }
     }
 }
