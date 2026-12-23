@@ -1,48 +1,88 @@
-#set::before {
-  background: #F7CE85;
+#win {
+  --icon-ink: #5A483C;
+  --icon-paper: #FFFBEA;
+  --icon-edge: inset 0 0 0 2px rgba(255, 255, 248, .45);
+  --icon-rim: rgba(112, 83, 48, .24);
+  --icon-lilac: #BDAEE2;
 }
 
-#set svg.i {
-  stroke: #5A483C;
+#win :is(#set, #sk, #tog):not(:active)::before {
+  box-shadow: var(--icon-edge), 0 2px 0 var(--rim);
+}
+
+#win #set::before { background: #F7CE85; }
+#win #tog::before { background: #97CEC2; }
+
+#win #set circle {
+  fill: var(--icon-paper);
+}
+
+#win :is(#set, #tog) svg.i,
+#win.shut #new svg.i {
+  stroke: var(--icon-ink);
   stroke-width: 3;
 }
 
-#set circle {
-  fill: #FFFBEA;
+#win.shut #new::before {
+  inset: 0 auto auto 50%;
+  height: 100%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  transform: translateX(-50%);
 }
 
-#tog::before {
-  background: #97CEC2;
-}
-
-#tog svg.i {
-  stroke: #355D55;
-  stroke-width: 3.6;
-}
-
-.shut #new svg.i {
-  stroke: #435E35;
-  stroke-width: 3.8;
-}
-
-#sk svg,
-.lhd [data-l="find"] svg {
+#win #sk svg,
+#win .lhd [data-l="find"] svg {
   visibility: hidden;
 }
 
-#sk::after,
-.lhd [data-l="find"]::after {
+#win .lhd :is([data-l="find"], [data-l="opt"]),
+#win .lft button {
+  position: relative;
+  isolation: isolate;
+  color: var(--icon-ink);
+  background: none;
+}
+
+#win .lhd :is([data-l="find"], [data-l="opt"])::before,
+#win .lft button::before {
   content: "";
   position: absolute;
   inset: 0;
-  background: var(--search-art) center / 25px no-repeat;
+  z-index: -1;
+  border-radius: 50%;
+  background-color: #F3E4BF;
+  box-shadow: var(--icon-edge), 0 2px 0 var(--icon-rim);
   pointer-events: none;
 }
 
-.lhd [data-l="find"] {
-  position: relative;
+#win #sk::before,
+#win .lhd [data-l="find"]::before {
+  background: var(--search-art) center / 76% no-repeat var(--icon-lilac);
 }
 
-.lhd [data-l="find"]::after {
-  background-size: 23px;
+#win .lhd :is([data-l="find"], [data-l="opt"]):hover::before,
+#win .lft button:hover::before {
+  filter: brightness(1.04);
+}
+
+#win .let .t {
+  position: relative;
+  border-radius: 50%;
+  box-shadow: 0 2px 0 var(--icon-rim);
+}
+
+#win .let .t::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: var(--icon-edge);
+  pointer-events: none;
+}
+
+#win .let .t svg > :not(:first-child) {
+  transform-box: view-box;
+  transform-origin: center;
+  transform: scale(.88);
 }
