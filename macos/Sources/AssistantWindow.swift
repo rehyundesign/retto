@@ -601,10 +601,15 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
     private var closeAsking = false
     private var quitAsking = false
     private var usageSeq = 0
+    private lazy var usagePanel: AssistantUsagePanel = {
+        let panel = AssistantUsagePanel(scale: assistantScale)
+        panel.onDashboard = { [weak self] in self?.openRelayDashboard() }
+        return panel
+    }()
     /// 작업 줄 id 와 이름. 결과가 오면 어떤 파일을 고쳤는지 알려고 둠.
     private var toolLabels: [String: String] = [:]
     /// 레토 모양 확인 창에서 답을 기다리는 곳.
-    private var askHandlers: [String: (Int) -> Void] = [:]
+    private var askHandlers: [String: (Int, [String: Any]) -> Void] = [:]
     private let card = AssistantComposerCard()
     private let input = AssistantInputView()
     private var inputHeight: NSLayoutConstraint!
@@ -734,8 +739,13 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
     }
 
     func windowWillClose(_ notification: Notification) {
+        usagePanel.close()
         timeTimer?.invalidate()
         timeTimer = nil
+    }
+
+    func windowWillMiniaturize(_ notification: Notification) {
+        usagePanel.close()
     }
 
     func windowDidBecomeKey(_ notification: Notification) {
@@ -1080,7 +1090,7 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
         let waiting = askHandlers.values
         askHandlers.removeAll()
         shadeDock()
-        waiting.forEach { $0(-1) }
+        waiting.forEach { $0(-1, [:]) }
         web.loadHTMLString(assistantPageHTML(), baseURL: nil)
     }
 
@@ -1132,7 +1142,8 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
             case "new": newConversation()
             case "settings": openSettings()
             case "fold": toggleSidebar()
-            case "usage": showUsage(anchor: "side")
+            case "refresh": refreshContext()
+            case "usage": showUsage(spot: (message["r"] as? [NSNumber])?.map(\.doubleValue))
             case "dash": openRelayDashboard()
             case "showquiet":
                 AssistantPrefs.set("listHide", "off")
@@ -1190,7 +1201,7 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
         case "answer":
             guard let id = message["id"] as? String, let handler = askHandlers.removeValue(forKey: id) else { return }
             shadeDock()
-            handler(message["n"] as? Int ?? -1)
+            handler(message["n"] as? Int ?? -1, message["v"] as? [String: Any] ?? [:])
         case "dirty":
             dirtyFiles = Set(message["paths"] as? [String] ?? [])
             if closeAfterSave && dirtyFiles.isEmpty { closeAfterSave = false; window.performClose(nil) }
@@ -2274,7 +2285,7 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
             return
         }
         let id = UUID().uuidString
-        askHandlers[id] = then
+        askHandlers[id] = { n, _ in then(n) }
         shadeDock()
         if !window.isVisible { window.makeKeyAndOrderFront(nil) }
         window.makeFirstResponder(web)
@@ -2575,20 +2586,29 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
 
     // MARK: 사용량
 
-    /// 고리를 누르면: 이 대화 길이, 그리고 중계 서버(sub2api)를 쓰면 그 서버가 세는 사용량.
-    /// Anthropic 자체 한도는 중계 서버를 거치면 맞지 않아 보이지 않음.
     /// 사용량 창(목업 모양). 대화 길이 막대, 중계 서버(sub2api)가 있으면 그 서버의 한도 막대, 오늘, 누적, 잔액, 대시보드 단추.
-    /// Anthropic 자체 한도는 중계 서버를 거치면 맞지 않아 보이지 않음. anchor 는 연 곳(고리, 목록 아래 단추).
-    private func showUsage(anchor: String = "ring") {
+    /// Anthropic 자체 한도는 중계 서버를 거치면 맞지 않아 보이지 않음.
+    /// spot 은 목록 아래 단추의 왼쪽 위(웹 CSS px). 없으면 고리 옆에 띄움.
+    private func showUsage(spot: [Double]? = nil) {
+        // 열려 있으면 닫기만. 방금 바깥 누르기로 닫혔다면(같은 고리를 다시 누른 것) 다시 열지 않음.
+        if usagePanel.isOpen { usagePanel.close(); return }
+        if Date().timeIntervalSince(usagePanel.closedAt) < 0.3 { return }
+        let kind: String
+        let anchor: NSPoint
+        if let spot, spot.count == 2 {
+            kind = "side"
+            let local = NSPoint(x: CGFloat(spot[0]) * assistantScale, y: CGFloat(spot[1]) * assistantScale)
+            let inWindow = web.convert(web.isFlipped ? local : NSPoint(x: local.x, y: web.bounds.height - local.y), to: nil)
+            anchor = window.convertPoint(toScreen: inWindow)
+        } else {
+            kind = "ring"
+            let rect = window.convertToScreen(ring.convert(ring.bounds, to: nil))
+            anchor = NSPoint(x: rect.maxX, y: rect.maxY)
+        }
         let engine = activeEngine
         let relay = assistantRelays().first { $0.engine == engine }
         usageSeq += 1
-        var payload: [String: Any] = ["anchor": anchor, "eng": engine.displayName, "seq": usageSeq]
-        if anchor == "ring" {
-            // 고리 자리를 웹 화면 좌표(CSS px)로. 웹 보기는 위가 0.
-            let spot = web.convert(ring.bounds, from: ring)
-            payload["at"] = [Double(spot.maxX / assistantScale), Double((web.isFlipped ? spot.minY : web.bounds.height - spot.maxY) / assistantScale)]
-        }
+        var payload: [String: Any] = ["eng": engine.displayName, "seq": usageSeq]
         if let used = current?.contextUsed {
             if let limit = current?.contextWindow, limit > 0 {
                 payload["ctx"] = Int((Double(used) / Double(limit) * 100).rounded())
@@ -2603,17 +2623,16 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
         }
         guard let relay else {
             payload["note"] = "\(engine.displayName) 사용량과 한도는 각 프로그램 계정에서 확인해 주세요."
-            callPage("usage", payload)
+            usagePanel.show(payload, in: window, anchor: anchor, kind: kind)
             return
         }
         payload["host"] = relay.host
-        func fail(_ why: String) { payload["bad"] = why; callPage("usage", payload) }
+        func fail(_ why: String) { payload["bad"] = why; usagePanel.show(payload, in: window, anchor: anchor, kind: kind) }
         guard let token = relay.token, !token.isEmpty else { return fail("키를 찾지 못해 서버 사용량을 불러오지 못했어요. 대시보드에서 확인해 주세요.") }
         guard relay.usageURL.scheme == "https" else { return fail("https 주소가 아니라 사용량을 부르지 않았어요. 대시보드에서 확인해 주세요.") }
         payload["loading"] = true
-        callPage("usage", payload)
+        usagePanel.show(payload, in: window, anchor: anchor, kind: kind)
         payload["loading"] = nil
-        payload["upd"] = true
         var request = URLRequest(url: relay.usageURL, timeoutInterval: 6)
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         // 다른 주소로 넘기는 응답은 따라가지 않음. 키가 다른 곳으로 가지 않게.
@@ -2624,7 +2643,7 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
             let info = ok ? data.flatMap(assistantRelayUsageInfo) : nil
             DispatchQueue.main.async {
                 if let info { payload["relay"] = info } else { payload["bad"] = "서버 사용량을 불러오지 못했어요. 대시보드에서 확인해 주세요." }
-                self?.callPage("usage", payload)
+                self?.usagePanel.update(payload)
             }
         }.resume()
     }
@@ -3391,7 +3410,46 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
 
     // MARK: 연결 설정
 
+    /// 연결 설정(로그인 방식과 API 키). 레토 모양 창에 칸을 넣어 물음. 키는 키체인에만 저장하고 화면과 기록에 남기지 않음.
     @objc private func showSettings() {
+        guard pageReady else { return showSettingsNative() }
+        let text = "기본은 각 프로그램에 로그인된 구독 계정이에요. API 키를 고르면 그 키로 돌아요. 키는 이 맥의 키체인에만 저장해요. 키 칸을 비워 두면 저장된 키를 그대로 둬요."
+        let form: [[String: String]] = AssistantEngine.allCases.map { engine in
+            let saved = AssistantKeychain.read(engine) != nil
+            return ["e": engine.rawValue, "n": engine.displayName, "auth": AssistantSettings.auth(engine) == .apiKey ? "apiKey" : "subscription",
+                    "ph": saved ? "저장된 키 있음" : (engine == .claude ? "sk-ant-..." : "sk-...")]
+        }
+        let id = UUID().uuidString
+        askHandlers[id] = { [weak self] n, values in
+            if n == 0 {
+                let auths = values["auth"] as? [String: String] ?? [:]
+                let keys = values["keys"] as? [String: String] ?? [:]
+                for engine in AssistantEngine.allCases {
+                    if let key = keys[engine.rawValue]?.trimmingCharacters(in: .whitespacesAndNewlines), !key.isEmpty { AssistantKeychain.write(key, for: engine) }
+                    if let auth = auths[engine.rawValue] { AssistantSettings.setAuth(auth == "apiKey" ? .apiKey : .subscription, for: engine) }
+                }
+            } else if n == 2 {
+                for engine in AssistantEngine.allCases {
+                    AssistantKeychain.delete(engine)
+                    AssistantSettings.setAuth(.subscription, for: engine)
+                }
+            }
+            self?.updateChrome()
+        }
+        shadeDock()
+        if !window.isVisible { window.makeKeyAndOrderFront(nil) }
+        window.makeFirstResponder(web)
+        var payload: [String: Any] = ["id": id, "title": "연결 설정", "text": text, "form": form,
+                                      "btns": [["저장", "go"], ["취소", ""], ["저장된 키 지우기", "lose"]]]
+        if !dock.isHidden {
+            let hole = web.convert(dock.bounds, from: dock)
+            payload["hole"] = [hole.minX, web.bounds.width - hole.maxX, hole.height].map { Double($0 / assistantScale) }
+        }
+        callPage("ask", payload)
+    }
+
+    /// 화면이 아직 준비 전일 때만 쓰는 macOS 기본 창.
+    private func showSettingsNative() {
         let alert = NSAlert()
         alert.messageText = "연결 설정"
         alert.informativeText = "기본은 각 프로그램에 로그인된 구독 계정이에요. API 키를 고르면 그 키로 돌아요. 키는 이 맥의 키체인에만 저장해요. 키 칸을 비워 두면 저장된 키를 그대로 둬요."
@@ -3546,17 +3604,19 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
         window.contentView?.layoutSubtreeIfNeeded()
         dockMoved()
         // --ask: 레토 모양 확인 창. --usage: 사용량 창(서버 값은 예시, 네트워크 안 씀). --usage-bad: 못 불러온 모습.
+        // --keys: 레토 모양 연결 설정 창.
+        if arguments.contains("--keys") { showSettings() }
         if arguments.contains("--ask") {
             ask("목록에서 지울까요?", "대화 1개와 작업 폴더 1개가 함께 사라져요. 대화 기록 파일은 남아요.", [("그래도 지우기", "lose"), ("취소", "")]) { _ in }
         }
         if arguments.contains("--usage") || arguments.contains("--usage-bad") {
             spin(until: { false }, timeout: 0.3)
-            let spot = web.convert(ring.bounds, from: ring)
-            var payload: [String: Any] = ["anchor": "ring", "eng": "Claude", "ctx": 34, "ctxSub": "68k / 200k. 꽉 차면 앞부분을 요약해요", "host": "relay.example.com",
-                                          "at": [Double(spot.maxX / assistantScale), Double((web.isFlipped ? spot.minY : web.bounds.height - spot.maxY) / assistantScale)]]
+            let rect = window.convertToScreen(ring.convert(ring.bounds, to: nil))
+            var payload: [String: Any] = ["eng": "Claude", "seq": 1, "ctx": 34, "ctxSub": "68k / 200k. 꽉 차면 앞부분을 요약해요", "host": "relay.example.com"]
             if arguments.contains("--usage-bad") { payload["bad"] = "서버 사용량을 불러오지 못했어요. 대시보드에서 확인해 주세요." }
             else { payload["relay"] = assistantRelayUsageInfo(Data(#"{"subscription":{"daily_usage_usd":4.1,"daily_limit_usd":5},"usage":{"today":{"requests":40,"total_tokens":2500000,"actual_cost":1.25},"total":{"actual_cost":30}},"balance":12.5}"#.utf8)) ?? [:] }
-            callPage("usage", payload)
+            usagePanel.show(payload, in: window, anchor: NSPoint(x: rect.maxX, y: rect.maxY), kind: "ring")
+            spin(until: { self.usagePanel.isOpen }, timeout: 5)
         }
         // 화면 밖 창에서는 웹 움직임이 멈춰 첫 장면(투명)에 걸린다. 미리보기는 움직임 없이 마지막 모습으로 찍는다.
         var styled = false
@@ -3584,6 +3644,11 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
             piece.addRepresentation(bitmap)
             piece.draw(in: view.frame)
         }
+        // 사용량 창은 붙은 창이라 따로 찍어 같은 자리에 합침.
+        var usageShot: (NSImage?, NSRect)?
+        usagePanel.snapshot { image, frame in usageShot = (image, frame) }
+        spin(until: { usageShot != nil }, timeout: 5)
+        if let (image, frame) = usageShot, let image { image.draw(in: frame) }
         output.unlockFocus()
         window.orderOut(nil)
         guard let tiff = output.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
