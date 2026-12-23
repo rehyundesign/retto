@@ -555,11 +555,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if assistantWindow == nil {
             let window = AssistantWindow()
             // 대화 창 톱니바퀴에 발바닥 메뉴의 표시(스킨, 크기, 서체, 위치), 동작, Slack 설정을 넣는다.
-            // 메뉴 항목은 한 메뉴에만 들어가므로 열 때마다 지금 상태로 복사해 준다.
+            // 원본 항목을 넘김. 설정 페이지는 메뉴에 넣지 않고 읽기와 동작 부르기에만 씀.
             window.rettoSettingsItems = { [weak self] in
                 guard let self else { return [] }
                 let items = self.assistantSettingsSources + [self.slackMenuItem].compactMap { $0 }
-                return items.compactMap { $0.copy() as? NSMenuItem }
+                return items
             }
             assistantWindow = window
         }

@@ -8,13 +8,18 @@
 
 import AppKit
 import UniformTypeIdentifiers
+import UserNotifications
 import WebKit
 
+/// 화면 배율. 시안 값은 1000pt 창 기준이라 보통 채팅 앱보다 커서 전체를 이 비율로 줄임.
+/// 웹 화면은 pageZoom, 맥 부품은 az() 로 같은 비율을 씀. 글자는 따로 보통 맥 앱 크기(본문 13pt)로 맞춤.
+let assistantScale: CGFloat = 0.75
+private func az(_ value: CGFloat) -> CGFloat { value * assistantScale }
+
 /// 대화 열 최대 폭. 시안의 .col, .dock 폭.
-private let assistantColumnWidth: CGFloat = 700
 /// 왼쪽 목록 폭(펼침, 접음). 시안의 .side, .shut .side.
-private let assistantSideWidth: CGFloat = 244
-private let assistantSideShutWidth: CGFloat = 88
+private let assistantSideWidth: CGFloat = az(244)
+private let assistantSideShutWidth: CGFloat = az(88)
 
 private func clay(_ hex: UInt32, _ alpha: CGFloat = 1) -> NSColor {
     NSColor(srgbRed: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
@@ -45,6 +50,33 @@ private func effortLabel(_ value: String) -> String {
     case "persistent": return "지속"
     default: return value
     }
+}
+
+/// 대화 동작 설정. 설정 페이지 "대화 동작" 묶음. 값은 글자로 저장하고, 처음 값은 defaults 에 둠.
+enum AssistantPrefs {
+    static let defaults: [String: String] = [
+        "sendKey": "enter", "escStops": "on", "scrollOnSend": "on", "timestamps": "on", "width": "normal",
+        "textSize": "normal", "tasks": "closed", "picks": "on", "typing": "on", "ring": "always",
+        "notify": "off", "cleanup": "never",
+    ]
+    /// 키마다 고를 수 있는 값. 이 밖의 값은 저장하지 않음.
+    static let choices: [String: Set<String>] = [
+        "sendKey": ["enter", "cmd"], "escStops": ["on", "off"], "scrollOnSend": ["on", "off"], "timestamps": ["on", "off"],
+        "width": ["narrow", "normal", "wide"], "textSize": ["small", "normal", "large"], "tasks": ["closed", "open"],
+        "picks": ["on", "off"], "typing": ["on", "off"], "ring": ["always", "half"], "notify": ["off", "sound", "banner"],
+        "cleanup": ["never", "30", "90"],
+    ]
+    static func get(_ key: String) -> String {
+        let value = UserDefaults.standard.string(forKey: "assistantPref.\(key)") ?? ""
+        return choices[key]?.contains(value) == true ? value : defaults[key] ?? ""
+    }
+    static func set(_ key: String, _ value: String) {
+        guard choices[key]?.contains(value) == true else { return }
+        UserDefaults.standard.set(value, forKey: "assistantPref.\(key)")
+    }
+    static func on(_ key: String) -> Bool { get(key) == "on" }
+    /// 대화 폭(시안 px). 입력 카드도 같은 폭을 씀.
+    static var columnWidth: CGFloat { ["narrow": 560, "wide": 900][get("width")] ?? 700 }
 }
 
 /// 엔진별로 마지막에 고른 모델과 노력 수준. 새 대화가 이 값으로 시작한다.
@@ -97,20 +129,20 @@ final class AssistantToyButton: NSButton {
     /// 아래쪽 두께 색을 따로 정할 때(보내기 버튼은 비활성이어도 초록 두께).
     var rim: NSColor? { didSet { needsDisplay = true } }
     var symbol: String? { didSet { needsDisplay = true } }
-    var symbolSize: CGFloat = 16
+    var symbolSize: CGFloat = az(16)
     /// 둥근 버튼이면 지름, 알약이면 높이. 두께(3pt)는 따로.
-    var faceHeight: CGFloat = 44
+    var faceHeight: CGFloat = az(44)
     var isPill = false
     var label = "" { didSet { invalidateIntrinsicContentSize(); needsDisplay = true } }
-    var labelFont = roundedFont(14, weight: .semibold)
-    var depth: CGFloat = 3
+    var labelFont = roundedFont(12, weight: .semibold)
+    var depth: CGFloat = az(3)
 
     override var isFlipped: Bool { true }
 
     override var intrinsicContentSize: NSSize {
         if isPill {
             let width = (label as NSString).size(withAttributes: [.font: labelFont]).width
-            return NSSize(width: ceil(width) + 30, height: faceHeight + depth)
+            return NSSize(width: ceil(width) + az(30), height: faceHeight + depth)
         }
         return NSSize(width: faceHeight, height: faceHeight + depth)
     }
@@ -128,7 +160,7 @@ final class AssistantToyButton: NSButton {
         let face = bounds.height - depth
         let pressed = isHighlighted && isEnabled
         let color = isEnabled ? fill : (disabledFill ?? fill)
-        let radius = isPill ? min(20, face / 2) : face / 2
+        let radius = isPill ? min(az(20), face / 2) : face / 2
         let body = NSRect(x: 0, y: pressed ? depth - 1 : 0, width: bounds.width, height: face)
         if !pressed {
             (rim ?? rimColor(color)).setFill()
@@ -168,7 +200,7 @@ final class AssistantComposerCard: NSView {
     private let rim = CALayer()
     private let body = CALayer()
     private let stitch = CAShapeLayer()
-    private let radius: CGFloat = 38
+    private let radius: CGFloat = az(38)
     var focused = false {
         didSet { body.backgroundColor = (focused ? clay(0xFFFBEF) : clay(0xFFFBEC)).cgColor }
     }
@@ -183,8 +215,8 @@ final class AssistantComposerCard: NSView {
         body.cornerRadius = radius
         body.shadowColor = clay(0x96643C).cgColor
         body.shadowOpacity = 0.12
-        body.shadowRadius = 6
-        body.shadowOffset = CGSize(width: 0, height: -6)
+        body.shadowRadius = az(6)
+        body.shadowOffset = CGSize(width: 0, height: -az(6))
         stitch.fillColor = nil
         stitch.strokeColor = clay(0xC49262, 0.5).cgColor
         stitch.lineWidth = 2
@@ -202,32 +234,33 @@ final class AssistantComposerCard: NSView {
         body.frame = bounds
         body.shadowPath = CGPath(roundedRect: bounds, cornerWidth: radius, cornerHeight: radius, transform: nil)
         stitch.frame = bounds
-        stitch.path = CGPath(roundedRect: bounds.insetBy(dx: 8, dy: 8), cornerWidth: radius - 8, cornerHeight: radius - 8, transform: nil)
+        let inset = az(8)
+        stitch.path = CGPath(roundedRect: bounds.insetBy(dx: inset, dy: inset), cornerWidth: radius - inset, cornerHeight: radius - inset, transform: nil)
         CATransaction.commit()
     }
 }
 
-/// 대화 길이 막대. 시안의 .tube.
-final class AssistantTubeView: NSView {
+/// 대화 길이 고리. Orca 입력칸의 원형 표시처럼 쓴 만큼 호를 채움.
+final class AssistantRingView: NSView {
     var fraction: CGFloat = 0 { didSet { needsDisplay = true } }
     var warn = false { didSet { needsDisplay = true } }
 
-    override var intrinsicContentSize: NSSize { NSSize(width: 70, height: 9) }
+    override var intrinsicContentSize: NSSize { NSSize(width: 18, height: 18) }
 
     override func draw(_ dirtyRect: NSRect) {
-        let track = NSBezierPath(roundedRect: bounds, xRadius: 4.5, yRadius: 4.5)
-        clay(0xFFFBEC).setFill()
-        track.fill()
-        NSGraphicsContext.saveGraphicsState()
-        track.addClip()
-        clay(0x78582D, 0.22).setStroke()
-        let shade = NSBezierPath(roundedRect: bounds.offsetBy(dx: 0, dy: -1.2), xRadius: 4.5, yRadius: 4.5)
-        shade.lineWidth = 2
-        shade.stroke()
-        let width = max(fraction > 0 ? bounds.height : 0, bounds.width * min(1, fraction))
-        (warn ? clay(0xE39C5B) : clay(0x93B56C)).setFill()
-        NSBezierPath(roundedRect: NSRect(x: 0, y: 0, width: width, height: bounds.height), xRadius: 4.5, yRadius: 4.5).fill()
-        NSGraphicsContext.restoreGraphicsState()
+        let rect = bounds.insetBy(dx: 2, dy: 2)
+        let track = NSBezierPath(ovalIn: rect)
+        track.lineWidth = 2.5
+        clay(0x78582D, 0.18).setStroke()
+        track.stroke()
+        guard fraction > 0 else { return }
+        let arc = NSBezierPath()
+        let center = NSPoint(x: rect.midX, y: rect.midY)
+        arc.appendArc(withCenter: center, radius: rect.width / 2, startAngle: 90, endAngle: 90 - 360 * min(1, fraction), clockwise: true)
+        arc.lineWidth = 2.5
+        arc.lineCapStyle = .round
+        (warn ? clay(0xE39C5B) : clay(0x7FA35A)).setStroke()
+        arc.stroke()
     }
 }
 
@@ -293,6 +326,17 @@ final class AssistantInputView: NSTextView {
     var onAttachFiles: (([URL]) -> Void)?
     var onAttachImage: ((Data) -> Void)?
     var onFocusChange: ((Bool) -> Void)?
+    /// ⌘엔터. 보내기 키 설정이 ⌘엔터일 때 보냄.
+    /// 처리했으면 true. false 면 원래 키 처리로 넘김.
+    var onCommandReturn: (() -> Bool)?
+
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == 36 || event.keyCode == 76, event.modifierFlags.contains(.command), !hasMarkedText(),
+           let onCommandReturn, onCommandReturn() {
+            return
+        }
+        super.keyDown(with: event)
+    }
 
     private func fileURLs(_ pasteboard: NSPasteboard) -> [URL] {
         (pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
@@ -355,7 +399,7 @@ private struct PendingAttachment {
 private final class AssistantCompletionRowView: NSTableRowView {
     override func drawSelection(in dirtyRect: NSRect) {
         clay(0xF8E2A0).setFill()
-        NSBezierPath(roundedRect: bounds.insetBy(dx: 2, dy: 1), xRadius: 12, yRadius: 12).fill()
+        NSBezierPath(roundedRect: bounds.insetBy(dx: 2, dy: 1), xRadius: az(12), yRadius: az(12)).fill()
     }
 }
 
@@ -379,7 +423,7 @@ final class AssistantCompletionList: NSObject, NSTableViewDataSource, NSTableVie
         let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("skill"))
         table.addTableColumn(column)
         table.headerView = nil
-        table.rowHeight = 40
+        table.rowHeight = az(40)
         table.intercellSpacing = NSSize(width: 0, height: 0)
         table.backgroundColor = .clear
         table.style = .plain
@@ -441,10 +485,10 @@ final class AssistantCompletionList: NSObject, NSTableViewDataSource, NSTableVie
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         let skill = items[row]
         let name = NSTextField(labelWithString: skill.name)
-        name.font = .monospacedSystemFont(ofSize: 12, weight: .medium)
+        name.font = .monospacedSystemFont(ofSize: 11.5, weight: .medium)
         name.textColor = assistantInk
         let summary = NSTextField(labelWithString: skill.summary)
-        summary.font = roundedFont(11)
+        summary.font = roundedFont(10.5)
         summary.textColor = clay(0x80624D)
         summary.lineBreakMode = .byTruncatingTail
         summary.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -487,18 +531,21 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
     private let modelButton = AssistantToyButton()
     private let sendButton = AssistantToyButton()
     private var isStop = false
-    private let lengthLabel = NSTextField(labelWithString: "")
-    private let tube = AssistantTubeView()
-    private let timeButton = NSButton()
-    private let infoButton = NSButton()
-    private let hintLabel = NSTextField(labelWithString: "엔터로 보내기, 시프트+엔터로 줄바꿈")
+    private let ring = AssistantRingView()
+    /// 입력 카드 아래 줄: 이 맥, 작업 폴더, 브랜치. Orca 입력칸 아래 줄과 같은 자리.
+    private let machineButton = NSButton()
+    private let folderButton = NSButton()
+    private let branchButton = NSButton()
     private let dragStrip = AssistantDragStrip()
     /// / 나 $ 로 스킬을 부를 때 뜨는 목록.
     private let completion = AssistantCompletionList()
     private var skillCache: [AssistantEngine: [AssistantSkill]] = [:]
 
-    /// 발바닥 메뉴의 레토 설정(표시, 동작, Slack). 톱니바퀴 메뉴에 사본으로 넣는다. AppDelegate 가 채운다.
+    /// 발바닥 메뉴의 레토 설정(표시, 동작, Slack) 원본 항목. 설정 페이지가 그대로 그리고, 누르면 같은 동작을 부름.
+    /// AppDelegate 가 채움. 메뉴에 넣지 않고 읽기와 sendAction 에만 씀.
     var rettoSettingsItems: (() -> [NSMenuItem])?
+    private var settingsOpen = false
+    private var cardMaxWidth: NSLayoutConstraint!
 
     private var conversations: [AssistantConversation] = []
     private var current: AssistantConversation?
@@ -534,7 +581,7 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
         configuration.userContentController.add(proxy, name: "retto")
         web = AssistantWebView(frame: .zero, configuration: configuration)
-        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1000, height: 720),
+        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 760, height: 570),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                           backing: .buffered, defer: false)
         super.init()
@@ -544,10 +591,10 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
         window.titlebarAppearsTransparent = true
         window.backgroundColor = clay(0xF5F5E6)
         window.appearance = NSAppearance(named: .aqua)
-        window.minSize = NSSize(width: 720, height: 520)
+        window.minSize = NSSize(width: 560, height: 420)
         window.isReleasedWhenClosed = false
         window.delegate = self
-        window.setFrameAutosaveName("RettoAssistantWindow")
+        window.setFrameAutosaveName("RettoAssistantWindow.compact")
         if window.frame.origin == .zero { window.center() }
         buildLayout()
         reloadConversations()
@@ -558,6 +605,7 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
     // MARK: 열기
 
     func show() {
+        cleanupOldConversations()
         installEditMenuIfNeeded()
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
@@ -655,6 +703,7 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
         web.navigationDelegate = self
         web.setValue(false, forKey: "drawsBackground")
         web.allowsMagnification = false
+        web.pageZoom = assistantScale
         web.onDropFiles = { [weak self] urls in self?.addAttachments(urls) }
         content.addSubview(web)
 
@@ -669,7 +718,7 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
         // 입력칸
         input.isRichText = false
         input.importsGraphics = false
-        input.font = roundedFont(15)
+        input.font = roundedFont(13)
         input.textColor = assistantInk
         input.insertionPointColor = assistantInk
         input.delegate = self
@@ -686,17 +735,22 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
         input.onAttachFiles = { [weak self] urls in self?.addAttachments(urls) }
         input.onAttachImage = { [weak self] data in self?.addPastedImage(data) }
         input.onFocusChange = { [weak self] focused in self?.card.focused = focused }
+        input.onCommandReturn = { [weak self] in
+            guard let self, AssistantPrefs.get("sendKey") == "cmd", !self.completion.isVisible else { return false }
+            self.send()
+            return true
+        }
         let inputScroll = NSScrollView()
         inputScroll.documentView = input
         inputScroll.hasVerticalScroller = true
         inputScroll.autohidesScrollers = true
         inputScroll.drawsBackground = false
         inputScroll.borderType = .noBorder
-        placeholder.font = roundedFont(15)
+        placeholder.font = roundedFont(13)
         placeholder.textColor = clay(0x806A50)
 
         attachRow.orientation = .horizontal
-        attachRow.spacing = 8
+        attachRow.spacing = az(8)
         attachRow.alignment = .centerY
 
         attachButton.fill = clay(0xF8E2A0)
@@ -706,13 +760,13 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
         attachButton.setAccessibilityLabel("파일 첨부")
         attachButton.toolTip = "파일, 그림 첨부. 끌어다 놓거나 붙여넣어도 돼요."
         modelButton.isPill = true
-        modelButton.faceHeight = 38
+        modelButton.faceHeight = az(38)
         modelButton.fill = clay(0xF3E4BF)
         modelButton.target = self
         modelButton.action = #selector(showModelMenu)
         modelButton.setAccessibilityLabel("모델 고르기")
-        sendButton.faceHeight = 52
-        sendButton.symbolSize = 17
+        sendButton.faceHeight = az(52)
+        sendButton.symbolSize = az(17)
         sendButton.fill = clay(0xA5C77F)
         sendButton.disabledFill = clay(0xD9E4C2)
         sendButton.symbol = "arrow.up"
@@ -721,47 +775,49 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
         sendButton.setAccessibilityLabel("보내기")
         let spacer = NSView()
         spacer.setContentHuggingPriority(.init(1), for: .horizontal)
-        let bottomRow = NSStackView(views: [attachButton, spacer, modelButton, sendButton])
-        bottomRow.spacing = 9
+        let bottomRow = NSStackView(views: [attachButton, spacer, modelButton, ring, sendButton])
+        bottomRow.spacing = az(9)
         bottomRow.alignment = .centerY
 
         let column = NSStackView(views: [attachRow, inputScroll, bottomRow])
         column.orientation = .vertical
         column.alignment = .leading
-        column.spacing = 6
+        column.spacing = az(6)
         column.translatesAutoresizingMaskIntoConstraints = false
         card.addSubview(column)
         placeholder.translatesAutoresizingMaskIntoConstraints = false
         card.addSubview(placeholder)
 
-        // 아래 줄
-        lengthLabel.font = roundedFont(12)
-        tube.translatesAutoresizingMaskIntoConstraints = false
-        for button in [timeButton, infoButton] {
+        // 아래 줄: 이 맥, 작업 폴더, 브랜치
+        ring.translatesAutoresizingMaskIntoConstraints = false
+        for (button, symbol) in [(machineButton, "desktopcomputer"), (folderButton, "folder"), (branchButton, "arrow.triangle.branch")] {
             button.isBordered = false
             button.bezelStyle = .inline
-            button.target = self
+            button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+                .withSymbolConfiguration(.init(pointSize: 10.5, weight: .regular))
+            button.imagePosition = .imageLeading
+            button.imageHugsTitle = true
+            button.lineBreakMode = .byTruncatingMiddle
+            button.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         }
-        timeButton.action = #selector(cycleTimeOfDay)
-        timeButton.toolTip = "누르면 시간대 빛을 바꿔요. 처음에는 지금 시각을 따라요."
-        timeButton.setAccessibilityLabel("시간대 바꾸기")
-        infoButton.action = #selector(showConnectionInfo)
-        hintLabel.font = roundedFont(12)
-        hintLabel.lineBreakMode = .byTruncatingTail
-        hintLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        machineButton.isEnabled = false
+        folderButton.target = self
+        folderButton.action = #selector(openCurrentFolder)
+        branchButton.target = self
+        branchButton.action = #selector(openCurrentFolder)
         let footSpacer = NSView()
         footSpacer.setContentHuggingPriority(.init(1), for: .horizontal)
-        let foot = NSStackView(views: [lengthLabel, tube, timeButton, infoButton, footSpacer, hintLabel])
-        foot.spacing = 9
+        let foot = NSStackView(views: [machineButton, folderButton, branchButton, footSpacer])
+        foot.spacing = 14
         foot.alignment = .centerY
-        foot.setCustomSpacing(4, after: lengthLabel)
 
         for view in [card, foot] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             dock.addSubview(view)
         }
-        inputHeight = inputScroll.heightAnchor.constraint(equalToConstant: 30)
-        let cardWidth = card.widthAnchor.constraint(equalTo: dock.widthAnchor, constant: -48)
+        inputHeight = inputScroll.heightAnchor.constraint(equalToConstant: az(30))
+        let cardWidth = card.widthAnchor.constraint(equalTo: dock.widthAnchor, constant: -az(48))
+        cardMaxWidth = card.widthAnchor.constraint(lessThanOrEqualToConstant: az(AssistantPrefs.columnWidth))
         // 창 크기 유지(500)보다 낮아야 한다. 높으면 카드 폭을 맞추려고 창을 최소 크기로 줄인다.
         cardWidth.priority = NSLayoutConstraint.Priority(490)
         dockLeading = dock.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: assistantSideWidth)
@@ -780,33 +836,33 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
             dock.bottomAnchor.constraint(equalTo: content.bottomAnchor),
             dock.topAnchor.constraint(equalTo: card.topAnchor),
             card.centerXAnchor.constraint(equalTo: dock.centerXAnchor),
-            card.widthAnchor.constraint(lessThanOrEqualToConstant: assistantColumnWidth),
+            cardMaxWidth,
             cardWidth,
-            card.bottomAnchor.constraint(equalTo: foot.topAnchor, constant: -11),
-            foot.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 24),
-            foot.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -24),
-            foot.bottomAnchor.constraint(equalTo: dock.bottomAnchor, constant: -14),
-            tube.widthAnchor.constraint(equalToConstant: 70),
-            tube.heightAnchor.constraint(equalToConstant: 9),
+            card.bottomAnchor.constraint(equalTo: foot.topAnchor, constant: -8),
+            foot.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: az(18)),
+            foot.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -az(18)),
+            foot.bottomAnchor.constraint(equalTo: dock.bottomAnchor, constant: -10),
+            ring.widthAnchor.constraint(equalToConstant: 18),
+            ring.heightAnchor.constraint(equalToConstant: 18),
 
-            column.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 24),
-            column.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -17),
-            column.topAnchor.constraint(equalTo: card.topAnchor, constant: 17),
-            column.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -14),
-            inputScroll.widthAnchor.constraint(equalTo: column.widthAnchor, constant: -7),
+            column.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: az(24)),
+            column.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -az(17)),
+            column.topAnchor.constraint(equalTo: card.topAnchor, constant: az(17)),
+            column.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -az(14)),
+            inputScroll.widthAnchor.constraint(equalTo: column.widthAnchor, constant: -az(7)),
             bottomRow.widthAnchor.constraint(equalTo: column.widthAnchor),
             inputHeight,
             placeholder.leadingAnchor.constraint(equalTo: inputScroll.leadingAnchor),
             placeholder.topAnchor.constraint(equalTo: inputScroll.topAnchor, constant: 3),
-            attachButton.widthAnchor.constraint(equalToConstant: 44),
-            attachButton.heightAnchor.constraint(equalToConstant: 47),
-            modelButton.heightAnchor.constraint(equalToConstant: 41),
-            sendButton.widthAnchor.constraint(equalToConstant: 52),
-            sendButton.heightAnchor.constraint(equalToConstant: 55),
+            attachButton.widthAnchor.constraint(equalToConstant: az(44)),
+            attachButton.heightAnchor.constraint(equalToConstant: az(47)),
+            modelButton.heightAnchor.constraint(equalToConstant: az(41)),
+            sendButton.widthAnchor.constraint(equalToConstant: az(52)),
+            sendButton.heightAnchor.constraint(equalToConstant: az(55)),
 
             completion.view.leadingAnchor.constraint(equalTo: card.leadingAnchor, constant: 12),
             completion.view.trailingAnchor.constraint(equalTo: card.trailingAnchor, constant: -12),
-            completion.view.bottomAnchor.constraint(equalTo: card.topAnchor, constant: -8),
+            completion.view.bottomAnchor.constraint(equalTo: card.topAnchor, constant: -az(8)),
         ])
         card.postsFrameChangedNotifications = true
         NotificationCenter.default.addObserver(self, selector: #selector(dockMoved), name: NSView.frameDidChangeNotification, object: card)
@@ -817,7 +873,7 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
     @objc private func dockMoved() {
         guard let content = window.contentView else { return }
         let top = card.convert(card.bounds, to: content).maxY
-        callPage("dock", Int(top.rounded()))
+        callPage("dock", Int((top / assistantScale).rounded()))
     }
 
     // MARK: 웹 화면과 주고받기
@@ -853,16 +909,18 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
         case "ready":
             pageReady = true
             pushAll()
+            pushSettings()
         case "select":
             if let id = message["id"] as? String, let target = conversations.first(where: { $0.id == id }) {
-                if target.id != current?.id { select(target) }
+                if target.id != current?.id { select(target) } else { closeSettings() }
                 window.makeFirstResponder(input)
             }
         case "new": newConversation()
         case "toggle": toggleSidebar()
         case "context": if let id = message["id"] as? String { showContextMenu(id) }
-        case "gear": showGearMenu()
-        case "branch": openCurrentWorktrees()
+        case "gear": settingsOpen ? closeSettings() : openSettings()
+        case "setclose": closeSettings()
+        case "set": if let id = message["id"] as? String { settingsAction(id) }
         case "send":
             guard let text = message["text"] as? String, runningConversationId == nil else { NSSound.beep(); return }
             sendQuick(text)
@@ -879,7 +937,15 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
         }
     }
 
+    /// 웹 화면이 쓰는 대화 동작 설정.
+    private func pushPrefs() {
+        callPage("prefs", ["timestamps": AssistantPrefs.on("timestamps"), "width": AssistantPrefs.columnWidth,
+                           "size": ["small": 0.9, "large": 1.12][AssistantPrefs.get("textSize")] ?? 1,
+                           "tasks": AssistantPrefs.get("tasks") == "open", "typing": AssistantPrefs.on("typing")])
+    }
+
     private func pushAll() {
+        pushPrefs()
         callPage("time", timeOfDay)
         callPage("shut", sideShut)
         dockMoved()
@@ -987,15 +1053,10 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
         let entries = store.entries(conversation)
         var picks: [String] = []
         let lastUser = entries.lastIndex(where: { $0.role == .user }) ?? -1
-        if let lastAnswer = entries.lastIndex(where: { $0.role == .assistant }), lastAnswer > lastUser {
+        if AssistantPrefs.on("picks"), let lastAnswer = entries.lastIndex(where: { $0.role == .assistant }), lastAnswer > lastUser {
             picks = assistantSplitPicks(entries[lastAnswer].text).picks
         }
-        var branch: Any = NSNull()
-        let folders = store.worktrees(conversation)
-        if let name = conversation.branch, !folders.isEmpty {
-            branch = folders.map(\.lastPathComponent).joined(separator: ", ") + ", " + name
-        }
-        callPage("chat", ["id": conversation.id, "title": conversation.title, "branch": branch, "home": false,
+        callPage("chat", ["id": conversation.id, "title": conversation.title, "home": false,
                           "entries": pageEntries(entries), "running": conversation.id == runningConversationId,
                           "picks": picks])
     }
@@ -1011,7 +1072,38 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
         pushList()
     }
 
+    /// 설정 "오래된 대화 정리". 마지막으로 바뀐 지 N일 지난 대화를 목록에서 뺌(기록 파일은 남음). 보는 중, 답하는 중은 남김.
+    /// 창을 열 때(show)와 설정에서 정리를 켤 때만 부름.
+    private func cleanupOldConversations() {
+        guard let days = Double(AssistantPrefs.get("cleanup")) else { return }
+        let old = oldConversations(days: days)
+        guard !old.isEmpty else { return }
+        for item in old {
+            store.delete(item)
+            unread.remove(item.id)
+        }
+        reloadConversations()
+    }
+
+    private func oldConversations(days: Double) -> [AssistantConversation] {
+        let limit = Date().timeIntervalSince1970 - days * 86_400
+        return store.list().filter { $0.updatedAt < limit && $0.id != current?.id && $0.id != runningConversationId }
+    }
+
+    /// 정리를 켜기 전에 지금 빠질 개수를 알리고 묻기.
+    private func confirmCleanup(days: Double) -> Bool {
+        let count = oldConversations(days: days).count
+        let alert = NSAlert()
+        alert.messageText = "\(Int(days))일 넘은 대화를 목록에서 뺄까요?"
+        alert.informativeText = (count > 0 ? "지금 \(count)개가 목록에서 빠져요. " : "지금 빠질 대화는 없어요. ")
+            + "기록 파일은 남지만 앱에서 이어서 대화할 수는 없어요. 앞으로도 창을 열 때마다 같은 기준으로 정리해요."
+        alert.addButton(withTitle: "정리 켜기")
+        alert.addButton(withTitle: "취소")
+        return alert.runModal() == .alertFirstButtonReturn
+    }
+
     private func select(_ conversation: AssistantConversation) {
+        closeSettings()
         saveDraft()
         current = conversation
         unread.remove(conversation.id)
@@ -1023,6 +1115,7 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
     }
 
     private func showEmpty() {
+        closeSettings()
         saveDraft()
         current = nil
         restoreDraft()
@@ -1063,24 +1156,191 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
         menu.popUp(positioning: nil, at: web.convert(window.mouseLocationOutsideOfEventStream, from: nil), in: web)
     }
 
-    private func showGearMenu() {
-        let menu = NSMenu()
-        menu.autoenablesItems = false
-        let header = NSMenuItem(title: "레토", action: nil, keyEquivalent: "")
-        header.isEnabled = false
-        let extra = rettoSettingsItems?() ?? []
-        if !extra.isEmpty {
-            menu.addItem(header)
-            extra.forEach(menu.addItem)
-            menu.addItem(.separator())
+    // MARK: 설정 페이지
+
+    private func openSettings() {
+        settingsOpen = true
+        dock.isHidden = true
+        completion.hide()
+        pushSettings()
+    }
+
+    private func closeSettings() {
+        guard settingsOpen else { return }
+        settingsOpen = false
+        dock.isHidden = false
+        callPage("settings", NSNull())
+        window.makeFirstResponder(input)
+    }
+
+    private func option(_ title: String, _ id: String, on: Bool = false, off: Bool = false) -> [String: Any] {
+        ["t": title, "id": id, "on": on, "off": off]
+    }
+
+    /// 발바닥 메뉴 항목 하나를 설정 묶음으로 바꿈. 하위 메뉴는 고르기 줄, 바로 누르는 항목은 버튼.
+    private func menuSection(_ item: NSMenuItem, path: String) -> [String: Any] {
+        var rows: [[String: Any]] = []
+        guard let submenu = item.submenu else {
+            let title = item.title.replacingOccurrences(of: "…", with: "")
+            return ["title": title.hasPrefix("Slack") ? "Slack" : title,
+                    "rows": [["label": title, "opts": [option("열기", "m:\(path)", off: !item.isEnabled || item.action == nil)]]]]
         }
-        let settings = NSMenuItem(title: "연결 설정…", action: #selector(showSettings), keyEquivalent: "")
-        settings.target = self
-        menu.addItem(settings)
-        let logs = NSMenuItem(title: "기록 폴더 열기", action: #selector(openLogs), keyEquivalent: "")
-        logs.target = self
-        menu.addItem(logs)
-        menu.popUp(positioning: nil, at: web.convert(window.mouseLocationOutsideOfEventStream, from: nil), in: web)
+        var loose: [[String: Any]] = []
+        for (j, child) in submenu.items.enumerated() where !child.isSeparatorItem && !child.isHidden {
+            if let grand = child.submenu {
+                var opts: [[String: Any]] = []
+                for (k, leaf) in grand.items.enumerated() where !leaf.isHidden {
+                    if leaf.isSeparatorItem { if !opts.isEmpty { opts.append(["br": true]) }; continue }
+                    opts.append(option(leaf.title, "m:\(path).\(j).\(k)", on: leaf.state == .on,
+                                       off: !leaf.isEnabled || leaf.action == nil))
+                }
+                rows.append(["label": child.title, "opts": opts])
+            } else {
+                loose.append(option(child.title, "m:\(path).\(j)", on: child.state == .on,
+                                    off: !child.isEnabled || child.action == nil))
+            }
+        }
+        if !loose.isEmpty { rows.insert(["label": "바로 하기", "opts": loose], at: 0) }
+        return ["title": item.title, "rows": rows]
+    }
+
+    private func pushSettings() {
+        guard settingsOpen else { return }
+        var sections: [[String: Any]] = []
+
+        // 대화 동작
+        func pref(_ label: String, _ key: String, _ choices: [(String, String)], sub: String? = nil) -> [String: Any] {
+            var row: [String: Any] = ["label": label, "opts": choices.map { option($0.0, "pref:\(key):\($0.1)", on: AssistantPrefs.get(key) == $0.1) }]
+            if let sub { row["sub"] = sub }
+            return row
+        }
+        let onOff = [("켜기", "on"), ("끄기", "off")]
+        sections.append(["title": "대화 동작", "rows": [
+            pref("보내기 키", "sendKey", [("엔터", "enter"), ("⌘엔터", "cmd")], sub: "다른 키는 줄바꿈"),
+            pref("Esc 로 답 멈추기", "escStops", onOff),
+            pref("보낼 때 맨 아래로", "scrollOnSend", onOff),
+            pref("메시지 시각", "timestamps", [("보이기", "on"), ("숨기기", "off")]),
+            pref("대화 폭", "width", [("좁게", "narrow"), ("보통", "normal"), ("넓게", "wide")]),
+            pref("글자 크기", "textSize", [("작게", "small"), ("보통", "normal"), ("크게", "large")], sub: "대화 글만"),
+            pref("작업 줄", "tasks", [("접어 두기", "closed"), ("펼쳐 두기", "open")]),
+            pref("대답 고르기 버튼", "picks", onOff),
+            pref("타자 효과", "typing", onOff, sub: "끄면 답이 한 번에 보임"),
+            pref("대화 길이 고리", "ring", [("항상", "always"), ("50% 넘을 때만", "half")]),
+            pref("답이 끝나면 알림", "notify", [("끄기", "off"), ("소리", "sound"), ("맥 알림", "banner")], sub: "다른 대화를 보거나 창이 뒤에 있을 때"),
+            pref("오래된 대화 정리", "cleanup", [("안 함", "never"), ("30일", "30"), ("90일", "90")], sub: "목록에서만 빼고 기록 파일은 남김"),
+        ]])
+
+        // 대화: 새 대화가 시작할 엔진, 모델, 생각 수준
+        let engine = AssistantSettings.defaultEngine
+        let list = models[engine] ?? []
+        let model = AssistantModelDefaults.model(engine) ?? list.first(where: \.isDefault)?.id
+        let choice = modelChoice(engine: engine, id: model)
+        let effort = AssistantModelDefaults.effort(engine) ?? choice?.defaultEffort
+        var chatRows: [[String: Any]] = [
+            ["label": "기본 엔진", "sub": "새 대화가 이 엔진으로 시작", "opts": AssistantEngine.allCases.map {
+                option($0.displayName, "engine:\($0.rawValue)", on: $0 == engine) }],
+            ["label": "기본 모델", "opts": list.map { option($0.label, "model:\($0.id)", on: $0.id == model) }],
+        ]
+        if let efforts = choice?.efforts, !efforts.isEmpty {
+            chatRows.append(["label": "생각 수준", "opts": efforts.map { option(effortLabel($0), "effort:\($0)", on: $0 == effort) }])
+        }
+        sections.append(["title": "대화 기본값", "rows": chatRows])
+
+        // 연결: 로그인 방식, API 키, 쓰기와 읽기 범위
+        var linkRows: [[String: Any]] = AssistantEngine.allCases.map { engine in
+            let auth = AssistantSettings.auth(engine)
+            let hasKey = AssistantKeychain.read(engine) != nil
+            let note = auth == .apiKey ? (hasKey ? "API 키로 실행" : "키가 없어 구독 계정으로 실행") : "이 맥에 로그인된 구독 계정으로 실행"
+            return ["label": "\(engine.displayName) 로그인", "sub": note, "opts": [
+                option("구독 계정", "auth:\(engine.rawValue):subscription", on: auth == .subscription),
+                option("API 키", "auth:\(engine.rawValue):apiKey", on: auth == .apiKey),
+            ]]
+        }
+        linkRows.append(["label": "API 키", "sub": "키체인에만 저장", "opts": [option("키 넣기, 바꾸기", "apikey")]])
+        let write = !contextLoaded ? "GitHub 계정 확인 중" : owner.isEmpty ? "GitHub 계정 확인 안 됨" : "\(owner) 계정 레포 \(Set(repos.map(\.slug)).count)개"
+        linkRows.append(["label": "쓰기", "sub": "대화마다 전용 작업 폴더와 retto/ 브랜치", "text": write])
+        linkRows.append(["label": "읽기", "text": "GitHub 전체"])
+        sections.append(["title": "연결", "rows": linkRows])
+
+        // 레토: 발바닥 메뉴와 같은 항목
+        for (index, item) in (rettoSettingsItems?() ?? []).enumerated() {
+            sections.append(menuSection(item, path: "\(index)"))
+        }
+
+        sections.append(["title": "기록", "rows": [
+            ["label": "대화 기록", "sub": "대화마다 파일 하나", "text": store.logsURL.path, "opts": [option("폴더 열기", "logs")]],
+        ]])
+        callPage("settings", ["sections": sections])
+    }
+
+    private func settingsAction(_ id: String) {
+        let parts = id.split(separator: ":", maxSplits: 2).map(String.init)
+        guard let kind = parts.first else { return }
+        switch kind {
+        case "pref":
+            guard parts.count == 3, AssistantPrefs.choices[parts[1]]?.contains(parts[2]) == true else { return }
+            if parts[1] == "cleanup", let days = Double(parts[2]), !confirmCleanup(days: days) { return }
+            AssistantPrefs.set(parts[1], parts[2])
+            switch parts[1] {
+            case "width":
+                cardMaxWidth.constant = az(AssistantPrefs.columnWidth)
+            case "notify" where parts[2] == "banner":
+                UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+            case "cleanup":
+                cleanupOldConversations()
+            default:
+                break
+            }
+            pushPrefs()
+            pushChat()
+            updateFooter()
+        case "engine":
+            guard parts.count == 2, let engine = AssistantEngine(rawValue: parts[1]) else { return }
+            AssistantSettings.defaultEngine = engine
+            if current == nil { draftEngine = engine }
+            updateChrome()
+        case "model":
+            guard parts.count >= 2 else { return }
+            let engine = AssistantSettings.defaultEngine
+            let model = parts.dropFirst().joined(separator: ":")
+            guard models[engine]?.contains(where: { $0.id == model }) == true else { return }
+            var effort = AssistantModelDefaults.effort(engine)
+            if let value = effort, !(modelChoice(engine: engine, id: model)?.efforts.contains(value) ?? false) { effort = nil }
+            AssistantModelDefaults.set(model: model, effort: effort, for: engine)
+            updateChrome()
+        case "effort":
+            guard parts.count == 2 else { return }
+            let engine = AssistantSettings.defaultEngine
+            let model = AssistantModelDefaults.model(engine) ?? models[engine]?.first(where: \.isDefault)?.id
+            guard modelChoice(engine: engine, id: model)?.efforts.contains(parts[1]) == true else { return }
+            AssistantModelDefaults.set(model: model, effort: parts[1], for: engine)
+            updateChrome()
+        case "auth":
+            guard parts.count == 3, let engine = AssistantEngine(rawValue: parts[1]), let auth = AssistantAuth(rawValue: parts[2]) else { return }
+            if auth == .apiKey && AssistantKeychain.read(engine) == nil { showSettings() }
+            else { AssistantSettings.setAuth(auth, for: engine) }
+        case "apikey":
+            showSettings()
+        case "logs":
+            openLogs()
+        case "m":
+            guard parts.count == 2 else { return }
+            let path = parts[1].split(separator: ".").compactMap { Int($0) }
+            var items = rettoSettingsItems?() ?? []
+            var target: NSMenuItem?
+            for index in path {
+                guard items.indices.contains(index) else { return }
+                target = items[index]
+                items = target?.submenu?.items ?? []
+            }
+            guard let item = target, item.isEnabled, let action = item.action else { return }
+            NSApp.sendAction(action, to: item.target, from: item)
+            // 메뉴 동작이 체크 표시와 제목을 고친 뒤 다시 그림.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in self?.pushSettings() }
+        default:
+            return
+        }
+        pushSettings()
     }
 
     @objc private func removeConversation(_ sender: NSMenuItem) {
@@ -1112,13 +1372,6 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
         NSWorkspace.shared.activateFileViewerSelecting(folders)
     }
 
-    private func openCurrentWorktrees() {
-        guard let conversation = current else { return }
-        let folders = store.worktrees(conversation)
-        if folders.isEmpty { NSSound.beep(); return }
-        NSWorkspace.shared.activateFileViewerSelecting(folders)
-    }
-
     @objc private func openLogs() {
         NSWorkspace.shared.open(store.logsURL)
     }
@@ -1136,25 +1389,13 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
         applyTimeColors()
     }
 
-    @objc private func cycleTimeOfDay() {
-        let order = ["아침", "낮", "노을", "밤"]
-        timeOverride = order[((order.firstIndex(of: timeOfDay) ?? 0) + 1) % order.count]
-        refreshTimeOfDay()
-    }
-
     /// 밤에는 물결 위 아래 줄 글자를 밝게 바꾼다.
     private func applyTimeColors() {
         let color = timeOfDay == "밤" ? clay(0xFFF6E3) : clay(0x3F4A45)
-        lengthLabel.textColor = color
-        hintLabel.textColor = color
-        func underline(_ text: String) -> NSAttributedString {
-            NSAttributedString(string: text, attributes: [
-                .font: roundedFont(12), .foregroundColor: color,
-                .underlineStyle: NSUnderlineStyle.single.rawValue,
-            ])
+        for button in [machineButton, folderButton, branchButton] {
+            button.contentTintColor = color
+            button.attributedTitle = NSAttributedString(string: button.title, attributes: [.font: roundedFont(11), .foregroundColor: color])
         }
-        timeButton.attributedTitle = underline(timeOfDay)
-        infoButton.attributedTitle = underline("연결 정보")
     }
 
     // MARK: 입력칸, 모델, 아래 줄
@@ -1222,57 +1463,53 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
     }
 
     private func updateFooter() {
-        lengthLabel.isHidden = false
-        tube.isHidden = true
-        lengthLabel.toolTip = "이 대화가 지금 쓰는 길이예요. 한도에 가까워지면 앞부분이 요약(압축)돼요."
-        guard let used = current?.contextUsed else {
-            lengthLabel.stringValue = "대화 길이 0%"
-            tube.fraction = 0
-            tube.isHidden = false
-            tube.warn = false
-            return
-        }
-        if let limit = current?.contextWindow, limit > 0 {
-            let fraction = Double(used) / Double(limit)
-            let percent = Int((fraction * 100).rounded())
-            lengthLabel.stringValue = "대화 길이 \(percent)%"
-            lengthLabel.toolTip = "\(shortTokenCount(used)) / \(shortTokenCount(limit)). " + (lengthLabel.toolTip ?? "")
-            tube.fraction = CGFloat(fraction)
-            // 한도에 가까우면 자동 압축이 곧 일어난다. 눈에 띄게 한다.
-            tube.warn = percent >= 80
-            tube.isHidden = false
+        // 대화 길이 고리
+        var tip = "대화 길이: 이 대화가 쓰는 AI 기억 양. 한도에 가까워지면 앞부분이 요약(압축)돼요."
+        ring.fraction = 0
+        ring.warn = false
+        if let used = current?.contextUsed {
+            if let limit = current?.contextWindow, limit > 0 {
+                let fraction = Double(used) / Double(limit)
+                let percent = Int((fraction * 100).rounded())
+                ring.fraction = CGFloat(fraction)
+                ring.warn = percent >= 80
+                tip = "대화 길이 \(percent)% (\(shortTokenCount(used)) / \(shortTokenCount(limit))). " + tip
+            } else {
+                tip = "대화 길이 \(shortTokenCount(used)). " + tip
+            }
         } else {
-            lengthLabel.stringValue = "대화 길이 \(shortTokenCount(used))"
+            tip = "대화 길이 0%. " + tip
         }
+        ring.toolTip = tip
+        ring.setAccessibilityLabel(tip)
+        ring.isHidden = AssistantPrefs.get("ring") == "half" && ring.fraction < 0.5
+
+        // 이 맥, 작업 폴더, 브랜치
+        machineButton.title = Host.current().localizedName ?? "이 맥"
+        machineButton.toolTip = "이 맥에서 실행"
+        let folders = current.map { store.worktrees($0) } ?? []
+        if let first = folders.first {
+            folderButton.title = first.lastPathComponent + (folders.count > 1 ? " 외 \(folders.count - 1)개" : "")
+            folderButton.toolTip = "작업 폴더 열기\n" + folders.map(\.path).joined(separator: "\n")
+        } else {
+            folderButton.title = "레토 홈"
+            folderButton.toolTip = "레토 홈 폴더 열기\n" + store.homeURL.path
+        }
+        if let branch = current?.branch, !folders.isEmpty {
+            branchButton.title = branch
+            branchButton.toolTip = "브랜치: \(branch)"
+            branchButton.isHidden = false
+        } else {
+            branchButton.isHidden = true
+        }
+        applyTimeColors()
     }
 
-    @objc private func showConnectionInfo() {
-        let menu = NSMenu()
-        menu.autoenablesItems = false
-        func line(_ text: String, tip: String? = nil) {
-            let item = NSMenuItem(title: text, action: nil, keyEquivalent: "")
-            item.isEnabled = false
-            item.toolTip = tip
-            menu.addItem(item)
-        }
-        let engine = activeEngine
-        line("로그인: \(engine.displayName) " + (AssistantSettings.auth(engine) == .apiKey ? "API 키" : "구독 계정"))
-        if contextLoaded {
-            line(owner.isEmpty ? "쓰기: GitHub 계정 확인 안 됨" : "쓰기: \(owner) 레포 \(Set(repos.map(\.slug)).count)개",
-                 tip: repos.map { "\($0.slug)  \($0.path)" }.joined(separator: "\n"))
-        } else {
-            line("쓰기: GitHub 계정 확인 중")
-        }
-        line("읽기: GitHub 전체")
-        if let description = modelDescription() { line("모델: \(description)") }
-        if let conversation = current, let branch = conversation.branch, !store.worktrees(conversation).isEmpty {
-            line("브랜치: \(branch)")
-        }
-        menu.addItem(.separator())
-        let settings = NSMenuItem(title: "연결 설정…", action: #selector(showSettings), keyEquivalent: "")
-        settings.target = self
-        menu.addItem(settings)
-        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: infoButton.bounds.height + 4), in: infoButton)
+    /// 아래 줄 폴더, 브랜치를 누르면 Finder 로 엶. 작업 폴더가 없으면 레토 홈.
+    @objc private func openCurrentFolder() {
+        let folders = current.map { store.worktrees($0) } ?? []
+        if folders.isEmpty { NSWorkspace.shared.open(store.homeURL) }
+        else { NSWorkspace.shared.activateFileViewerSelecting(folders) }
     }
 
     private var currentEngine: AssistantEngine { current?.engine ?? draftEngine }
@@ -1392,7 +1629,7 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
         guard let manager = input.layoutManager, let container = input.textContainer else { return }
         manager.ensureLayout(for: container)
         let used = manager.usedRect(for: container).height + input.textContainerInset.height * 2
-        let height = min(140, max(30, ceil(used)))
+        let height = min(az(140), max(az(30), ceil(used)))
         if abs(inputHeight.constant - height) > 0.5 { inputHeight.constant = height }
     }
 
@@ -1436,21 +1673,21 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
             let chip = NSView()
             chip.wantsLayer = true
             chip.layer?.backgroundColor = clay(0xFFF9E9).cgColor
-            chip.layer?.cornerRadius = 14
+            chip.layer?.cornerRadius = az(14)
             chip.layer?.borderWidth = 1.5
             chip.layer?.borderColor = clay(0xEADBB8).cgColor
             let paper = NSView()
             paper.wantsLayer = true
             paper.layer?.backgroundColor = clay(0xF2B8B5).cgColor
-            paper.layer?.cornerRadius = 5
+            paper.layer?.cornerRadius = az(5)
             let name = NSTextField(labelWithString: item.name)
-            name.font = roundedFont(12, weight: .semibold)
+            name.font = roundedFont(11, weight: .semibold)
             name.textColor = assistantInk
             name.lineBreakMode = .byTruncatingMiddle
-            name.widthAnchor.constraint(lessThanOrEqualToConstant: 150).isActive = true
+            name.widthAnchor.constraint(lessThanOrEqualToConstant: az(150)).isActive = true
             let ext = item.imageData != nil ? "PNG" : (item.file?.pathExtension.uppercased() ?? "")
             let kind = NSTextField(labelWithString: ext.isEmpty ? "파일" : "\(ext) 파일")
-            kind.font = roundedFont(11)
+            kind.font = roundedFont(10)
             kind.textColor = clay(0x80624D)
             let text = NSStackView(views: [name, kind])
             text.orientation = .vertical
@@ -1459,19 +1696,19 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
             let remove = NSButton(title: "", target: self, action: #selector(removeAttachment(_:)))
             remove.isBordered = false
             remove.attributedTitle = NSAttributedString(string: "빼기", attributes: [
-                .font: roundedFont(11), .foregroundColor: clay(0x6B5233), .underlineStyle: NSUnderlineStyle.single.rawValue,
+                .font: roundedFont(10), .foregroundColor: clay(0x6B5233), .underlineStyle: NSUnderlineStyle.single.rawValue,
             ])
             remove.tag = index
             remove.setAccessibilityLabel("\(item.name) 빼기")
             let row = NSStackView(views: [paper, text, remove])
-            row.spacing = 8
+            row.spacing = az(8)
             row.alignment = .centerY
-            row.edgeInsets = NSEdgeInsets(top: 6, left: 8, bottom: 6, right: 10)
+            row.edgeInsets = NSEdgeInsets(top: az(6), left: az(8), bottom: az(6), right: az(10))
             row.translatesAutoresizingMaskIntoConstraints = false
             chip.addSubview(row)
             NSLayoutConstraint.activate([
-                paper.widthAnchor.constraint(equalToConstant: 20),
-                paper.heightAnchor.constraint(equalToConstant: 24),
+                paper.widthAnchor.constraint(equalToConstant: az(20)),
+                paper.heightAnchor.constraint(equalToConstant: az(24)),
                 row.leadingAnchor.constraint(equalTo: chip.leadingAnchor),
                 row.trailingAnchor.constraint(equalTo: chip.trailingAnchor),
                 row.topAnchor.constraint(equalTo: chip.topAnchor),
@@ -1526,13 +1763,20 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
             default: break
             }
         }
+        if commandSelector == #selector(NSResponder.cancelOperation(_:)) {
+            // Esc 로 답 멈추기
+            guard AssistantPrefs.on("escStops"), runningConversationId != nil, runningConversationId == current?.id else { return false }
+            runner.stop()
+            return true
+        }
         guard commandSelector == #selector(NSResponder.insertNewline(_:)) else { return false }
-        if NSApp.currentEvent?.modifierFlags.contains(.shift) == true {
+        // 한글 조합 중 엔터는 조합을 끝내는 키라 보내지도 줄을 바꾸지도 않는다.
+        if textView.hasMarkedText() { return false }
+        // 보내기 키가 ⌘엔터면 엔터는 줄바꿈.
+        if NSApp.currentEvent?.modifierFlags.contains(.shift) == true || AssistantPrefs.get("sendKey") == "cmd" {
             textView.insertNewlineIgnoringFieldEditor(nil)
             return true
         }
-        // 한글 조합 중 엔터는 조합을 끝내는 키라 보내지 않는다.
-        if textView.hasMarkedText() { return false }
         send()
         return true
     }
@@ -1573,6 +1817,7 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
             NSSound.beep()
             return
         }
+        if AssistantPrefs.on("scrollOnSend") { callPage("bottom", true) }
         UserDefaults.standard.removeObject(forKey: draftKey)
         var conversation: AssistantConversation
         if let current { conversation = current } else {
@@ -1676,6 +1921,21 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
                    onExit: { [weak self] in self?.finishRun(conversationId: conversationId) })
     }
 
+    /// 답이 끝났는데 보고 있지 않을 때. 설정에 따라 소리나 맥 알림.
+    private func notifyFinished(_ conversationId: String) {
+        switch AssistantPrefs.get("notify") {
+        case "sound":
+            NSSound(named: "Glass")?.play()
+        case "banner":
+            let content = UNMutableNotificationContent()
+            content.title = "레토 답이 끝났어요"
+            content.body = conversation(conversationId)?.title ?? "대화"
+            UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "retto-\(conversationId)", content: content, trigger: nil))
+        default:
+            break
+        }
+    }
+
     private func finishRun(conversationId: String) {
         let wasCurrent = conversationId == current?.id
         if let fresh = store.list().first(where: { $0.id == conversationId }), wasCurrent { current = fresh }
@@ -1687,7 +1947,10 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
         }
         liveText = ""
         liveState = "생각 중"
-        if !wasCurrent || !window.isKeyWindow { unread.insert(conversationId) }
+        if !wasCurrent || !window.isKeyWindow {
+            unread.insert(conversationId)
+            notifyFinished(conversationId)
+        }
         conversations = store.list()
         pushList()
         if wasCurrent { pushChat() }
@@ -1849,7 +2112,10 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
 
     func renderPreview(to path: String) -> Int32 {
         let arguments = CommandLine.arguments
-        let size = NSSize(width: 1000, height: 760)
+        var size = NSSize(width: 760, height: 580)
+        if let index = arguments.firstIndex(of: "--height"), index + 1 < arguments.count, let height = Double(arguments[index + 1]) {
+            size.height = CGFloat(height)
+        }
         // 화면 밖 위치가 실제 창 위치로 저장되지 않게 자동 저장을 끔.
         window.setFrameAutosaveName("")
         window.setContentSize(size)
@@ -1893,6 +2159,11 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
             sideShut = true
             callPage("shut", true)
             dockLeading.constant = assistantSideShutWidth
+        }
+        if arguments.contains("--settings") {
+            // 미리보기에는 발바닥 메뉴가 없어 같은 모양의 예시 항목을 넣음.
+            if rettoSettingsItems == nil { rettoSettingsItems = { previewRettoSettingsItems() } }
+            openSettings()
         }
         if arguments.contains("--unread"), let other = conversations.first(where: { $0.id != current?.id }) {
             unread.insert(other.id)
@@ -1983,4 +2254,45 @@ func renderAssistantPreview(to path: String) -> Int32 {
     store.save(conversation)
     let assistant = AssistantWindow(store: store)
     return assistant.renderPreview(to: path)
+}
+
+/// 설정 페이지 미리보기용. 발바닥 메뉴의 표시, 동작, Slack 과 같은 모양(동작은 없음).
+private func previewRettoSettingsItems() -> [NSMenuItem] {
+    func group(_ title: String, _ options: [String], on: Int, extra: [String] = [], extraOn: Int = -1) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        let menu = NSMenu(title: title)
+        for (index, name) in options.enumerated() {
+            let option = NSMenuItem(title: name, action: #selector(NSObject.description), keyEquivalent: "")
+            option.state = index == on ? .on : .off
+            menu.addItem(option)
+        }
+        if !extra.isEmpty {
+            menu.addItem(.separator())
+            for (index, name) in extra.enumerated() {
+                let option = NSMenuItem(title: name, action: #selector(NSObject.description), keyEquivalent: "")
+                option.state = index == extraOn ? .on : .off
+                menu.addItem(option)
+            }
+        }
+        item.submenu = menu
+        return item
+    }
+    func leaf(_ title: String, on: Bool = false) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: #selector(NSObject.description), keyEquivalent: "")
+        item.state = on ? .on : .off
+        return item
+    }
+    let display = NSMenuItem(title: "표시", action: nil, keyEquivalent: "")
+    let displayMenu = NSMenu(title: "표시")
+    [leaf("레토 숨기기"), leaf("클릭 통과 켜기"),
+     group("레토 크기", ["작게", "보통", "크게"], on: 1),
+     group("스킨", ["클래식", "하나", "하울"], on: 0),
+     group("서체", ["손글씨", "기본 서체"], on: 0, extra: ["글자 작게", "글자 보통", "글자 크게"], extraOn: 1),
+     group("위치", ["오른쪽 아래", "왼쪽 아래", "오른쪽 위", "왼쪽 위"], on: 0)].forEach(displayMenu.addItem)
+    display.submenu = displayMenu
+    let behavior = NSMenuItem(title: "동작", action: nil, keyEquivalent: "")
+    let behaviorMenu = NSMenu(title: "동작")
+    [leaf("Claude 앱 안에서 세션 선택", on: true), leaf("로그인할 때 자동 실행", on: true)].forEach(behaviorMenu.addItem)
+    behavior.submenu = behaviorMenu
+    return [display, behavior, leaf("Slack 설정 (연결됨)…")]
 }
