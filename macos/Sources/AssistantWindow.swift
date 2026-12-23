@@ -7,6 +7,7 @@
 // 실행과 기록은 AssistantCore.swift 가 맡는다.
 
 import AppKit
+import CryptoKit
 import UniformTypeIdentifiers
 import UserNotifications
 import WebKit
@@ -358,6 +359,8 @@ private final class AssistantMessageProxy: NSObject, WKScriptMessageHandler {
     weak var target: AssistantWindow?
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        // 옆 보기의 웹 페이지(iframe)가 보낸 메시지는 버림. 레토 화면(주 틀)만 앱에 말할 수 있음.
+        guard message.frameInfo.isMainFrame else { return }
         target?.receive(message.body)
     }
 }
@@ -570,6 +573,20 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
     // 입력칸과 그 아래 줄(맥 부품)
     private let dock = AssistantPassthroughView()
     private var dockLeading: NSLayoutConstraint!
+    /// 옆 보기가 열리면 입력 카드 오른쪽 끝을 옆 보기 왼쪽에 맞춤.
+    private var dockTrailing: NSLayoutConstraint!
+    /// 옆 보기를 여는 동안 좁은 창이라 목록을 접었는지.
+    private var paneFolded = false
+    /// 옆 보기가 대화를 덮는 모드인지(입력 카드 숨김).
+    private var paneCovers = false
+    /// 옆 보기가 열려 있었는지. 처음 열 때만 좁은 창 목록을 접음.
+    private var paneWasOpen = false
+    /// 옆 보기에서 고치고 저장 안 한 파일(웹이 알려 줌).
+    private var dirtyFiles: Set<String> = []
+    /// 창을 닫으려다 "모두 저장"을 고른 상태. 저장이 끝나 dirtyFiles 가 비면 닫음.
+    private var closeAfterSave = false
+    /// 작업 줄 id 와 이름. 결과가 오면 어떤 파일을 고쳤는지 알려고 둠.
+    private var toolLabels: [String: String] = [:]
     private let card = AssistantComposerCard()
     private let input = AssistantInputView()
     private var inputHeight: NSLayoutConstraint!
@@ -691,6 +708,10 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
         refreshTimeOfDay()
         timeTimer?.invalidate()
         timeTimer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in self?.refreshTimeOfDay() }
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        confirmDiscardUnsaved(quitting: false)
     }
 
     func windowWillClose(_ notification: Notification) {
@@ -945,6 +966,7 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
         // 창 크기 유지(500)보다 낮아야 한다. 높으면 카드 폭을 맞추려고 창을 최소 크기로 줄인다.
         cardWidth.priority = NSLayoutConstraint.Priority(490)
         dockLeading = dock.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: assistantSideWidth)
+        dockTrailing = dock.trailingAnchor.constraint(equalTo: content.trailingAnchor)
         NSLayoutConstraint.activate([
             web.leadingAnchor.constraint(equalTo: content.leadingAnchor),
             web.trailingAnchor.constraint(equalTo: content.trailingAnchor),
@@ -956,7 +978,7 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
             dragStrip.heightAnchor.constraint(equalToConstant: 28),
 
             dockLeading,
-            dock.trailingAnchor.constraint(equalTo: content.trailingAnchor),
+            dockTrailing,
             dock.bottomAnchor.constraint(equalTo: content.bottomAnchor),
             dock.topAnchor.constraint(equalTo: card.topAnchor),
             card.centerXAnchor.constraint(equalTo: dock.centerXAnchor),
@@ -1012,7 +1034,19 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
             decisionHandler(.allow)
             return
         }
-        if let url = navigationAction.request.url, ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
+        // 옆 보기의 틀(iframe): 웹 페이지(https)와 html 미리보기(about:srcdoc)만. 큰 화면은 바뀌지 않음.
+        if let frame = navigationAction.targetFrame, !frame.isMainFrame, let url = navigationAction.request.url,
+           url.scheme == "https" || url.absoluteString == "about:srcdoc" || url.absoluteString == "about:blank" {
+            decisionHandler(.allow)
+            return
+        }
+        // 하위 틀이 허용 밖으로 가려 하면 막기만 함(시스템 브라우저를 대신 열지 않음).
+        if let frame = navigationAction.targetFrame, !frame.isMainFrame {
+            decisionHandler(.cancel)
+            return
+        }
+        if navigationAction.navigationType == .linkActivated, let url = navigationAction.request.url,
+           ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
             NSWorkspace.shared.open(url)
         }
         decisionHandler(.cancel)
@@ -1103,6 +1137,31 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
                ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
                 NSWorkspace.shared.open(url)
             }
+        case "open":
+            guard let raw = message["p"] as? String, let url = readableFile(raw) else { NSSound.beep(); return }
+            // 웹이 쓰는 열쇠(raw) 그대로 돌려줌. 경로 표기가 달라도 같은 탭에 들어가게.
+            var item = fileForPane(url)
+            item["p"] = raw
+            callPage("paneFile", item)
+        case "way":
+            guard let raw = message["p"] as? String, let way = message["w"] as? String else { return }
+            openWay(raw, way)
+        case "pane":
+            guard let width = message["w"] as? Double else { return }
+            layoutForPane(width)
+        case "save":
+            guard let raw = message["p"] as? String, let text = message["text"] as? String else { return }
+            saveFromPane(raw, text, expected: message["sig"] as? String ?? "", force: message["force"] as? Bool == true)
+        case "saveBlocked":
+            // "모두 저장" 중 직접 골라야 하는 파일(고치는 사이 바뀐 파일)이 있음. 창은 닫지 않음.
+            closeAfterSave = false
+            let alert = NSAlert()
+            alert.messageText = "직접 골라야 하는 파일이 있어요"
+            alert.informativeText = "고치는 사이에 레토가 바꾼 파일은 옆 보기 알림 줄에서 어느 글을 남길지 골라 주세요. 나머지는 저장했어요."
+            alert.runModal()
+        case "dirty":
+            dirtyFiles = Set(message["paths"] as? [String] ?? [])
+            if closeAfterSave && dirtyFiles.isEmpty { closeAfterSave = false; window.performClose(nil) }
         default: break
         }
     }
@@ -1216,7 +1275,7 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
                 item["x"] = entry.text
                 item["files"] = (entry.attachments ?? []).map { path -> [String: Any] in
                     let ext = URL(fileURLWithPath: path).pathExtension
-                    var file: [String: Any] = ["name": displayName(path), "kind": ext.isEmpty ? "파일" : "\(ext.uppercased()) 파일"]
+                    var file: [String: Any] = ["name": displayName(path), "kind": ext.isEmpty ? "파일" : "\(ext.uppercased()) 파일", "p": path]
                     if assistantImageExtensions.contains(ext.lowercased()), let thumb = thumbnail(path) { file["thumb"] = thumb }
                     return file
                 }
@@ -1257,6 +1316,7 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
             picks = assistantSplitPicks(entries[lastAnswer].text).picks
         }
         callPage("chat", ["id": conversation.id, "title": conversation.title, "home": false,
+                          "links": pageLinks(entries, conversation),
                           "entries": pageEntries(entries), "running": conversation.id == runningConversationId,
                           "picks": picks])
     }
@@ -1684,7 +1744,7 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
     private func closeSettings() {
         guard settingsOpen else { return }
         settingsOpen = false
-        dock.isHidden = false
+        dock.isHidden = paneCovers
         callPage("settings", NSNull())
         window.makeFirstResponder(input)
     }
@@ -2161,6 +2221,271 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
         sendButton.isEnabled = stop || hasContent
         sendButton.needsDisplay = true
         haltButton.isHidden = !(mine && hasContent)
+    }
+
+    // MARK: 파일과 링크, 옆 보기
+
+    /// 이 대화에서 읽어도 되는 곳: 작업 폴더, 내 레포, 이 대화 첨부, 레토 home.
+    private func readableRoots(_ conversation: AssistantConversation?) -> [URL] {
+        var roots = repos.map { URL(fileURLWithPath: $0.path) } + [store.homeURL]
+        if let conversation {
+            roots = store.worktrees(conversation) + roots + [store.attachmentsURL.appendingPathComponent(conversation.id)]
+        }
+        return roots.map { $0.resolvingSymlinksInPath().standardizedFileURL }
+    }
+
+    /// 링크를 푼 실제 경로끼리 비교(/var 와 /private/var 처럼 같은 곳의 다른 이름도 맞춤).
+    private func isInside(_ url: URL, _ roots: [URL]) -> Bool {
+        let path = url.resolvingSymlinksInPath().path
+        return roots.contains {
+            let root = $0.resolvingSymlinksInPath().path
+            return path == root || path.hasPrefix(root + "/")
+        }
+    }
+
+    /// 답이나 작업 줄에 적힌 경로를 실제 파일로. 읽어도 되는 곳 안에 있고 실제로 있을 때만.
+    private func resolveLink(_ token: String, _ conversation: AssistantConversation?) -> URL? {
+        var raw = token.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let colon = raw.range(of: #":\d+(:\d+)?$"#, options: .regularExpression) { raw.removeSubrange(colon) }
+        guard !raw.isEmpty, raw.count < 400, !raw.contains("\n"), !raw.hasPrefix("-") else { return nil }
+        let roots = readableRoots(conversation)
+        var candidates: [URL] = []
+        if raw.hasPrefix("~/") { candidates = [FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(String(raw.dropFirst(2)))] }
+        else if raw.hasPrefix("/") { candidates = [URL(fileURLWithPath: raw)] }
+        else {
+            guard raw.contains(".") || raw.contains("/") else { return nil }
+            let first = conversation.map { store.worktrees($0) } ?? []
+            candidates = (first + repos.map { URL(fileURLWithPath: $0.path) }).map { $0.appendingPathComponent(raw) }
+        }
+        var isDir: ObjCBool = false
+        let found = candidates.filter { FileManager.default.fileExists(atPath: $0.path, isDirectory: &isDir) && !isDir.boolValue && isInside($0, roots) }
+        // 여러 레포에 같은 이름이 있으면 작업 폴더 것이 먼저. 그것도 아니면 하나일 때만.
+        if raw.hasPrefix("/") || raw.hasPrefix("~/") { return found.first }
+        if let conversation, let inWorktree = found.first(where: { isInside($0, store.worktrees(conversation)) }) { return inWorktree }
+        return Set(found.map(\.path)).count == 1 ? found.first : nil
+    }
+
+    /// 웹이 보낸 경로를 다시 확인. 읽어도 되는 곳 안의 실제 파일만.
+    private func readableFile(_ raw: String) -> URL? {
+        let url = URL(fileURLWithPath: raw).standardizedFileURL
+        var isDir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), !isDir.boolValue,
+              isInside(url, readableRoots(current)) else { return nil }
+        return url
+    }
+
+    /// 화면 기록에서 경로처럼 보이는 것을 모아 실제 파일 표를 만듦. 웹은 이 표에 있는 것만 링크로 만듦.
+    private func pageLinks(_ entries: [AssistantEntry], _ conversation: AssistantConversation) -> [String: [String: String]] {
+        var tokens = Set<String>()
+        let code = try? NSRegularExpression(pattern: "`([^`\n]{2,300})`")
+        for entry in entries.suffix(400).reversed() {
+            switch entry.role {
+            case .assistant, .output:
+                let text = entry.text as NSString
+                code?.enumerateMatches(in: entry.text, range: NSRange(location: 0, length: text.length)) { match, _, _ in
+                    if let range = match?.range(at: 1) { tokens.insert(text.substring(with: range)) }
+                }
+            case .tool:
+                if let colon = entry.text.firstIndex(of: ":") {
+                    entry.text[entry.text.index(after: colon)...].split(separator: ",").forEach { tokens.insert($0.trimmingCharacters(in: .whitespaces)) }
+                }
+            case .user:
+                (entry.attachments ?? []).forEach { tokens.insert($0) }
+            default: break
+            }
+            if tokens.count > 300 { break }
+        }
+        var links: [String: [String: String]] = [:]
+        for token in tokens {
+            if let url = resolveLink(token, conversation) { links[token] = ["p": url.path, "n": url.lastPathComponent] }
+        }
+        return links
+    }
+
+    /// 디스크의 파일 내용 서명. 저장 직전에 연 뒤로 바뀌었는지 비교함.
+    private func signature(_ url: URL) -> String {
+        guard let data = try? Data(contentsOf: url) else { return "" }
+        return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// 고칠 수 있는 파일: 이 대화의 작업 폴더 안(링크를 푼 실제 경로로 확인). 읽기만 설정이면 안 됨.
+    private func editable(_ url: URL) -> Bool {
+        guard let current, AssistantPrefs.get("access") != "read" else { return false }
+        let worktrees = store.worktrees(current).map { $0.resolvingSymlinksInPath().standardizedFileURL }
+        return !worktrees.isEmpty && isInside(url, worktrees)
+    }
+
+    /// 작업 폴더 파일의 바뀐 점: 기본 브랜치에서 갈라진 곳부터 지금 파일까지.
+    private func fileDiff(_ url: URL) -> String? {
+        guard let current, let folder = store.worktrees(current).first(where: { isInside(url, [$0.resolvingSymlinksInPath().standardizedFileURL]) }),
+              let git = assistantExecutable("git", searchPath: searchPath) else { return nil }
+        func run(_ arguments: [String]) -> (Int32, String) {
+            let process = Process()
+            process.executableURL = git
+            process.arguments = ["-C", folder.path] + arguments
+            process.environment = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("GIT_") }
+            let pipe = Pipe()
+            process.standardOutput = pipe
+            process.standardError = Pipe()
+            guard (try? process.run()) != nil else { return (1, "") }
+            let data = pipe.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
+            return (process.terminationStatus, String(data: data, encoding: .utf8) ?? "")
+        }
+        let head = run(["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]).1.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let base = [head, "main", "master"].first(where: { !$0.isEmpty && run(["rev-parse", "--verify", "-q", $0]).0 == 0 }) else { return nil }
+        let fork = run(["merge-base", "HEAD", base]).1.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !fork.isEmpty else { return nil }
+        let diff = run(["diff", "--no-color", "--unified=3", fork, "--", url.path]).1
+        return diff.isEmpty ? nil : String(diff.prefix(200_000))
+    }
+
+    /// 옆 보기에 보낼 파일. 글은 1MB, 그림은 8MB 까지.
+    private func fileForPane(_ url: URL) -> [String: Any] {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        var item: [String: Any] = ["p": url.path, "n": url.lastPathComponent,
+                                   "dir": url.deletingLastPathComponent().path.replacingOccurrences(of: home, with: "~"),
+                                   "ext": url.pathExtension.lowercased()]
+        let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        let ext = url.pathExtension.lowercased()
+        if ["png", "jpg", "jpeg", "gif", "webp", "heic", "bmp", "tiff"].contains(ext) {
+            // 파일 크기, 픽셀 수(2400만), 만든 PNG 크기(12MB)로 제한. 크면 기본 앱으로 열게 함.
+            if size <= 8_000_000, let image = NSImage(contentsOf: url),
+               let first = image.representations.first, first.pixelsWide * first.pixelsHigh <= 24_000_000,
+               let tiff = image.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
+               let png = rep.representation(using: .png, properties: [:]), png.count <= 12_000_000 {
+                item["img"] = "data:image/png;base64," + png.base64EncodedString()
+            } else { item["big"] = true }
+        } else if size > 1_000_000 {
+            item["big"] = true
+        } else if let data = try? Data(contentsOf: url), let text = String(data: data, encoding: .utf8), !text.contains("\u{0}") {
+            item["text"] = text
+            item["sig"] = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+            item["edit"] = editable(url)
+            if let diff = fileDiff(url) { item["diff"] = diff }
+        } else {
+            item["bin"] = true
+        }
+        return item
+    }
+
+    /// 여는 방법: 시스템 브라우저, Finder, 기본 앱, 경로 복사. 파일은 읽어도 되는 곳 안의 것만.
+    private func openWay(_ raw: String, _ way: String) {
+        if let web = URL(string: raw), ["http", "https"].contains(web.scheme?.lowercased() ?? "") {
+            switch way {
+            case "copy":
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(web.absoluteString, forType: .string)
+            default: NSWorkspace.shared.open(web)
+            }
+            return
+        }
+        guard let url = readableFile(raw) else { NSSound.beep(); return }
+        switch way {
+        case "dir": NSWorkspace.shared.activateFileViewerSelecting([url])
+        case "app":
+            // 실행되는 파일(.command, .sh, 실행 권한 등)은 열면 바로 돌아가서 열지 않고 Finder 에서 보여 줌.
+            let risky = ["command", "tool", "terminal", "sh", "zsh", "bash", "py", "rb", "pl", "scpt", "applescript",
+                         "workflow", "app", "pkg", "mpkg", "dmg", "jar", "webloc", "inetloc", "fileloc", "mobileconfig", "shortcut"]
+            if FileManager.default.isExecutableFile(atPath: url.path) || risky.contains(url.pathExtension.lowercased()) {
+                NSWorkspace.shared.activateFileViewerSelecting([url])
+                let alert = NSAlert()
+                alert.messageText = "실행되는 파일이라 열지 않았어요"
+                alert.informativeText = "\(url.lastPathComponent) 는 열면 바로 실행될 수 있어요. Finder 에서 보여 드렸으니 확인한 뒤 직접 열어 주세요."
+                alert.runModal()
+            } else {
+                NSWorkspace.shared.open(url)
+            }
+        case "web":
+            // 시스템 기본 브라우저로 파일을 엶.
+            if let browser = NSWorkspace.shared.urlForApplication(toOpen: URL(string: "https://example.com")!) {
+                NSWorkspace.shared.open([url], withApplicationAt: browser, configuration: NSWorkspace.OpenConfiguration())
+            } else { NSWorkspace.shared.open(url) }
+        case "copy":
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(url.path, forType: .string)
+        default: break
+        }
+    }
+
+    /// 옆 보기에서 저장. 작업 폴더 안 파일만. 연 뒤로 디스크 파일이 바뀌었으면 덮어쓰지 않고 알림(force 면 덮어씀).
+    private func saveFromPane(_ raw: String, _ text: String, expected: String, force: Bool) {
+        let url = URL(fileURLWithPath: raw).standardizedFileURL
+        let worktrees = conversations.flatMap { store.worktrees($0) }
+        var isDir: ObjCBool = false
+        guard AssistantPrefs.get("access") != "read", FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir),
+              !isDir.boolValue, isInside(url, worktrees) else {
+            closeAfterSave = false
+            callPage("saveResult", ["p": raw, "ok": false, "why": "이 파일은 고칠 수 없어요. 이 대화의 작업 폴더 안 파일만 고칠 수 있어요."])
+            return
+        }
+        let now = signature(url)
+        if now != expected && !force {
+            closeAfterSave = false
+            var item = fileForPane(url)
+            item["p"] = raw
+            item["ok"] = false
+            item["changed"] = true
+            callPage("saveResult", item)
+            return
+        }
+        do {
+            try Data(text.utf8).write(to: url, options: .atomic)
+            callPage("saveResult", ["p": raw, "ok": true, "sig": signature(url), "diff": (fileDiff(url) as Any?) ?? NSNull()])
+        } catch {
+            closeAfterSave = false
+            callPage("saveResult", ["p": raw, "ok": false, "why": "저장하지 못했어요. 파일 권한을 확인해 주세요."])
+        }
+    }
+
+    /// 레토가 파일을 고쳤으면 옆 보기에 새 글을 보냄. 웹은 열려 있는 파일만 받아 씀.
+    private func notifyFileChanges(_ label: String, _ conversation: AssistantConversation) {
+        guard conversation.id == current?.id, label.hasPrefix("파일 고치기:") || label.hasPrefix("파일 쓰기:"),
+              let colon = label.firstIndex(of: ":") else { return }
+        for token in label[label.index(after: colon)...].split(separator: ",") {
+            if let url = resolveLink(token.trimmingCharacters(in: .whitespaces), conversation) {
+                callPage("fileChanged", fileForPane(url))
+            }
+        }
+    }
+
+    /// 창을 닫거나 앱을 끌 때 저장 안 한 글이 있으면 물음. true 면 닫아도 됨.
+    func confirmDiscardUnsaved(quitting: Bool) -> Bool {
+        guard !dirtyFiles.isEmpty else { return true }
+        let alert = NSAlert()
+        alert.messageText = "저장 안 한 글이 있어요"
+        alert.informativeText = dirtyFiles.map { URL(fileURLWithPath: $0).lastPathComponent }.sorted().joined(separator: ", ")
+            + (quitting ? "\n저장하지 않고 끝내면 고친 글이 사라져요." : "\n저장하지 않고 닫으면 고친 글이 사라져요.")
+        if !quitting { alert.addButton(withTitle: "모두 저장") }
+        alert.addButton(withTitle: "취소")
+        alert.addButton(withTitle: quitting ? "저장하지 않고 끝내기" : "저장하지 않고 닫기")
+        let answer = alert.runModal()
+        if !quitting && answer == .alertFirstButtonReturn {
+            closeAfterSave = true
+            callPage("saveAll", true)
+            return false
+        }
+        let discard = quitting ? NSApplication.ModalResponse.alertSecondButtonReturn : .alertThirdButtonReturn
+        if answer == discard { dirtyFiles = []; callPage("dropUnsaved", true); return true }
+        return false
+    }
+
+    /// 옆 보기 폭(웹 px). 0 이면 닫힘, 음수면 대화를 덮는 모드(입력 카드 숨김).
+    /// 창이 900pt 보다 좁으면 여는 동안 목록을 접고, 닫으면 다시 폄.
+    private func layoutForPane(_ width: Double) {
+        paneCovers = width < 0
+        if width < 0 {
+            dock.isHidden = true
+        } else {
+            dock.isHidden = settingsOpen
+            dockTrailing.constant = -CGFloat(width) * assistantScale
+        }
+        let open = width != 0
+        let first = open && !paneWasOpen
+        paneWasOpen = open
+        if first && !sideShut && window.frame.width < 900 { paneFolded = true; toggleSidebar() }
+        else if !open && paneFolded { paneFolded = false; if sideShut { toggleSidebar() } }
+        dockMoved()
     }
 
     // MARK: 사용량
@@ -2943,11 +3268,15 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
             appendEntry(AssistantEntry(at: now, role: .tool, text: summary, engine: conversation.engine,
                                        detail: detail, toolId: id),
                         conversation: conversation)
+            // Codex 는 고친 뒤에 알리고, Claude 는 결과가 올 때 고친 게 끝남.
+            if conversation.engine == .codex { notifyFileChanges(summary, conversation) }
+            else if let id { toolLabels[id] = summary }
             // Claude 는 도구를 시작할 때 알리고, Codex 는 끝난 뒤 알린다.
             setLiveState(conversation.engine == .claude ? assistantStatusLabel(summary) : "생각 중", conversationId: conversationId)
         case .toolOutput(let text, let id):
             appendEntry(AssistantEntry(at: now, role: .output, text: text, engine: conversation.engine, toolId: id),
                         conversation: conversation)
+            if let id, let label = toolLabels.removeValue(forKey: id) { notifyFileChanges(label, conversation) }
             setLiveState("생각 중", conversationId: conversationId)
         case .activity(let text):
             setLiveState(assistantStatusLabel(text), conversationId: conversationId)
@@ -3050,6 +3379,9 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
         if let index = arguments.firstIndex(of: "--height"), index + 1 < arguments.count, let height = Double(arguments[index + 1]) {
             size.height = CGFloat(height)
         }
+        if let index = arguments.firstIndex(of: "--width"), index + 1 < arguments.count, let width = Double(arguments[index + 1]) {
+            size.width = CGFloat(width)
+        }
         // 화면 밖 위치가 실제 창 위치로 저장되지 않게 자동 저장을 끔.
         window.setFrameAutosaveName("")
         window.setContentSize(size)
@@ -3097,6 +3429,19 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
             sideShut = true
             callPage("shut", true)
             dockLeading.constant = assistantSideShutWidth
+        }
+        // --pane <파일 경로>: 옆 보기에 그 파일을 연 모습(미리보기 전용).
+        if let index = arguments.firstIndex(of: "--pane"), index + 1 < arguments.count {
+            // "sample" 이면 예시 대화 작업 폴더의 README.md (고칠 수 있는 파일)
+            let target = arguments[index + 1] == "sample"
+                ? (current.flatMap { store.worktrees($0).first }?.appendingPathComponent("README.md").path ?? "")
+                : arguments[index + 1]
+            callPage("openSide", target)
+            if arguments.contains("--pane-edit") {
+                spin(until: { false }, timeout: 1.2)
+                web.evaluateJavaScript("R.editPane('- 고치는 중인 줄\\n')")
+            }
+            spin(until: { false }, timeout: 0.8)
         }
         if arguments.contains("--settings") {
             // 미리보기에는 발바닥 메뉴가 없어 같은 모양의 예시 항목을 넣음.
@@ -3180,6 +3525,9 @@ func renderAssistantPreview(to path: String) -> Int32 {
     store.save(conversation)
     try? FileManager.default.createDirectory(at: store.worktreesURL(conversation).appendingPathComponent("retto"),
                                              withIntermediateDirectories: true)
+    // 옆 보기 미리보기용 작업 폴더 파일
+    try? "# 레토\n\nAI가 일을 끝내면 알려 주는 고양이예요.\n\n## 할 수 있는 일\n\n- 화면 구석에서 세션 상태를 보여 줌\n- 더블클릭하면 레토와 대화 창이 열림\n"
+        .write(to: store.worktreesURL(conversation).appendingPathComponent("retto/README.md"), atomically: true, encoding: .utf8)
     let running = CommandLine.arguments.contains("--running")
     var entries = [
         AssistantEntry(at: now - 120, role: .user, text: "retto 레포 최근 PR 두 개만 알려 주고, README에 대화 창 소개 한 줄 넣어 줘.", engine: .claude),
