@@ -56,15 +56,16 @@ private func effortLabel(_ value: String) -> String {
 enum AssistantPrefs {
     static let defaults: [String: String] = [
         "sendKey": "enter", "escStops": "on", "scrollOnSend": "on", "timestamps": "on", "width": "normal",
-        "textSize": "normal", "tasks": "closed", "picks": "on", "typing": "on", "ring": "always",
-        "notify": "off", "cleanup": "never",
+        "textSize": "normal", "tasks": "off", "picks": "on", "ghost": "on", "typing": "on", "ring": "always",
+        "notify": "off", "cleanup": "never", "timeOfDay": "auto", "access": "edit", "memory": "on",
     ]
     /// 키마다 고를 수 있는 값. 이 밖의 값은 저장하지 않음.
     static let choices: [String: Set<String>] = [
         "sendKey": ["enter", "cmd"], "escStops": ["on", "off"], "scrollOnSend": ["on", "off"], "timestamps": ["on", "off"],
-        "width": ["narrow", "normal", "wide"], "textSize": ["small", "normal", "large"], "tasks": ["closed", "open"],
-        "picks": ["on", "off"], "typing": ["on", "off"], "ring": ["always", "half"], "notify": ["off", "sound", "banner"],
-        "cleanup": ["never", "30", "90"],
+        "width": ["narrow", "normal", "wide"], "textSize": ["small", "normal", "large"], "tasks": ["on", "off"],
+        "picks": ["on", "off"], "ghost": ["on", "off"], "typing": ["on", "off"], "ring": ["always", "half"], "notify": ["off", "sound", "banner"],
+        "cleanup": ["never", "30", "90"], "timeOfDay": ["auto", "아침", "낮", "노을", "밤"], "access": ["edit", "read"],
+        "memory": ["on", "off"],
     ]
     static func get(_ key: String) -> String {
         let value = UserDefaults.standard.string(forKey: "assistantPref.\(key)") ?? ""
@@ -75,6 +76,24 @@ enum AssistantPrefs {
         UserDefaults.standard.set(value, forKey: "assistantPref.\(key)")
     }
     static func on(_ key: String) -> Bool { get(key) == "on" }
+    /// 내 지시문. AI 지시문 끝에 붙임. 4000자까지.
+    static var instructions: String {
+        get { UserDefaults.standard.string(forKey: "assistantPref.instructions") ?? "" }
+        set { UserDefaults.standard.set(String(newValue.prefix(4000)), forKey: "assistantPref.instructions") }
+    }
+    /// 레포를 더 찾을 폴더(절대 경로).
+    static var repoRoots: [String] {
+        get { UserDefaults.standard.stringArray(forKey: "assistantPref.repoRoots") ?? [] }
+        set { UserDefaults.standard.set(newValue, forKey: "assistantPref.repoRoots") }
+    }
+    static var instructionOptions: AssistantInstructionOptions {
+        var options = AssistantInstructionOptions()
+        options.readOnly = get("access") == "read"
+        options.memory = on("memory")
+        options.picks = on("picks") || on("ghost")
+        options.custom = instructions
+        return options
+    }
     /// 대화 폭(시안 px). 입력 카드도 같은 폭을 씀.
     static var columnWidth: CGFloat { ["narrow": 560, "wide": 900][get("width")] ?? 700 }
 }
@@ -566,6 +585,9 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
     private var owner = ""
     private var repos: [AssistantRepo] = []
     private var contextLoaded = false
+    private var contextFailed = false
+    /// 빈 입력칸에 흐리게 보이는 다음 말. Tab 으로 채운다. 비면 기본 안내글.
+    private var suggestion: String?
     private var contextWaiters: [() -> Void] = []
     private var models: [AssistantEngine: [AssistantModelChoice]] = [
         .claude: assistantFallbackModels(.claude), .codex: assistantFallbackModels(.codex),
@@ -573,6 +595,11 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
     private var modelsLoaded = false
     /// 새 대화(아직 보내기 전)의 엔진, 모델, 노력 수준.
     private var draftEngine = AssistantSettings.defaultEngine
+    /// 새 대화에서 고른 레포와 시작 브랜치. 보내면 대화로 옮기고 자동으로 돌아간다.
+    private var draftRepoPath: String?
+    private var draftBaseRef: String?
+    /// 아래 줄에 보일 레포별 기본 브랜치 이름.
+    private var defaultBranchCache: [String: String] = [:]
     private let searchPath = assistantSearchPath(inherited: ProcessInfo.processInfo.environment["PATH"])
 
     init(store: AssistantStore = AssistantStore()) {
@@ -634,6 +661,8 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
         let appMenu = NSMenu()
         let newItem = appMenu.addItem(withTitle: "새 대화", action: #selector(newConversation), keyEquivalent: "n")
         newItem.target = self
+        let settingsItem = appMenu.addItem(withTitle: "설정…", action: #selector(openSettingsFromMenu), keyEquivalent: ",")
+        settingsItem.target = self
         appMenu.addItem(withTitle: "창 닫기", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         appItem.submenu = appMenu
         main.addItem(appItem)
@@ -659,14 +688,17 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
             return
         }
         let path = searchPath
+        let roots = AssistantPrefs.repoRoots
         DispatchQueue.global(qos: .userInitiated).async {
             let login = currentGitHubLogin(searchPath: path)
-            let found = discoverPersonalRepos(owner: login)
+            let found = discoverPersonalRepos(owner: login, extraRoots: roots)
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 self.owner = login
                 self.repos = found
-                self.contextLoaded = true
+                // 로그인을 확인하지 못했으면 다음에 보내거나 메뉴를 열 때 다시 찾는다.
+                self.contextLoaded = !login.isEmpty
+                self.contextFailed = login.isEmpty
                 self.updateChrome()
                 self.flushContextWaiters()
             }
@@ -748,6 +780,8 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
         inputScroll.borderType = .noBorder
         placeholder.font = roundedFont(13)
         placeholder.textColor = clay(0x806A50)
+        placeholder.lineBreakMode = .byTruncatingTail
+        placeholder.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         attachRow.orientation = .horizontal
         attachRow.spacing = az(8)
@@ -802,9 +836,9 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
         }
         machineButton.isEnabled = false
         folderButton.target = self
-        folderButton.action = #selector(openCurrentFolder)
+        folderButton.action = #selector(folderClicked)
         branchButton.target = self
-        branchButton.action = #selector(openCurrentFolder)
+        branchButton.action = #selector(branchClicked)
         let footSpacer = NSView()
         footSpacer.setContentHuggingPriority(.init(1), for: .horizontal)
         let foot = NSStackView(views: [machineButton, folderButton, branchButton, footSpacer])
@@ -854,6 +888,7 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
             inputHeight,
             placeholder.leadingAnchor.constraint(equalTo: inputScroll.leadingAnchor),
             placeholder.topAnchor.constraint(equalTo: inputScroll.topAnchor, constant: 3),
+            placeholder.trailingAnchor.constraint(lessThanOrEqualTo: inputScroll.trailingAnchor),
             attachButton.widthAnchor.constraint(equalToConstant: az(44)),
             attachButton.heightAnchor.constraint(equalToConstant: az(47)),
             modelButton.heightAnchor.constraint(equalToConstant: az(41)),
@@ -920,7 +955,7 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
         case "context": if let id = message["id"] as? String { showContextMenu(id) }
         case "gear": settingsOpen ? closeSettings() : openSettings()
         case "setclose": closeSettings()
-        case "set": if let id = message["id"] as? String { settingsAction(id) }
+        case "set": if let id = message["id"] as? String { settingsAction(id, value: message["v"] as? String) }
         case "send":
             guard let text = message["text"] as? String, runningConversationId == nil else { NSSound.beep(); return }
             sendQuick(text)
@@ -941,7 +976,7 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
     private func pushPrefs() {
         callPage("prefs", ["timestamps": AssistantPrefs.on("timestamps"), "width": AssistantPrefs.columnWidth,
                            "size": ["small": 0.9, "large": 1.12][AssistantPrefs.get("textSize")] ?? 1,
-                           "tasks": AssistantPrefs.get("tasks") == "open", "typing": AssistantPrefs.on("typing")])
+                           "tasks": AssistantPrefs.on("tasks"), "typing": AssistantPrefs.on("typing")])
     }
 
     private func pushAll() {
@@ -1047,15 +1082,20 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
     /// 대화 화면 전체. 기록이 바뀔 때마다 다시 보낸다(써지는 글은 pushLive 가 따로).
     private func pushChat() {
         guard let conversation = current else {
+            suggestion = nil
+            updatePlaceholder()
             callPage("chat", ["id": "new", "title": "새 대화", "home": true, "entries": [], "running": false, "picks": []])
             return
         }
         let entries = store.entries(conversation)
         var picks: [String] = []
         let lastUser = entries.lastIndex(where: { $0.role == .user }) ?? -1
-        if AssistantPrefs.on("picks"), let lastAnswer = entries.lastIndex(where: { $0.role == .assistant }), lastAnswer > lastUser {
+        if let lastAnswer = entries.lastIndex(where: { $0.role == .assistant }), lastAnswer > lastUser {
             picks = assistantSplitPicks(entries[lastAnswer].text).picks
         }
+        suggestion = AssistantPrefs.on("ghost") && conversation.id != runningConversationId ? picks.first : nil
+        updatePlaceholder()
+        if !AssistantPrefs.on("picks") { picks = [] }
         callPage("chat", ["id": conversation.id, "title": conversation.title, "home": false,
                           "entries": pageEntries(entries), "running": conversation.id == runningConversationId,
                           "picks": picks])
@@ -1105,7 +1145,8 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
     private func select(_ conversation: AssistantConversation) {
         closeSettings()
         saveDraft()
-        current = conversation
+        // 목록의 값은 답하는 중에 바뀐 세션 ID 와 브랜치를 모를 수 있다.
+        current = store.latest(conversation)
         unread.remove(conversation.id)
         restoreDraft()
         pushList()
@@ -1173,159 +1214,321 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
         window.makeFirstResponder(input)
     }
 
-    private func option(_ title: String, _ id: String, on: Bool = false, off: Bool = false) -> [String: Any] {
-        ["t": title, "id": id, "on": on, "off": off]
+    @objc private func openSettingsFromMenu() {
+        if !settingsOpen { openSettings() }
     }
 
-    /// 발바닥 메뉴 항목 하나를 설정 묶음으로 바꿈. 하위 메뉴는 고르기 줄, 바로 누르는 항목은 버튼.
-    private func menuSection(_ item: NSMenuItem, path: String) -> [String: Any] {
-        var rows: [[String: Any]] = []
+    // 설정 페이지 줄 만들기. k 는 웹 화면이 그릴 조작 종류.
+    private func swRow(_ label: String, _ id: String, on: Bool, sub: String? = nil) -> [String: Any] {
+        var row: [String: Any] = ["k": "switch", "label": label, "id": id, "on": on]
+        if let sub { row["sub"] = sub }
+        return row
+    }
+
+    private func selRow(_ label: String, _ id: String, value: String, _ choices: [(String, String)], sub: String? = nil,
+                        disabled: Set<String> = []) -> [String: Any] {
+        var row: [String: Any] = ["k": "select", "label": label, "id": id, "value": value,
+                                  "opts": choices.map { ["t": $0.0, "v": $0.1, "off": disabled.contains($0.1)] }]
+        if let sub { row["sub"] = sub }
+        return row
+    }
+
+    private func btnRow(_ label: String, sub: String? = nil, text: String? = nil, _ buttons: [(String, String)]) -> [String: Any] {
+        var row: [String: Any] = ["k": "buttons", "label": label, "btns": buttons.map { ["t": $0.0, "id": $0.1] }]
+        if let sub { row["sub"] = sub }
+        if let text { row["text"] = text }
+        return row
+    }
+
+    private func listRow(_ label: String, sub: String? = nil, items: [[String: Any]], empty: String,
+                         _ buttons: [(String, String)] = []) -> [String: Any] {
+        var row: [String: Any] = ["k": "list", "label": label, "items": items, "empty": empty,
+                                  "btns": buttons.map { ["t": $0.0, "id": $0.1] }]
+        if let sub { row["sub"] = sub }
+        return row
+    }
+
+    private func prefSwitch(_ label: String, _ key: String, sub: String? = nil) -> [String: Any] {
+        swRow(label, "pref:\(key)", on: AssistantPrefs.on(key), sub: sub)
+    }
+
+    private func prefSelect(_ label: String, _ key: String, _ choices: [(String, String)], sub: String? = nil) -> [String: Any] {
+        selRow(label, "pref:\(key)", value: AssistantPrefs.get(key), choices, sub: sub)
+    }
+
+    /// 발바닥 메뉴 항목 하나를 설정 줄로 바꿈. 하위 메뉴는 고르기, 켜고 끄는 항목은 스위치, 나머지는 버튼.
+    private func menuRows(_ item: NSMenuItem, path: String) -> [[String: Any]] {
         guard let submenu = item.submenu else {
             let title = item.title.replacingOccurrences(of: "…", with: "")
-            return ["title": title.hasPrefix("Slack") ? "Slack" : title,
-                    "rows": [["label": title, "opts": [option("열기", "m:\(path)", off: !item.isEnabled || item.action == nil)]]]]
+            return [btnRow(title, [("열기", "m:\(path)")])]
         }
-        var loose: [[String: Any]] = []
+        var rows: [[String: Any]] = []
+        var buttons: [(String, String)] = []
+        let blockNames = ["서체": ["서체", "말풍선 글자 크기"]]
         for (j, child) in submenu.items.enumerated() where !child.isSeparatorItem && !child.isHidden {
             if let grand = child.submenu {
-                var opts: [[String: Any]] = []
+                var blocks: [[(String, String, Bool, Bool)]] = [[]]
                 for (k, leaf) in grand.items.enumerated() where !leaf.isHidden {
-                    if leaf.isSeparatorItem { if !opts.isEmpty { opts.append(["br": true]) }; continue }
-                    opts.append(option(leaf.title, "m:\(path).\(j).\(k)", on: leaf.state == .on,
-                                       off: !leaf.isEnabled || leaf.action == nil))
+                    if leaf.isSeparatorItem { if !(blocks.last?.isEmpty ?? true) { blocks.append([]) }; continue }
+                    blocks[blocks.count - 1].append((leaf.title, "\(j).\(k)", leaf.state == .on, !leaf.isEnabled || leaf.action == nil))
                 }
-                rows.append(["label": child.title, "opts": opts])
+                for (b, block) in blocks.enumerated() where !block.isEmpty {
+                    let names = blockNames[child.title] ?? []
+                    let label = b < names.count ? names[b] : (b == 0 ? child.title : "\(child.title) \(b + 1)")
+                    let value = block.first(where: \.2)?.1 ?? ""
+                    rows.append(selRow(label, "m:\(path)", value: value, block.map { ($0.0, $0.1) },
+                                       disabled: Set(block.filter(\.3).map(\.1))))
+                }
             } else {
-                loose.append(option(child.title, "m:\(path).\(j)", on: child.state == .on,
-                                    off: !child.isEnabled || child.action == nil))
+                let title = child.title
+                let isAction = ["켜기", "끄기", "숨기기", "보이기"].contains { title.hasSuffix($0) } || child.action == nil
+                if isAction { buttons.append((title, "m:\(path).\(j)")) }
+                else { rows.append(swRow(title, "m:\(path).\(j)", on: child.state == .on)) }
             }
         }
-        if !loose.isEmpty { rows.insert(["label": "바로 하기", "opts": loose], at: 0) }
-        return ["title": item.title, "rows": rows]
+        if !buttons.isEmpty { rows.insert(btnRow("바로 하기", buttons), at: 0) }
+        return rows
+    }
+
+    /// Claude, Codex 전역 설정에 적힌 MCP 서버 이름. 값(토큰 등)은 읽지 않고 이름만.
+    private func mcpServerNames() -> [(String, String)] {
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        var names: [(String, String)] = []
+        if let data = try? Data(contentsOf: home.appendingPathComponent(".claude.json")),
+           let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let servers = object["mcpServers"] as? [String: Any] {
+            names += servers.keys.sorted().map { ($0, "Claude") }
+        }
+        if let text = try? String(contentsOf: home.appendingPathComponent(".codex/config.toml"), encoding: .utf8) {
+            for line in text.split(whereSeparator: \.isNewline) {
+                let trimmed = line.trimmingCharacters(in: .whitespaces)
+                guard trimmed.hasPrefix("[mcp_servers."), trimmed.hasSuffix("]") else { continue }
+                let name = trimmed.dropFirst("[mcp_servers.".count).dropLast()
+                if !name.contains(".") { names.append((String(name).trimmingCharacters(in: CharacterSet(charactersIn: "\"")), "Codex")) }
+            }
+        }
+        return names
+    }
+
+    private func agentNames() -> [String] {
+        let folder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/agents")
+        let files = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+        return files.filter { $0.hasSuffix(".md") && $0.uppercased() != "README.MD" }.map { String($0.dropLast(3)) }.sorted()
     }
 
     private func pushSettings() {
         guard settingsOpen else { return }
         var sections: [[String: Any]] = []
 
-        // 대화 동작
-        func pref(_ label: String, _ key: String, _ choices: [(String, String)], sub: String? = nil) -> [String: Any] {
-            var row: [String: Any] = ["label": label, "opts": choices.map { option($0.0, "pref:\(key):\($0.1)", on: AssistantPrefs.get(key) == $0.1) }]
-            if let sub { row["sub"] = sub }
-            return row
-        }
-        let onOff = [("켜기", "on"), ("끄기", "off")]
-        sections.append(["title": "대화 동작", "rows": [
-            pref("보내기 키", "sendKey", [("엔터", "enter"), ("⌘엔터", "cmd")], sub: "다른 키는 줄바꿈"),
-            pref("Esc 로 답 멈추기", "escStops", onOff),
-            pref("보낼 때 맨 아래로", "scrollOnSend", onOff),
-            pref("메시지 시각", "timestamps", [("보이기", "on"), ("숨기기", "off")]),
-            pref("대화 폭", "width", [("좁게", "narrow"), ("보통", "normal"), ("넓게", "wide")]),
-            pref("글자 크기", "textSize", [("작게", "small"), ("보통", "normal"), ("크게", "large")], sub: "대화 글만"),
-            pref("작업 줄", "tasks", [("접어 두기", "closed"), ("펼쳐 두기", "open")]),
-            pref("대답 고르기 버튼", "picks", onOff),
-            pref("타자 효과", "typing", onOff, sub: "끄면 답이 한 번에 보임"),
-            pref("대화 길이 고리", "ring", [("항상", "always"), ("50% 넘을 때만", "half")]),
-            pref("답이 끝나면 알림", "notify", [("끄기", "off"), ("소리", "sound"), ("맥 알림", "banner")], sub: "다른 대화를 보거나 창이 뒤에 있을 때"),
-            pref("오래된 대화 정리", "cleanup", [("안 함", "never"), ("30일", "30"), ("90일", "90")], sub: "목록에서만 빼고 기록 파일은 남김"),
+        // 일반
+        sections.append(["id": "general", "title": "일반", "rows": [
+            prefSelect("보내기 키", "sendKey", [("엔터", "enter"), ("⌘엔터", "cmd")], sub: "고르지 않은 키는 줄바꿈. 시프트+엔터는 늘 줄바꿈"),
+            prefSwitch("Esc 로 답 멈추기", "escStops", sub: "입력칸에서 Esc 를 누르면 답하던 걸 멈춤"),
+            prefSwitch("보낼 때 맨 아래로", "scrollOnSend", sub: "위로 올려 읽던 중이어도 보내면 최신 메시지로 이동"),
+            prefSelect("답이 끝나면 알림", "notify", [("끄기", "off"), ("소리", "sound"), ("맥 알림", "banner")],
+                       sub: "다른 대화를 보거나 창이 뒤에 있을 때만"),
         ]])
 
-        // 대화: 새 대화가 시작할 엔진, 모델, 생각 수준
+        // 모양
+        sections.append(["id": "look", "title": "모양", "rows": [
+            prefSelect("대화 폭", "width", [("좁게", "narrow"), ("보통", "normal"), ("넓게", "wide")]),
+            prefSelect("글자 크기", "textSize", [("작게", "small"), ("보통", "normal"), ("크게", "large")], sub: "대화 글에만 적용"),
+            prefSelect("배경 시간대", "timeOfDay", [("자동", "auto"), ("아침", "아침"), ("낮", "낮"), ("노을", "노을"), ("밤", "밤")],
+                       sub: "자동이면 지금 시각을 따름"),
+            prefSwitch("메시지 시각", "timestamps", sub: "말풍선 아래 보낸 시각"),
+            prefSwitch("타자 효과", "typing", sub: "끄면 답이 한 번에 보임"),
+            prefSwitch("작업 줄 펼쳐 두기", "tasks", sub: "AI 가 한 작업 목록을 처음부터 펼침"),
+            prefSelect("대화 길이 고리", "ring", [("항상", "always"), ("50% 넘을 때만", "half")]),
+        ]])
+
+        // 에이전트
         let engine = AssistantSettings.defaultEngine
         let list = models[engine] ?? []
-        let model = AssistantModelDefaults.model(engine) ?? list.first(where: \.isDefault)?.id
+        let model = AssistantModelDefaults.model(engine) ?? list.first(where: \.isDefault)?.id ?? ""
         let choice = modelChoice(engine: engine, id: model)
-        let effort = AssistantModelDefaults.effort(engine) ?? choice?.defaultEffort
-        var chatRows: [[String: Any]] = [
-            ["label": "기본 엔진", "sub": "새 대화가 이 엔진으로 시작", "opts": AssistantEngine.allCases.map {
-                option($0.displayName, "engine:\($0.rawValue)", on: $0 == engine) }],
-            ["label": "기본 모델", "opts": list.map { option($0.label, "model:\($0.id)", on: $0.id == model) }],
+        let effort = AssistantModelDefaults.effort(engine) ?? choice?.defaultEffort ?? ""
+        var agentRows: [[String: Any]] = [
+            selRow("기본 엔진", "engine", value: engine.rawValue, AssistantEngine.allCases.map { ($0.displayName, $0.rawValue) },
+                   sub: "새 대화가 이 엔진으로 시작"),
+            selRow("기본 모델", "model", value: model, list.map { ($0.label, $0.id) }),
         ]
         if let efforts = choice?.efforts, !efforts.isEmpty {
-            chatRows.append(["label": "생각 수준", "opts": efforts.map { option(effortLabel($0), "effort:\($0)", on: $0 == effort) }])
+            agentRows.append(selRow("생각 수준", "effort", value: effort, efforts.map { (effortLabel($0), $0) }))
         }
-        sections.append(["title": "대화 기본값", "rows": chatRows])
+        agentRows += [
+            prefSelect("작업 범위", "access", [("작업 폴더에서 고치기", "edit"), ("읽기만", "read")],
+                       sub: "읽기만이면 Claude 는 계획 모드, Codex 는 읽기 전용으로 실행. Codex 는 GitHub 조회도 안 됨"),
+            prefSwitch("대답 고르기 버튼", "picks", sub: "답 아래에 이어서 보낼 말 버튼 3개"),
+            prefSwitch("다음 말 미리 보기", "ghost", sub: "빈 입력칸에 흐리게 보이고 Tab 으로 채움. 버튼과 둘 다 끄면 AI 에게 요청하지 않음"),
+            prefSwitch("기억 쓰기", "memory", sub: "취향과 자주 하는 일을 기억 파일에 적고 읽음"),
+            btnRow("기억 파일", text: store.memoryURL.path, [("열기", "memory")]),
+            ["k": "area", "label": "내 지시문", "id": "instructions", "value": AssistantPrefs.instructions,
+             "sub": "AI 지시문 끝에 붙임. Codex 는 새 대화부터 적용. 레토 기본 규칙과 부딪히면 기본 규칙이 우선",
+             "ph": "예: 답은 세 줄 안으로. 코드는 TypeScript 로."],
+        ]
+        sections.append(["id": "agent", "title": "에이전트", "rows": agentRows])
 
-        // 연결: 로그인 방식, API 키, 쓰기와 읽기 범위
+        // 연결
         var linkRows: [[String: Any]] = AssistantEngine.allCases.map { engine in
             let auth = AssistantSettings.auth(engine)
             let hasKey = AssistantKeychain.read(engine) != nil
             let note = auth == .apiKey ? (hasKey ? "API 키로 실행" : "키가 없어 구독 계정으로 실행") : "이 맥에 로그인된 구독 계정으로 실행"
-            return ["label": "\(engine.displayName) 로그인", "sub": note, "opts": [
-                option("구독 계정", "auth:\(engine.rawValue):subscription", on: auth == .subscription),
-                option("API 키", "auth:\(engine.rawValue):apiKey", on: auth == .apiKey),
-            ]]
+            return selRow("\(engine.displayName) 로그인", "auth:\(engine.rawValue)", value: auth.rawValue,
+                          [("구독 계정", "subscription"), ("API 키", "apiKey")], sub: note)
         }
-        linkRows.append(["label": "API 키", "sub": "키체인에만 저장", "opts": [option("키 넣기, 바꾸기", "apikey")]])
-        let write = !contextLoaded ? "GitHub 계정 확인 중" : owner.isEmpty ? "GitHub 계정 확인 안 됨" : "\(owner) 계정 레포 \(Set(repos.map(\.slug)).count)개"
-        linkRows.append(["label": "쓰기", "sub": "대화마다 전용 작업 폴더와 retto/ 브랜치", "text": write])
-        linkRows.append(["label": "읽기", "text": "GitHub 전체"])
-        sections.append(["title": "연결", "rows": linkRows])
+        linkRows.append(btnRow("API 키", sub: "이 맥의 키체인에만 저장", [("키 넣기, 바꾸기", "apikey")]))
+        let account = !contextLoaded && !contextFailed ? "확인 중" : owner.isEmpty ? "확인 안 됨 (gh 로그인 필요)" : owner
+        linkRows.append(["k": "text", "label": "GitHub 계정", "sub": "gh 에 로그인된 계정. 이 계정이 주인인 레포만 고침", "text": account])
+        linkRows.append(["k": "text", "label": "읽기 범위", "text": "GitHub 전체"])
+        sections.append(["id": "link", "title": "연결", "rows": linkRows])
+
+        // 작업 폴더와 Git
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        let repoItems: [[String: Any]] = Dictionary(grouping: repos, by: \.slug).keys.sorted().map { slug in
+            ["t": slug, "s": repos.first { $0.slug == slug }?.path.replacingOccurrences(of: home, with: "~") ?? ""]
+        }
+        let rootItems: [[String: Any]] = assistantDefaultRepoRoots.map { ["t": "~/\($0)", "s": "기본"] }
+            + AssistantPrefs.repoRoots.enumerated().map { ["t": $0.element.replacingOccurrences(of: home, with: "~"), "s": "추가함", "x": "rootRemove:\($0.offset)"] }
+        sections.append(["id": "git", "title": "작업 폴더와 Git", "rows": [
+            listRow("고칠 수 있는 레포", sub: "아래 폴더에서 두 단계 안쪽까지 찾은 내 레포", items: repoItems,
+                    empty: contextFailed ? "GitHub 로그인을 확인하지 못해 찾지 못함" : contextLoaded ? "찾은 레포 없음" : "찾는 중", [("다시 찾기", "rescan")]),
+            listRow("레포 찾는 폴더", items: rootItems, empty: "", [("폴더 더하기…", "rootAdd")]),
+            ["k": "text", "label": "브랜치 이름", "sub": "대화마다 따로 만듦. push 와 합치기는 직접",
+             "text": "retto/<대화 제목>-<ID 4자>"],
+            btnRow("작업 폴더 위치", text: store.root.appendingPathComponent("worktrees").path.replacingOccurrences(of: home, with: "~"),
+                   [("열기", "worktrees")]),
+        ]])
+
+        // 도구
+        let mcp = mcpServerNames()
+        let skillList = skills(for: currentEngine)
+        let agents = agentNames()
+        sections.append(["id": "tools", "title": "도구", "rows": [
+            listRow("MCP 서버", sub: "Claude, Codex 전역 설정에 적힌 서버. 레토 대화에서도 같이 씀",
+                    items: mcp.map { ["t": $0.0, "s": $0.1] }, empty: "적힌 서버 없음",
+                    [("Claude 설정 파일", "mcpClaude"), ("Codex 설정 파일", "mcpCodex")]),
+            listRow("스킬 \(skillList.count)개", sub: "입력칸 맨 앞에 / (Codex 는 $) 를 치면 부를 수 있음",
+                    items: skillList.prefix(40).map { ["t": $0.name, "s": String($0.summary.prefix(70))] },
+                    empty: "찾은 스킬 없음", [("스킬 폴더", "skillsFolder")]),
+            listRow("하위 에이전트 \(agents.count)개", sub: "~/.claude/agents 의 에이전트. Claude 대화에서 씀",
+                    items: agents.map { ["t": $0] }, empty: "없음", [("에이전트 폴더", "agentsFolder")]),
+        ]])
+
+        // 대화 기록
+        sections.append(["id": "history", "title": "대화 기록", "rows": [
+            prefSelect("오래된 대화 정리", "cleanup", [("안 함", "never"), ("30일", "30"), ("90일", "90")],
+                       sub: "창을 열 때마다 정리. 목록에서만 빼고 기록 파일은 남김"),
+            btnRow("기록 폴더", sub: "대화마다 파일 하나", text: store.logsURL.path.replacingOccurrences(of: home, with: "~"), [("열기", "logs")]),
+            btnRow("첨부 폴더", text: store.root.appendingPathComponent("attachments").path.replacingOccurrences(of: home, with: "~"),
+                   [("열기", "attachments")]),
+        ]])
 
         // 레토: 발바닥 메뉴와 같은 항목
         for (index, item) in (rettoSettingsItems?() ?? []).enumerated() {
-            sections.append(menuSection(item, path: "\(index)"))
+            let title = item.submenu == nil && item.title.hasPrefix("Slack") ? "Slack" : "레토 \(item.title)"
+            sections.append(["id": "retto\(index)", "title": title, "rows": menuRows(item, path: "\(index)")])
         }
 
-        sections.append(["title": "기록", "rows": [
-            ["label": "대화 기록", "sub": "대화마다 파일 하나", "text": store.logsURL.path, "opts": [option("폴더 열기", "logs")]],
+        // 단축키, 정보
+        sections.append(["id": "keys", "title": "단축키", "rows": [
+            ["k": "keys", "label": "단축키", "items": [
+                ["t": "보내기", "key": AssistantPrefs.get("sendKey") == "cmd" ? "⌘ 엔터" : "엔터"],
+                ["t": "줄바꿈", "key": AssistantPrefs.get("sendKey") == "cmd" ? "엔터, 시프트 엔터" : "시프트 엔터"],
+                ["t": "다음 말 채우기", "key": "Tab"],
+                ["t": "새 대화", "key": "⌘ N"],
+                ["t": "설정 열기", "key": "⌘ ,"],
+                ["t": "답 멈추기", "key": "Esc"],
+                ["t": "스킬 부르기", "key": "/ (Codex 는 $)"],
+                ["t": "창 닫기", "key": "⌘ W"],
+            ]],
+        ]])
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
+        sections.append(["id": "about", "title": "정보", "rows": [
+            ["k": "text", "label": "레토 버전", "text": version],
+            ["k": "text", "label": "실행 위치", "sub": "AI 는 이 폴더에서 실행", "text": store.homeURL.path.replacingOccurrences(of: home, with: "~")],
         ]])
         callPage("settings", ["sections": sections])
     }
 
-    private func settingsAction(_ id: String) {
-        let parts = id.split(separator: ":", maxSplits: 2).map(String.init)
+    private func settingsAction(_ id: String, value: String?) {
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        let parts = id.split(separator: ":", maxSplits: 1).map(String.init)
         guard let kind = parts.first else { return }
+        let arg = parts.count > 1 ? parts[1] : ""
         switch kind {
         case "pref":
-            guard parts.count == 3, AssistantPrefs.choices[parts[1]]?.contains(parts[2]) == true else { return }
-            if parts[1] == "cleanup", let days = Double(parts[2]), !confirmCleanup(days: days) { return }
-            AssistantPrefs.set(parts[1], parts[2])
-            switch parts[1] {
-            case "width":
-                cardMaxWidth.constant = az(AssistantPrefs.columnWidth)
-            case "notify" where parts[2] == "banner":
+            guard let value, AssistantPrefs.choices[arg]?.contains(value) == true else { return }
+            if arg == "cleanup", let days = Double(value), !confirmCleanup(days: days) { break }
+            AssistantPrefs.set(arg, value)
+            switch arg {
+            case "width": cardMaxWidth.constant = az(AssistantPrefs.columnWidth)
+            case "notify" where value == "banner":
                 UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
-            case "cleanup":
-                cleanupOldConversations()
-            default:
-                break
+            case "cleanup": cleanupOldConversations()
+            case "timeOfDay": refreshTimeOfDay()
+            default: break
             }
             pushPrefs()
             pushChat()
             updateFooter()
         case "engine":
-            guard parts.count == 2, let engine = AssistantEngine(rawValue: parts[1]) else { return }
+            guard let value, let engine = AssistantEngine(rawValue: value) else { return }
             AssistantSettings.defaultEngine = engine
             if current == nil { draftEngine = engine }
             updateChrome()
         case "model":
-            guard parts.count >= 2 else { return }
             let engine = AssistantSettings.defaultEngine
-            let model = parts.dropFirst().joined(separator: ":")
-            guard models[engine]?.contains(where: { $0.id == model }) == true else { return }
+            guard let model = value, models[engine]?.contains(where: { $0.id == model }) == true else { return }
             var effort = AssistantModelDefaults.effort(engine)
-            if let value = effort, !(modelChoice(engine: engine, id: model)?.efforts.contains(value) ?? false) { effort = nil }
+            if let current = effort, !(modelChoice(engine: engine, id: model)?.efforts.contains(current) ?? false) { effort = nil }
             AssistantModelDefaults.set(model: model, effort: effort, for: engine)
             updateChrome()
         case "effort":
-            guard parts.count == 2 else { return }
             let engine = AssistantSettings.defaultEngine
             let model = AssistantModelDefaults.model(engine) ?? models[engine]?.first(where: \.isDefault)?.id
-            guard modelChoice(engine: engine, id: model)?.efforts.contains(parts[1]) == true else { return }
-            AssistantModelDefaults.set(model: model, effort: parts[1], for: engine)
+            guard let value, modelChoice(engine: engine, id: model)?.efforts.contains(value) == true else { return }
+            AssistantModelDefaults.set(model: model, effort: value, for: engine)
             updateChrome()
         case "auth":
-            guard parts.count == 3, let engine = AssistantEngine(rawValue: parts[1]), let auth = AssistantAuth(rawValue: parts[2]) else { return }
+            guard let engine = AssistantEngine(rawValue: arg), let value, let auth = AssistantAuth(rawValue: value) else { return }
             if auth == .apiKey && AssistantKeychain.read(engine) == nil { showSettings() }
             else { AssistantSettings.setAuth(auth, for: engine) }
-        case "apikey":
-            showSettings()
-        case "logs":
-            openLogs()
+        case "instructions":
+            AssistantPrefs.instructions = value ?? ""
+            return
+        case "apikey": showSettings()
+        case "logs": NSWorkspace.shared.open(store.logsURL)
+        case "attachments": openFolder(store.root.appendingPathComponent("attachments"))
+        case "worktrees": openFolder(store.root.appendingPathComponent("worktrees"))
+        case "memory":
+            if !FileManager.default.fileExists(atPath: store.memoryURL.path) {
+                FileManager.default.createFile(atPath: store.memoryURL.path, contents: Data("# 레토가 알게 된 것\n".utf8))
+            }
+            NSWorkspace.shared.open(store.memoryURL)
+        case "mcpClaude": NSWorkspace.shared.activateFileViewerSelecting([home.appendingPathComponent(".claude.json")])
+        case "mcpCodex": NSWorkspace.shared.activateFileViewerSelecting([home.appendingPathComponent(".codex/config.toml")])
+        case "skillsFolder": openFolder(home.appendingPathComponent(currentEngine == .codex ? ".codex/skills" : ".claude/skills"))
+        case "agentsFolder": openFolder(home.appendingPathComponent(".claude/agents"))
+        case "rescan":
+            loadContext(force: true) { [weak self] in self?.pushSettings() }
+        case "rootAdd":
+            let panel = NSOpenPanel()
+            panel.canChooseDirectories = true
+            panel.canChooseFiles = false
+            panel.allowsMultipleSelection = false
+            panel.prompt = "더하기"
+            panel.message = "레포를 찾을 폴더를 고르세요. 두 단계 안쪽까지 찾아요."
+            guard panel.runModal() == .OK, let url = panel.url else { return }
+            if !AssistantPrefs.repoRoots.contains(url.path) { AssistantPrefs.repoRoots.append(url.path) }
+            loadContext(force: true) { [weak self] in self?.pushSettings() }
+        case "rootRemove":
+            guard let index = Int(arg), AssistantPrefs.repoRoots.indices.contains(index) else { return }
+            AssistantPrefs.repoRoots.remove(at: index)
+            loadContext(force: true) { [weak self] in self?.pushSettings() }
         case "m":
-            guard parts.count == 2 else { return }
-            let path = parts[1].split(separator: ".").compactMap { Int($0) }
+            // 고르기 줄은 value 에 하위 경로("j.k"), 버튼과 스위치는 id 에 전체 경로.
+            let full = value.map { "\(arg).\($0)" } ?? arg
+            let path = full.split(separator: ".").compactMap { Int($0) }
             var items = rettoSettingsItems?() ?? []
             var target: NSMenuItem?
             for index in path {
@@ -1341,6 +1544,11 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
             return
         }
         pushSettings()
+    }
+
+    private func openFolder(_ url: URL) {
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        NSWorkspace.shared.open(url)
     }
 
     @objc private func removeConversation(_ sender: NSMenuItem) {
@@ -1380,6 +1588,8 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
 
     private var timeOfDay: String {
         if let timeOverride { return timeOverride }
+        let fixed = AssistantPrefs.get("timeOfDay")
+        if fixed != "auto" { return fixed }
         let hour = Calendar.current.component(.hour, from: Date())
         return hour < 6 || hour >= 20 ? "밤" : hour < 11 ? "아침" : hour < 17 ? "낮" : "노을"
     }
@@ -1491,13 +1701,20 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
         if let first = folders.first {
             folderButton.title = first.lastPathComponent + (folders.count > 1 ? " 외 \(folders.count - 1)개" : "")
             folderButton.toolTip = "작업 폴더 열기\n" + folders.map(\.path).joined(separator: "\n")
+        } else if let path = activeRepoPath {
+            folderButton.title = repoTitle(path)
+            folderButton.toolTip = "이 대화에서 고칠 레포. 눌러서 바꾸기\n" + path
         } else {
-            folderButton.title = "레토 홈"
-            folderButton.toolTip = "레토 홈 폴더 열기\n" + store.homeURL.path
+            folderButton.title = "레포 자동"
+            folderButton.toolTip = "레토가 대화 내용을 보고 레포를 골라요. 눌러서 직접 고르기"
         }
         if let branch = current?.branch, !folders.isEmpty {
             branchButton.title = branch
             branchButton.toolTip = "브랜치: \(branch)"
+            branchButton.isHidden = false
+        } else if folders.isEmpty, let path = activeRepoPath {
+            branchButton.title = (activeBaseRef.map(baseLabel) ?? defaultBranch(path) ?? "기본 브랜치") + "에서 시작"
+            branchButton.toolTip = "새 브랜치가 갈라질 시작 브랜치. 눌러서 바꾸기"
             branchButton.isHidden = false
         } else {
             branchButton.isHidden = true
@@ -1510,6 +1727,132 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
         let folders = current.map { store.worktrees($0) } ?? []
         if folders.isEmpty { NSWorkspace.shared.open(store.homeURL) }
         else { NSWorkspace.shared.activateFileViewerSelecting(folders) }
+    }
+
+    // MARK: 레포와 시작 브랜치 고르기
+
+    private var activeRepoPath: String? { current != nil ? current?.repoPath : draftRepoPath }
+    private var activeBaseRef: String? { current != nil ? current?.baseRef : draftBaseRef }
+    private var hasWorktree: Bool { current.map { !store.worktrees($0).isEmpty } ?? false }
+    /// 고른 레포 폴더를 옮기거나 지워서 더는 못 찾는 상태. 작업 폴더가 있어도 다시 고를 수 있게 한다.
+    private var repoLost: Bool {
+        guard contextLoaded, let path = activeRepoPath else { return false }
+        return !repos.contains { $0.path == path }
+    }
+    /// 답을 만드는 중에는 이미 넘긴 값과 달라지지 않게 못 바꾼다.
+    private var canPickRepo: Bool { (!hasWorktree || repoLost) && (current == nil || runningConversationId != current?.id) }
+
+    private func repoTitle(_ path: String) -> String {
+        repos.first { $0.path == path }?.slug.split(separator: "/").last.map(String.init)
+            ?? URL(fileURLWithPath: path).lastPathComponent
+    }
+
+    private func baseLabel(_ ref: String) -> String {
+        ref.replacingOccurrences(of: "refs/heads/", with: "").replacingOccurrences(of: "refs/remotes/", with: "")
+    }
+
+    private func branches(_ path: String) -> (defaultName: String?, others: [AssistantBaseBranch]) {
+        guard let git = assistantExecutable("git", searchPath: searchPath),
+              let text = runOrcaProcess(git, ["-C", path] + assistantBranchListArguments, timeout: 3) else { return (nil, []) }
+        return parseAssistantBranches(text)
+    }
+
+    private func defaultBranch(_ path: String) -> String? {
+        if let cached = defaultBranchCache[path] { return cached.isEmpty ? nil : cached }
+        let name = branches(path).defaultName
+        defaultBranchCache[path] = name ?? ""
+        return name
+    }
+
+    /// 작업 폴더가 생긴 뒤에는 Finder 로 열고, 그 전에는 레포를 고른다.
+    @objc private func folderClicked() {
+        if hasWorktree && !repoLost { openCurrentFolder(); return }
+        loadContext()
+        popUp(buildRepoMenu(), from: folderButton)
+    }
+
+    @objc private func branchClicked() {
+        guard !hasWorktree, let path = activeRepoPath else { openCurrentFolder(); return }
+        popUp(buildBaseMenu(path), from: branchButton)
+    }
+
+    private func popUp(_ menu: NSMenu, from button: NSButton) {
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.height + 4), in: button)
+    }
+
+    private func pickItem(_ title: String, _ action: Selector, value: String?, on: Bool) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+        item.target = self
+        item.representedObject = value
+        item.state = on ? .on : .off
+        item.isEnabled = canPickRepo
+        return item
+    }
+
+    private func buildRepoMenu() -> NSMenu {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        menu.addItem(pickItem("자동 (레토가 고름)", #selector(repoPicked(_:)), value: nil, on: activeRepoPath == nil))
+        menu.addItem(.separator())
+        let choices = assistantRepoChoices(repos)
+        let names = Dictionary(grouping: choices, by: \.slug)
+        for repo in choices {
+            // 같은 레포를 두 곳에 받아 뒀으면 폴더 이름으로 구분한다.
+            let twin = (names[repo.slug]?.count ?? 0) > 1
+            let title = repo.slug + (twin ? " (\(URL(fileURLWithPath: repo.path).lastPathComponent))" : "")
+            let item = pickItem(title, #selector(repoPicked(_:)), value: repo.path, on: repo.path == activeRepoPath)
+            item.toolTip = repo.path
+            menu.addItem(item)
+        }
+        if choices.isEmpty {
+            let item = NSMenuItem(title: contextLoaded ? "찾은 개인 레포가 없어요"
+                                    : contextFailed ? "GitHub 로그인을 확인하지 못했어요. 잠시 뒤 다시 눌러 주세요" : "레포 찾는 중", action: nil, keyEquivalent: "")
+            item.isEnabled = false
+            menu.addItem(item)
+        }
+        menu.addItem(.separator())
+        let home = NSMenuItem(title: "레토 홈 폴더 열기", action: #selector(openCurrentFolder), keyEquivalent: "")
+        home.target = self
+        menu.addItem(home)
+        return menu
+    }
+
+    private func buildBaseMenu(_ path: String) -> NSMenu {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        let found = branches(path)
+        let title = found.defaultName.map { "\($0) (기본 브랜치)" } ?? "기본 브랜치"
+        menu.addItem(pickItem(title, #selector(basePicked(_:)), value: nil, on: activeBaseRef == nil))
+        if !found.others.isEmpty { menu.addItem(.separator()) }
+        // 최근에 커밋한 20개까지. 고른 브랜치는 그 밖에 있어도 보인다.
+        for (index, branch) in found.others.enumerated() where index < 20 || branch.ref == activeBaseRef {
+            menu.addItem(pickItem(branch.label, #selector(basePicked(_:)), value: branch.ref, on: branch.ref == activeBaseRef))
+        }
+        return menu
+    }
+
+    @objc private func repoPicked(_ sender: NSMenuItem) {
+        let path = sender.representedObject as? String
+        guard path != activeRepoPath else { return }
+        applyRepo(path: path, base: nil)
+    }
+
+    @objc private func basePicked(_ sender: NSMenuItem) {
+        applyRepo(path: activeRepoPath, base: sender.representedObject as? String)
+    }
+
+    private func applyRepo(path: String?, base: String?) {
+        guard canPickRepo else { return }
+        if var conversation = current {
+            conversation.repoPath = path
+            conversation.baseRef = base
+            update(conversation)
+            reloadConversations()
+        } else {
+            draftRepoPath = path
+            draftBaseRef = base
+        }
+        updateChrome()
     }
 
     private var currentEngine: AssistantEngine { current?.engine ?? draftEngine }
@@ -1622,6 +1965,22 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
 
     private func updatePlaceholder() {
         placeholder.isHidden = !input.string.isEmpty || input.hasMarkedText()
+        guard let suggestion else {
+            placeholder.stringValue = "무엇이든 물어보세요"
+            return
+        }
+        let text = NSMutableAttributedString(string: suggestion, attributes: [
+            .font: roundedFont(13), .foregroundColor: clay(0x806A50)])
+        text.append(NSAttributedString(string: "   Tab", attributes: [
+            .font: roundedFont(10.5), .foregroundColor: clay(0x806A50)]))
+        placeholder.attributedStringValue = text
+    }
+
+    /// 흐리게 보이던 다음 말을 입력칸에 넣는다. 보내지는 않아서 고쳐 쓸 수 있고, 실행 취소도 된다.
+    private func acceptSuggestion() -> Bool {
+        guard let suggestion, input.string.isEmpty, !input.hasMarkedText() else { return false }
+        input.insertText(suggestion, replacementRange: NSRange(location: 0, length: 0))
+        return true
     }
 
     /// 입력칸은 글이 늘면 다섯 줄 남짓까지 자라고, 그 위로는 안에서 스크롤한다.
@@ -1769,6 +2128,10 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
             runner.stop()
             return true
         }
+        if commandSelector == #selector(NSResponder.insertTab(_:)) {
+            // 다음 말이 아직 없어도 빈 입력칸에 안 보이는 탭 글자를 넣지 않는다.
+            return acceptSuggestion() || (input.string.isEmpty && !input.hasMarkedText())
+        }
         guard commandSelector == #selector(NSResponder.insertNewline(_:)) else { return false }
         // 한글 조합 중 엔터는 조합을 끝내는 키라 보내지도 줄을 바꾸지도 않는다.
         if textView.hasMarkedText() { return false }
@@ -1824,6 +2187,10 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
             conversation = store.create(engine: draftEngine)
             conversation.model = AssistantModelDefaults.model(draftEngine)
             conversation.effort = AssistantModelDefaults.effort(draftEngine)
+            conversation.repoPath = draftRepoPath
+            conversation.baseRef = draftBaseRef
+            draftRepoPath = nil
+            draftBaseRef = nil
         }
         let message = text.isEmpty ? "첨부한 파일을 봐 줘." : text
         if conversation.title == "새 대화" { conversation.title = assistantTitle(from: message) }
@@ -1901,7 +2268,34 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
             update(conversation)
         }
         let engine = conversation.engine
-        let instructions = assistantInstructions(owner: owner, repos: repos, memoryPath: store.memoryURL.path)
+        // 레포를 골랐으면 그 레포만 알려 주고, 쓰기 자리도 그 레포만 연다.
+        var repos = self.repos
+        var picked: AssistantRepo?
+        if let path = conversation.repoPath {
+            guard let repo = repos.first(where: { $0.path == path }) else {
+                store.append(AssistantEntry(at: Date().timeIntervalSince1970, role: .error,
+                                            text: contextFailed
+                                                ? "GitHub 로그인을 확인하지 못해서 고른 레포를 열지 못했어요. 터미널에서 `gh auth status` 를 확인한 뒤 다시 보내 주세요."
+                                                : "고른 레포를 찾지 못했어요: \(path)\n입력칸 아래에서 레포를 다시 골라 주세요.",
+                                            engine: engine), to: conversation)
+                finishRun(conversationId: conversation.id)
+                return
+            }
+            picked = repo
+            repos = [repo]
+        }
+        let instructions = assistantInstructions(owner: owner, repos: repos, memoryPath: store.memoryURL.path,
+                                                 options: AssistantPrefs.instructionOptions, pickedRepo: picked)
+        // 이어가는 Codex 대화에는 지시문을 다시 붙이지 않으므로, 레포 설정이 바뀌었을 때만 말 앞에 알린다.
+        var prompt = prompt
+        if conversation.toldRepoPath != picked?.path {
+            if engine == .codex, conversation.engineSessionId != nil {
+                let note = picked.map(assistantPickedRepoNote) ?? assistantAutoRepoNote(repos)
+                prompt = "(레토 창 설정이 바뀜: \(note))\n\n\(prompt)"
+            }
+            conversation.toldRepoPath = picked?.path
+            update(conversation)
+        }
         if engine == .codex { prepareAssistantGitDirs(repos) }
         // 샌드박스는 있는 폴더만 열어 주므로 이 대화의 작업 폴더 자리를 먼저 만든다.
         let worktreesPath = store.worktreesURL(conversation).path
@@ -1909,11 +2303,14 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
         let launch = assistantLaunch(engine: engine, prompt: prompt, sessionId: conversation.engineSessionId,
                                      repos: repos, store: store, instructions: instructions,
                                      model: conversation.model, effort: conversation.effort, attachments: attachments,
-                                     worktreesPath: worktreesPath)
+                                     worktreesPath: worktreesPath, readOnly: AssistantPrefs.get("access") == "read")
         var environment = assistantEnvironment(base: ProcessInfo.processInfo.environment, engine: engine, apiKey: apiKey,
                                                guardDirectory: installAssistantGuards(searchPath: searchPath)?.path)
         environment["RETTO_WORKTREES"] = store.worktreesURL(conversation).path
         environment["RETTO_BRANCH"] = conversation.branch
+        environment["RETTO_REPO"] = picked?.path
+        environment["RETTO_READONLY"] = AssistantPrefs.get("access") == "read" ? "1" : nil
+        environment["RETTO_BASE"] = picked == nil ? nil : conversation.baseRef
         let conversationId = conversation.id
         runner.run(executable: executable, launch: launch, environment: environment,
                    parse: engine == .claude ? parseClaudeStreamLine : parseCodexStreamLine,
@@ -2097,6 +2494,7 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
 
     @objc private func refreshContext() {
         contextLoaded = false
+        contextFailed = false
         updateChrome()
         loadContext(force: true)
     }
@@ -2131,6 +2529,9 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
                                                 defaultEffort: "medium", isDefault: true)]
         if let index = arguments.firstIndex(of: "--time"), index + 1 < arguments.count { timeOverride = arguments[index + 1] }
         if arguments.contains("--home") { showEmpty() }
+        // --repo <폴더> [--base <ref>]: 새 대화에서 레포를 고른 모습.
+        if let index = arguments.firstIndex(of: "--repo"), index + 1 < arguments.count { draftRepoPath = arguments[index + 1] }
+        if let index = arguments.firstIndex(of: "--base"), index + 1 < arguments.count { draftBaseRef = arguments[index + 1] }
         if arguments.contains("--attach") {
             pending = [PendingAttachment(file: URL(fileURLWithPath: "/tmp/회의록-1222.md"), imageData: nil, name: "회의록-1222.md")]
             rebuildAttachRow()
@@ -2154,6 +2555,8 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
         updateChrome()
         applyTimeColors()
         spin(until: { pageReady }, timeout: 15)
+        // --tab: 입력칸에서 Tab 을 누른 모습. 실제 키 처리와 같은 길을 탄다.
+        if arguments.contains("--tab") { input.doCommand(by: #selector(NSResponder.insertTab(_:))) }
         guard pageReady else { return 1 }
         if arguments.contains("--shut") {
             sideShut = true
@@ -2164,6 +2567,13 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
             // 미리보기에는 발바닥 메뉴가 없어 같은 모양의 예시 항목을 넣음.
             if rettoSettingsItems == nil { rettoSettingsItems = { previewRettoSettingsItems() } }
             openSettings()
+            // --settings-at <묶음 id>: 그 묶음까지 내려서 찍음(미리보기 전용, 인자는 영문 id 만).
+            if let index = arguments.firstIndex(of: "--settings-at"), index + 1 < arguments.count,
+               arguments[index + 1].allSatisfy({ $0.isLetter || $0.isNumber }) {
+                let id = arguments[index + 1]
+                spin(until: { false }, timeout: 0.4)
+                web.evaluateJavaScript("var e=document.getElementById('set-\(id)');if(e)document.getElementById('setc').scrollTop=e.offsetTop-12")
+            }
         }
         if arguments.contains("--unread"), let other = conversations.first(where: { $0.id != current?.id }) {
             unread.insert(other.id)
@@ -2208,7 +2618,7 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
 }
 
 /// 예시 대화로 창을 그려 PNG 로 남긴다. 실제 기록은 건드리지 않는다.
-/// `--assistant-preview <png> [--home] [--running] [--typing] [--shut] [--unread] [--slash] [--attach] [--time 밤]`
+/// `--assistant-preview <png> [--home] [--running] [--typing] [--shut] [--unread] [--slash] [--attach] [--tab] [--time 밤] [--repo <폴더>] [--base <ref>]`
 func renderAssistantPreview(to path: String) -> Int32 {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("retto-assistant-preview-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: root) }

@@ -70,6 +70,12 @@ struct AssistantConversation: Codable, Equatable {
     var contextWindow: Int? = nil
     /// 이 대화가 레포를 고칠 때 쓰는 브랜치. 첫 실행 때 제목으로 정하고 바꾸지 않는다.
     var branch: String? = nil
+    /// luxia 가 고른 레포 폴더. 비면 자동(AI 가 대화 내용으로 고름).
+    var repoPath: String? = nil
+    /// 고른 시작 브랜치(전체 ref 이름). 비면 레포의 기본 브랜치.
+    var baseRef: String? = nil
+    /// AI 에게 마지막으로 알린 레포 폴더. 비면 자동. 이어가는 Codex 대화에서 바뀐 것만 다시 알린다.
+    var toldRepoPath: String? = nil
     /// AI 가 실제로 쓴 모델 ID(Claude 시작 줄에서 읽음). 고른 모델(model)과 따로 둔다.
     var confirmedModel: String? = nil
 }
@@ -146,6 +152,12 @@ final class AssistantStore {
         return files.filter { $0.pathExtension == "json" }
             .compactMap { try? JSONDecoder().decode(AssistantConversation.self, from: Data(contentsOf: $0)) }
             .sorted { $0.updatedAt > $1.updatedAt }
+    }
+
+    /// 저장된 최신 대화 정보. 답하는 중에 바뀐 세션 ID, 브랜치를 목록에 남은 옛 값으로 덮지 않으려고 쓴다.
+    func latest(_ conversation: AssistantConversation) -> AssistantConversation {
+        let url = conversationsURL.appendingPathComponent("\(conversation.id).json")
+        return (try? JSONDecoder().decode(AssistantConversation.self, from: Data(contentsOf: url))) ?? conversation
     }
 
     func create(engine: AssistantEngine, now: Date = Date()) -> AssistantConversation {
@@ -331,11 +343,15 @@ struct AssistantRepo: Equatable {
 }
 
 /// 이 맥에서 owner 가 주인인 GitHub 레포 폴더를 찾는다. 자주 쓰는 폴더 두 단계까지만 본다.
-func discoverPersonalRepos(owner: String, home: URL = FileManager.default.homeDirectoryForCurrentUser) -> [AssistantRepo] {
+/// 레포를 찾는 기본 폴더(홈 기준). 설정의 "레포 찾는 폴더"에서 더할 수 있음.
+let assistantDefaultRepoRoots = ["Documents", "Developer", "Projects", "code", "src", "orca/workspaces", "GitHub"]
+
+func discoverPersonalRepos(owner: String, home: URL = FileManager.default.homeDirectoryForCurrentUser,
+                           extraRoots: [String] = []) -> [AssistantRepo] {
     guard !owner.isEmpty else { return [] }
     let fm = FileManager.default
-    let roots = ["Documents", "Developer", "Projects", "code", "src", "orca/workspaces", "GitHub"]
-        .map { home.appendingPathComponent($0) }
+    let roots = assistantDefaultRepoRoots.map { home.appendingPathComponent($0) }
+        + extraRoots.map { URL(fileURLWithPath: $0) }
     var found: [String: AssistantRepo] = [:]
     func visit(_ directory: URL, depth: Int) {
         if let config = gitConfigURL(for: directory),
@@ -356,6 +372,50 @@ func discoverPersonalRepos(owner: String, home: URL = FileManager.default.homeDi
     }
     for root in roots { visit(root, depth: 2) }
     return found.values.sorted { $0.path < $1.path }
+}
+
+/// 고르기 메뉴에 띄울 레포. 같은 레포의 작업 폴더(worktree)들은 하나로 묶고 원래 폴더를 앞세운다.
+func assistantRepoChoices(_ repos: [AssistantRepo]) -> [AssistantRepo] {
+    Dictionary(grouping: repos) { $0.gitDir ?? $0.path }.values
+        .compactMap { group in group.first { $0.gitDir == $0.path + "/.git" } ?? group.first }
+        .sorted { ($0.slug.lowercased(), $0.path) < ($1.slug.lowercased(), $1.path) }
+}
+
+/// 시작 브랜치로 고를 수 있는 브랜치.
+struct AssistantBaseBranch: Equatable {
+    let ref: String
+    let label: String
+}
+
+/// 브랜치 목록을 읽는 git 인자. 최근에 커밋한 것부터.
+let assistantBranchListArguments = ["for-each-ref", "--sort=-committerdate", "--format=%(refname)%09%(symref)",
+                                    "refs/heads", "refs/remotes/origin"]
+
+/// 위 명령의 출력을 기본 브랜치 이름과 나머지 브랜치로 나눈다. 이 맥과 GitHub 에 다 있으면 이 맥 것만 보인다.
+func parseAssistantBranches(_ text: String) -> (defaultName: String?, others: [AssistantBaseBranch]) {
+    let local = "refs/heads/", remote = "refs/remotes/origin/"
+    var refs: [String] = []
+    var defaultName: String?
+    for line in text.split(whereSeparator: \.isNewline) {
+        let parts = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+        if parts[0] == remote + "HEAD" {
+            if parts.count > 1, parts[1].hasPrefix(remote) { defaultName = String(parts[1].dropFirst(remote.count)) }
+        } else {
+            refs.append(parts[0])
+        }
+    }
+    let known = Set(refs)
+    func exists(_ name: String) -> Bool { known.contains(local + name) || known.contains(remote + name) }
+    if defaultName.map(exists) != true { defaultName = ["main", "master"].first(where: exists) }
+    let others = refs.compactMap { ref -> AssistantBaseBranch? in
+        if ref.hasPrefix(local) {
+            let name = String(ref.dropFirst(local.count))
+            return name == defaultName ? nil : AssistantBaseBranch(ref: ref, label: name)
+        }
+        let name = String(ref.dropFirst(remote.count))
+        return name == defaultName || known.contains(local + name) ? nil : AssistantBaseBranch(ref: ref, label: "origin/" + name)
+    }
+    return (defaultName, others)
 }
 
 // MARK: - 실행 환경
@@ -413,7 +473,52 @@ let assistantBlockedCommands = [
     "gh api -X", "gh api --method", "gh gist create", "gh workflow run", "gh secret", "gh label",
 ]
 
-func assistantInstructions(owner: String, repos: [AssistantRepo], memoryPath: String) -> String {
+/// 설정에서 바꾸는 지시문 부분. 기본값은 예전 지시문과 같음.
+struct AssistantInstructionOptions {
+    var readOnly = false
+    var memory = true
+    var picks = true
+    var custom = ""
+}
+
+/// luxia 가 레포를 골랐을 때 AI 에게 알리는 말.
+func assistantPickedRepoNote(_ repo: AssistantRepo) -> String {
+    "luxia 가 이 대화에서 볼 레포로 \(repo.slug) (\(repo.path)) 를 골랐어. 레포를 따로 말하지 않으면 이 레포 이야기야. 고치는 것도 이 레포만 할 수 있어."
+}
+
+/// 레포를 골랐다가 자동으로 돌렸을 때 알리는 말.
+func assistantAutoRepoNote(_ repos: [AssistantRepo]) -> String {
+    "luxia 가 레포 고르기를 자동으로 돌렸어. 앞에서 한 레포만 고칠 수 있다고 한 말은 이제 무시하고, 대화 내용에 맞는 레포를 골라. 고칠 수 있는 레포: "
+        + repos.map { "\($0.slug) (\($0.path))" }.joined(separator: ", ")
+}
+
+func assistantInstructions(owner: String, repos: [AssistantRepo], memoryPath: String,
+                           options: AssistantInstructionOptions = AssistantInstructionOptions(),
+                           pickedRepo: AssistantRepo? = nil) -> String {
+    var text = assistantBaseInstructions(owner: owner, repos: repos, memoryPath: memoryPath)
+    if !options.memory, let range = text.range(of: "\n    기억\n") ?? text.range(of: "\n기억\n") {
+        // 기억 절부터 대답 고르기 절 앞까지 뺌.
+        if let next = text.range(of: "\n대답 고르기\n", range: range.upperBound..<text.endIndex) {
+            text.removeSubrange(range.lowerBound..<next.lowerBound)
+        }
+    }
+    if !options.picks, let range = text.range(of: "\n대답 고르기\n") {
+        text.removeSubrange(range.lowerBound..<text.endIndex)
+    }
+    if options.readOnly {
+        text += "\n\n읽기만 하기\n- 지금은 읽기만 하는 설정이야. 파일을 고치거나 작업 폴더, 커밋을 만들거나 앱을 지우지 말고, 고칠 내용은 말로 설명해."
+    }
+    if let pickedRepo {
+        text += "\n\n이 대화의 레포\n- " + assistantPickedRepoNote(pickedRepo)
+    }
+    let custom = options.custom.trimmingCharacters(in: .whitespacesAndNewlines)
+    if !custom.isEmpty {
+        text += "\n\nluxia 가 덧붙인 지시(위 규칙과 부딪히면 위 규칙을 따라)\n" + custom
+    }
+    return text
+}
+
+private func assistantBaseInstructions(owner: String, repos: [AssistantRepo], memoryPath: String) -> String {
     let repoLines = repos.isEmpty ? "- (이 맥에서 찾은 개인 레포 없음)" : repos.map { "- \($0.slug): \($0.path)" }.joined(separator: "\n")
     return """
     너는 레토(Retto)야. luxia 의 맥 화면 구석에 사는 고양이 비서이고, 레토 앱 안의 대화 창에서만 이야기해.
@@ -425,6 +530,7 @@ func assistantInstructions(owner: String, repos: [AssistantRepo], memoryPath: St
     \(repoLines)
     - 레포를 고칠 땐 원래 폴더를 건드리지 말고, 먼저 `retto-worktree <레포 폴더>` 를 실행해. 이 대화 전용 작업 폴더 경로가 출력돼.
       브랜치는 이 대화 전용(`$RETTO_BRANCH`)이야. 그 폴더 안에서만 파일을 고치고 로컬 커밋해. 같은 레포를 다시 부르면 같은 폴더가 나와.
+      새 브랜치는 레포의 기본 브랜치(보통 main)나 luxia 가 창에서 고른 시작 브랜치에서 갈라져. 어디서 갈라졌는지도 함께 출력돼.
     - 다 고치면 작업 폴더 경로와 브랜치 이름을 알려 줘. 합치기와 push 는 luxia 가 직접 해.
     - 원래 레포 폴더, 그 밖의 폴더, 조직 레포는 읽기만 해. 셸 명령으로도 고치지 마.
     - push, PR 만들기, 머지, 댓글, 이슈, 릴리스처럼 바깥에 남는 일은 하지 마. 필요하면 명령을 보여 주고 luxia 가 직접 하게 해.
@@ -436,6 +542,7 @@ func assistantInstructions(owner: String, repos: [AssistantRepo], memoryPath: St
 
     대답 고르기
     - 답 맨 끝 줄에 luxia 가 이어서 보낼 만한 짧은 말 세 개를 `\(assistantPickMarker) 첫째 | 둘째 | 셋째]]` 한 줄로 붙여. 각각 15자 안, 지금 답에 맞는 말로.
+      첫째는 luxia 가 다음에 보낼 것 같은 말로 골라. 입력칸에 흐리게 미리 보이고 Tab 을 누르면 채워져.
       화면에서는 이 줄이 버튼 세 개로 바뀌어. 이어 갈 게 딱히 없으면 붙이지 마.
     """
 }
@@ -736,7 +843,7 @@ func assistantPrompt(_ text: String, attachments: [String]) -> String {
 func assistantLaunch(engine: AssistantEngine, prompt: String, sessionId: String?,
                      repos: [AssistantRepo], store: AssistantStore, instructions: String,
                      model: String? = nil, effort: String? = nil, attachments: [String] = [],
-                     worktreesPath: String? = nil) -> AssistantLaunch {
+                     worktreesPath: String? = nil, readOnly: Bool = false) -> AssistantLaunch {
     let prompt = assistantPrompt(prompt, attachments: attachments)
     // 원래 레포 폴더는 열지 않는다. 고치는 곳은 비서 폴더 안의 대화 작업 폴더뿐이다.
     // Codex 는 작업 폴더를 만들고 커밋하려면 공용 .git 에 써야 한다. .git 전체가 아니라
@@ -749,7 +856,8 @@ func assistantLaunch(engine: AssistantEngine, prompt: String, sessionId: String?
     case .claude:
         var arguments = ["-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
                          // 열어 둔 폴더 안의 편집만 묻지 않고 한다. 밖은 물을 사람이 없어 거절된다.
-                         "--permission-mode", "acceptEdits",
+                         // 읽기만 설정이면 계획 모드라 파일을 고치지 않는다.
+                         "--permission-mode", readOnly ? "plan" : "acceptEdits",
                          "--append-system-prompt", instructions]
         if let sessionId { arguments += ["--resume", sessionId] }
         if let model, !model.isEmpty { arguments += ["--model", model] }
@@ -765,7 +873,7 @@ func assistantLaunch(engine: AssistantEngine, prompt: String, sessionId: String?
         return AssistantLaunch(arguments: arguments, workingDirectory: store.homeURL.path)
     case .codex:
         let roots = (writable + gitDirs).map { "\"\($0.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\""))\"" }
-        let config = ["sandbox_mode=\"workspace-write\"",
+        let config = [readOnly ? "sandbox_mode=\"read-only\"" : "sandbox_mode=\"workspace-write\"",
                       "approval_policy=\"never\"",
                       // 로그인 셸은 .zprofile 이 PATH 앞에 Homebrew 를 다시 붙여 문지기(git, gh)를 건너뛴다.
                       "allow_login_shell=false",
@@ -807,7 +915,7 @@ func prepareAssistantGitDirs(_ repos: [AssistantRepo]) {
 final class AssistantRunner {
     private var process: Process?
     private(set) var isRunning = false
-    private var stopped = false
+    private(set) var stopped = false
 
     func run(executable: URL, launch: AssistantLaunch, environment: [String: String],
              parse: @escaping (String) -> [AssistantEvent],
@@ -935,11 +1043,24 @@ func assistantFrontMatter(_ text: String) -> [String: String] {
     let lines = text.components(separatedBy: "\n")
     guard lines.first?.trimmingCharacters(in: .whitespaces) == "---" else { return [:] }
     var result: [String: String] = [:]
+    // 여러 줄 값(description: | 또는 >)은 들여 쓴 다음 줄들을 한 줄로 이어 붙임.
+    var blockKey: String?
     for line in lines.dropFirst() {
         if line.trimmingCharacters(in: .whitespaces) == "---" { break }
+        if let key = blockKey, line.hasPrefix(" ") || line.hasPrefix("\t") || line.isEmpty {
+            let part = line.trimmingCharacters(in: .whitespaces)
+            if !part.isEmpty { result[key] = (result[key].map { $0.isEmpty ? "" : $0 + " " } ?? "") + part }
+            continue
+        }
+        blockKey = nil
         guard let colon = line.firstIndex(of: ":"), !line.hasPrefix(" ") else { continue }
         let key = line[..<colon].trimmingCharacters(in: .whitespaces)
         var value = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+        if ["|", ">", "|-", ">-", "|+", ">+"].contains(value) {
+            blockKey = key
+            result[key] = ""
+            continue
+        }
         if value.count >= 2, let first = value.first, first == "\"" || first == "'", value.last == first {
             value = String(value.dropFirst().dropLast())
         }
@@ -1236,16 +1357,30 @@ func assistantGhGuardScript(real: String) -> String {
 
 /// 대화 전용 작업 폴더(worktree)를 만들고 경로를 출력한다. 이미 있으면 경로만.
 /// 폴더 자리(`RETTO_WORKTREES`)와 브랜치(`RETTO_BRANCH`)는 레토가 실행할 때 환경 변수로 넘긴다.
+/// luxia 가 고른 레포(`RETTO_REPO`)와 시작 브랜치(`RETTO_BASE`)도 있으면 넘긴다. 없으면 기본 브랜치에서 시작한다.
 func assistantWorktreeScript(git: String) -> String {
     """
     #!/bin/sh
     # 레토와 대화 전용: 이 대화의 작업 폴더(worktree)를 만들고 경로를 알려 준다.
     GIT=\(shellQuoted(git))
-    if [ -z "$1" ] || [ -z "$RETTO_WORKTREES" ] || [ -z "$RETTO_BRANCH" ]; then
+    if [ -n "$RETTO_READONLY" ]; then
+      echo "지금은 읽기만 하는 설정이라 작업 폴더를 만들지 않아요." >&2
+      exit 1
+    fi
+    repo="${1:-$RETTO_REPO}"
+    if [ -z "$repo" ] || [ -z "$RETTO_WORKTREES" ] || [ -z "$RETTO_BRANCH" ]; then
       echo "쓰는 법: retto-worktree <레포 폴더>" >&2
       exit 2
     fi
-    top=$("$GIT" -C "$1" rev-parse --show-toplevel 2>/dev/null) || { echo "git 레포가 아니에요: $1" >&2; exit 1; }
+    top=$("$GIT" -C "$repo" rev-parse --show-toplevel 2>/dev/null) || { echo "git 레포가 아니에요: $repo" >&2; exit 1; }
+    if [ -n "$RETTO_REPO" ]; then
+      asked=$("$GIT" -C "$top" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)
+      picked=$("$GIT" -C "$RETTO_REPO" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)
+      if [ -z "$picked" ] || [ "$asked" != "$picked" ]; then
+        echo "이 대화는 $RETTO_REPO 레포만 고칠 수 있어요. 다른 레포는 새 대화에서 골라 주세요." >&2
+        exit 1
+      fi
+    fi
     url=$("$GIT" -C "$top" config --get remote.origin.url 2>/dev/null)
     name=$(basename "${url:-$top}" .git)
     # 이름이 같은 다른 레포(a/retto, b/retto)가 같은 폴더를 쓰지 않게 주인 이름을 앞에 붙인다.
@@ -1257,6 +1392,15 @@ func assistantWorktreeScript(git: String) -> String {
     if [ -d "$dest" ]; then
       mine=$("$GIT" -C "$top" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)
       theirs=$("$GIT" -C "$dest" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)
+      if [ -n "$mine" ] && [ -z "$theirs" ]; then
+        # 레포 폴더를 옮기면 작업 폴더가 옛 자리를 가리킨다. 옛 자리가 없어졌고 이 레포에 등록된 폴더일 때 이 폴더의 연결만 고친다.
+        old=$(sed -n 's/^gitdir: //p' "$dest/.git" 2>/dev/null)
+        entry="$mine/worktrees/$(basename "$old")"
+        if [ -n "$old" ] && [ ! -e "$old" ] && [ "$(cat "$entry/gitdir" 2>/dev/null)" = "$(cd "$dest" && pwd -P)/.git" ]; then
+          printf 'gitdir: %s\\n' "$entry" > "$dest/.git"
+        fi
+        theirs=$("$GIT" -C "$dest" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)
+      fi
       if [ -z "$mine" ] || [ "$mine" != "$theirs" ]; then
         echo "작업 폴더 자리($dest)를 다른 레포가 쓰고 있어요." >&2
         exit 1
@@ -1264,11 +1408,46 @@ func assistantWorktreeScript(git: String) -> String {
       echo "$dest"
       exit 0
     fi
+    # Finder 등으로 폴더만 지웠으면 이 자리의 등록만 지운다. 남의 등록은 건드리지 않는다.
+    "$GIT" -C "$top" worktree remove "$dest" >/dev/null 2>&1
     mkdir -p "$RETTO_WORKTREES" || exit 1
-    if "$GIT" -C "$top" show-ref --verify --quiet "refs/heads/$RETTO_BRANCH"; then
-      "$GIT" -C "$top" worktree add "$dest" "$RETTO_BRANCH" >&2 || exit 1
+    # 폴더에 켜져 있던 브랜치가 아니라 고른 브랜치나 기본 브랜치에서 시작한다.
+    base="$RETTO_BASE"
+    problem="시작 브랜치를 찾지 못했어요: $base"
+    if [ -n "$base" ]; then
+      "$GIT" -C "$top" rev-parse --verify --quiet "$base^{commit}" >/dev/null || base=''
     else
-      "$GIT" -C "$top" worktree add -b "$RETTO_BRANCH" "$dest" >&2 || exit 1
+      problem="기본 브랜치를 찾지 못했어요. 창 아래에서 레포와 시작 브랜치를 골라 주세요."
+      main=$("$GIT" -C "$top" symbolic-ref --quiet refs/remotes/origin/HEAD 2>/dev/null)
+      for branch in "${main#refs/remotes/origin/}" main master; do
+        [ -n "$branch" ] || continue
+        here="refs/heads/$branch"
+        there="refs/remotes/origin/$branch"
+        "$GIT" -C "$top" show-ref --verify --quiet "$here" || here=''
+        "$GIT" -C "$top" show-ref --verify --quiet "$there" || there=''
+        base="${here:-$there}"
+        # 둘 다 있으면 이 맥 것이 GitHub 것을 다 담고 있을 때만 이 맥 것을 쓴다.
+        if [ -n "$here" ] && [ -n "$there" ] && ! "$GIT" -C "$top" merge-base --is-ancestor "$there" "$here"; then
+          base="$there"
+        fi
+        [ -n "$base" ] && break
+      done
+    fi
+    mine="refs/heads/$RETTO_BRANCH"
+    # 이 대화 브랜치의 끝 커밋이 다른 브랜치에도 들어 있으면 옮겨도 잃는 커밋이 없다.
+    # push 해 둔 자기 브랜치는 다른 브랜치로 보지 않는다. 옮기면 PR 과 갈라진다.
+    elsewhere=$("$GIT" -C "$top" for-each-ref --contains "$mine" --format='%(refname)' refs/heads refs/remotes 2>/dev/null | grep -vxF -e "$mine" -e "refs/remotes/origin/$RETTO_BRANCH")
+    if "$GIT" -C "$top" show-ref --verify --quiet "$mine" \\
+      && { [ -z "$base" ] || [ -z "$elsewhere" ]; }; then
+      # 이 대화가 만든 커밋이 남아 있으면 버리지 않고 이어 간다.
+      "$GIT" -C "$top" worktree add "$dest" "$RETTO_BRANCH" >&2 || exit 1
+      echo "이 대화 브랜치에 남은 커밋이 있어 시작 브랜치 대신 거기서 이어 가요: $RETTO_BRANCH" >&2
+    else
+      [ -n "$base" ] || { echo "$problem" >&2; exit 1; }
+      # -B: 브랜치 이름만 남아 있고 자기 커밋이 없으면 고른 곳에서 다시 시작한다.
+      # --no-track: push 대상을 정하지 않고, 공용 .git 의 config 에도 쓰지 않는다.
+      "$GIT" -C "$top" worktree add --no-track -B "$RETTO_BRANCH" "$dest" "$base" >&2 || exit 1
+      echo "시작 브랜치: $base" >&2
     fi
     echo "$dest"
 
@@ -1392,12 +1571,14 @@ func runAssistantSelfTest() -> Int32 {
 
     let store = AssistantStore(root: temp.appendingPathComponent("store"))
     var conversation = store.create(engine: .claude)
+    let stale = conversation
     store.append(AssistantEntry(at: 1, role: .user, text: "첫 말", engine: .claude), to: conversation)
     store.append(AssistantEntry(at: 2, role: .assistant, text: "답", engine: .claude), to: conversation)
     conversation.engineSessionId = "abc-1"
     conversation.title = assistantTitle(from: "첫 말\n둘째 줄")
     store.save(conversation)
     let storeOK = store.entries(conversation).map(\.text) == ["첫 말", "답"]
+        && store.latest(stale).engineSessionId == "abc-1"
         && store.list().first?.engineSessionId == "abc-1" && store.list().first?.title == "첫 말"
         && fm.fileExists(atPath: store.memoryURL.path)
 
@@ -1496,6 +1677,16 @@ func runAssistantSelfTest() -> Int32 {
     let branchOK = assistantBranchName(title: "retto 최근 PR 정리!", id: "abcd1234") == "retto/retto-최근-PR-정리-abcd"
         && assistantBranchName(title: "새 대화", id: "abcd1234") == "retto/abcd1234"
         && assistantBranchName(title: "?!", id: "abcd1234") == "retto/abcd1234"
+        && {
+            let parsed = parseAssistantBranches("refs/heads/etc\t\nrefs/remotes/origin/etc\t\nrefs/remotes/origin/fix\t\nrefs/heads/main\t\nrefs/remotes/origin/HEAD\trefs/remotes/origin/main\n")
+            return parsed.defaultName == "main" && parsed.others == [AssistantBaseBranch(ref: "refs/heads/etc", label: "etc"),
+                                                                    AssistantBaseBranch(ref: "refs/remotes/origin/fix", label: "origin/fix")]
+        }()
+        && parseAssistantBranches("refs/heads/work\t\n").defaultName == nil
+        && assistantRepoChoices([AssistantRepo(slug: "o/a", path: "/a-side", gitDir: "/a/.git"),
+                                 AssistantRepo(slug: "o/a", path: "/a", gitDir: "/a/.git")]).map(\.path) == ["/a"]
+        && assistantInstructions(owner: "o", repos: mine, memoryPath: "/m", pickedRepo: mine[0]).contains("이 대화의 레포")
+        && !assistantInstructions(owner: "o", repos: mine, memoryPath: "/m").contains("이 대화의 레포")
     // 작업 폴더 스크립트: 임시 레포에서 만들고, 두 번째는 같은 경로만 돌려주는지 본다. git 이 없으면 건너뛴다.
     var worktreeOK = true
     if let git = assistantExecutable("git", searchPath: assistantSearchPath(inherited: nil)) {
@@ -1517,7 +1708,7 @@ func runAssistantSelfTest() -> Int32 {
             process.waitUntilExit()
             return (process.terminationStatus, String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "")
         }
-        _ = run(git, ["init", "-q", repo.path])
+        _ = run(git, ["init", "-q", "-b", "main", repo.path])
         _ = run(git, ["-C", repo.path, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "init"])
         let script = guardDirectory.appendingPathComponent("retto-worktree")
         try? assistantWorktreeScript(git: git.path).write(to: script, atomically: true, encoding: .utf8)
@@ -1533,7 +1724,64 @@ func runAssistantSelfTest() -> Int32 {
         _ = run(git, ["init", "-q", other.path])
         _ = run(git, ["-C", other.path, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "init"])
         let clash = run(script, [other.path], env: env)
-        worktreeOK = first.0 == 0 && first.1.hasSuffix("/wt-repo") && second.1 == first.1
+        // 시작점: 폴더에 켜진 브랜치가 아니라 기본 브랜치. 고르면 고른 브랜치. 고른 레포가 아니면 거절.
+        func commit(_ message: String) {
+            _ = run(git, ["-C", repo.path, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", message])
+        }
+        func subject(_ path: String) -> String { run(git, ["-C", path, "log", "-1", "--format=%s"]).1 }
+        func start(_ id: String, _ arguments: [String], _ extra: [String: String] = [:]) -> (Int32, String) {
+            run(script, arguments, env: ["RETTO_WORKTREES": temp.appendingPathComponent("wt-\(id)").path,
+                                         "RETTO_BRANCH": "retto/\(id)"].merging(extra) { $1 })
+        }
+        _ = run(git, ["-C", repo.path, "checkout", "-q", "-b", "feature"])
+        commit("feature work")
+        let fromDefault = start("default", [repo.path])
+        let fromPicked = start("picked", [], ["RETTO_REPO": repo.path, "RETTO_BASE": "refs/heads/feature"])
+        let startedAt = [subject(fromDefault.1), subject(fromPicked.1)]
+        let wrongRepo = start("wrong", [other.path], ["RETTO_REPO": repo.path])
+        let goneBase = start("gone", [repo.path], ["RETTO_REPO": repo.path, "RETTO_BASE": "refs/heads/nope"])
+        // GitHub 쪽 main 이 더 앞서 있으면 그쪽에서 시작하고, push 대상은 정하지 않는다.
+        _ = run(git, ["-C", repo.path, "update-ref", "refs/remotes/origin/main", "refs/heads/feature"])
+        let fromRemote = start("remote", [repo.path])
+        let remoteStart = subject(fromRemote.1)
+        // 폴더만 지운 뒤 다시 만들 때: 자기 커밋이 없으면 새로 고른 곳에서, 있으면 그 커밋에서 이어 간다.
+        func again(_ first: (Int32, String), _ id: String, _ base: String) -> String {
+            _ = run(git, ["-C", repo.path, "worktree", "remove", "--force", first.1])
+            return subject(start(id, [repo.path], ["RETTO_REPO": repo.path, "RETTO_BASE": base]).1)
+        }
+        let restarted = again(fromDefault, "default", "refs/heads/feature") == "feature work"
+        _ = run(git, ["-C", fromPicked.1, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "own work"])
+        let kept = again(fromPicked, "picked", "refs/heads/main") == "own work"
+        // push 해 둔 대화 브랜치도 그 커밋에서 이어 간다.
+        _ = run(git, ["-C", repo.path, "update-ref", "refs/remotes/origin/retto/picked", "refs/heads/retto/picked"])
+        let keptPushed = again(fromPicked, "picked", "refs/heads/main") == "own work"
+        // 폴더를 그냥 지워도 다시 만들어지고, 읽기만 설정이면 거절한다.
+        try? fm.removeItem(atPath: fromPicked.1)
+        let readOnlyRefused = start("picked", [repo.path], ["RETTO_READONLY": "1"]).0 == 1 && !fm.fileExists(atPath: fromPicked.1)
+        let recreated = subject(start("picked", [repo.path]).1) == "own work"
+        // 고른 브랜치에서 시작만 하고 자기 커밋이 없으면, 갈라진 다른 브랜치로도 옮겨진다.
+        _ = run(git, ["-C", repo.path, "branch", "side", "main"])
+        _ = run(git, ["-C", repo.path, "checkout", "-q", "side"])
+        commit("side work")
+        let moved = again(fromRemote, "remote", "refs/heads/side") == "side work"
+        let upstream = run(git, ["-C", fromRemote.1, "rev-parse", "--abbrev-ref", "@{upstream}"])
+        // 레포 폴더를 옮긴 뒤에도 같은 작업 폴더를 이어 쓴다.
+        // 레포를 복사만 했으면 원본의 작업 폴더를 가져가지 않는다.
+        let copied = temp.appendingPathComponent("copied/wt-repo")
+        try? fm.createDirectory(at: copied.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? fm.copyItem(at: repo, to: copied)
+        let link = try? String(contentsOfFile: fromPicked.1 + "/.git", encoding: .utf8)
+        let copyRefused = start("picked", [copied.path]).0 == 1
+            && (try? String(contentsOfFile: fromPicked.1 + "/.git", encoding: .utf8)) == link
+        let relocated = temp.appendingPathComponent("moved/wt-repo")
+        try? fm.createDirectory(at: relocated.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? fm.moveItem(at: repo, to: relocated)
+        let afterMove = start("picked", [relocated.path], ["RETTO_REPO": relocated.path])
+        let repaired = afterMove.0 == 0 && afterMove.1 == fromPicked.1 && subject(afterMove.1) == "own work"
+        let baseOK = startedAt == ["init", "feature work"] && restarted && kept && keptPushed && readOnlyRefused && recreated && moved && copyRefused && repaired
+            && wrongRepo.0 == 1 && goneBase.0 == 1
+            && fromRemote.0 == 0 && remoteStart == "feature work" && upstream.0 != 0
+        worktreeOK = baseOK && first.0 == 0 && first.1.hasSuffix("/wt-repo") && second.1 == first.1
             && branch.1 == "retto/selftest-abcd" && missing.0 == 2 && clash.0 == 1
     }
 
@@ -1565,9 +1813,23 @@ func runAssistantSelfTest() -> Int32 {
         && assistantStatusLabel("파일 고치기: README.md") == "파일 고치는 중" && assistantStatusLabel("파일 쓰기") == "파일 고치는 중"
         && assistantStatusLabel("mcp__x__y") == "작업 중"
         && assistantInstructions(owner: "o", repos: [], memoryPath: "/m").contains(assistantPickMarker)
+        && assistantFrontMatter("---\nname: a\ndescription: |\n  첫 줄\n  둘째 줄\nx: y\n---\n")["description"] == "첫 줄 둘째 줄"
+    // 설정에 따른 지시문과 실행 인자
+    var off = AssistantInstructionOptions()
+    off.picks = false
+    off.memory = false
+    off.readOnly = true
+    off.custom = "짧게 답해"
+    let trimmed = assistantInstructions(owner: "o", repos: [], memoryPath: "/m", options: off)
+    let settingsOK = !trimmed.contains(assistantPickMarker) && !trimmed.contains("/m 에") && trimmed.contains("읽기만 하기")
+        && trimmed.hasSuffix("짧게 답해") && trimmed.contains("할 수 있는 것")
+        && assistantLaunch(engine: .claude, prompt: "a", sessionId: nil, repos: [], store: store,
+                           instructions: "x", readOnly: true).arguments.contains("plan")
+        && assistantLaunch(engine: .codex, prompt: "a", sessionId: nil, repos: [], store: store,
+                           instructions: "x", readOnly: true).arguments.contains("sandbox_mode=\"read-only\"")
 
-    let ok = skillOK && branchOK && worktreeOK && claudeOK && codexOK && slugOK && discoveryOK && environmentOK && storeOK && launchOK && guardOK && guardPathOK && extrasOK && pickOK
-    print("{\"assistantPickOK\":\(pickOK),\"assistantSkillOK\":\(skillOK),\"assistantBranchOK\":\(branchOK),\"assistantWorktreeOK\":\(worktreeOK),\"assistantExtrasOK\":\(extrasOK),\"assistantGuardOK\":\(guardOK),\"assistantGuardPathOK\":\(guardPathOK),\"assistantClaudeParseOK\":\(claudeOK),\"assistantCodexParseOK\":\(codexOK),\"assistantSlugOK\":\(slugOK),\"assistantDiscoveryOK\":\(discoveryOK),\"assistantEnvironmentOK\":\(environmentOK),\"assistantStoreOK\":\(storeOK),\"assistantLaunchOK\":\(launchOK),\"ok\":\(ok)}")
+    let ok = skillOK && branchOK && worktreeOK && claudeOK && codexOK && slugOK && discoveryOK && environmentOK && storeOK && launchOK && guardOK && guardPathOK && extrasOK && pickOK && settingsOK
+    print("{\"assistantSettingsOK\":\(settingsOK),\"assistantPickOK\":\(pickOK),\"assistantSkillOK\":\(skillOK),\"assistantBranchOK\":\(branchOK),\"assistantWorktreeOK\":\(worktreeOK),\"assistantExtrasOK\":\(extrasOK),\"assistantGuardOK\":\(guardOK),\"assistantGuardPathOK\":\(guardPathOK),\"assistantClaudeParseOK\":\(claudeOK),\"assistantCodexParseOK\":\(codexOK),\"assistantSlugOK\":\(slugOK),\"assistantDiscoveryOK\":\(discoveryOK),\"assistantEnvironmentOK\":\(environmentOK),\"assistantStoreOK\":\(storeOK),\"assistantLaunchOK\":\(launchOK),\"ok\":\(ok)}")
     return ok ? 0 : 1
 }
 
