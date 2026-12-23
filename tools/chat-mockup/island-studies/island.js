@@ -595,6 +595,10 @@ $("search-input").addEventListener("keydown", (event) => {
 });
 $("motion").addEventListener("change", (event) => { app.classList.toggle("reduce-motion", !event.target.checked); });
 $("popover").addEventListener("keydown", (event) => {
+  if (event.key === "Tab") {
+    closeMenu(true);
+    return;
+  }
   if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
   const items = [...$("popover").querySelectorAll("button:not(:disabled)")];
   if (!items.length) return;
