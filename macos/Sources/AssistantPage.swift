@@ -186,7 +186,7 @@ details ol{list-style:none;margin:7px 0 0 4px;padding:2px 0 2px 16px;border-left
 .snone{padding:40px 0;text-align:center;color:#8A715A;font-size:16px}
 .notime .meta span{display:none}
 .msg.queued .bub{opacity:.55}.msg.queued .meta{opacity:1}.qx{font-size:14px;color:#A0523F;text-decoration:underline;text-underline-offset:3px}
-.chg{align-self:flex-start;min-width:260px;max-width:86%;box-sizing:border-box;margin:4px 0 14px 6px;padding:10px 14px;border-radius:14px;background:#FFFDF6;border:1.5px solid #EADFC6;font-size:15px;color:#5A4129}
+.chgold{margin:4px 0 14px 6px;padding:10px 14px;border-radius:14px;background:#FFFDF6;border:1.5px solid #EADFC6;font-size:15px;color:#5A4129}
 .chg b{display:block;font-weight:650;margin-bottom:4px}.chg ul{margin:0;padding:0 0 0 18px}.chg code{font-size:14px;overflow-wrap:break-word}
 .win[data-t="밤"] .chg{background:#FFFDF6}
 .msg.editing{max-width:100%;width:100%}.msg.editing .bub{width:100%;box-sizing:border-box}
@@ -269,6 +269,10 @@ a.flink{color:inherit;text-decoration:underline;text-decoration-color:#B9A27C;te
 .dlg{position:fixed;inset:0;z-index:60;display:grid;place-items:center;background:rgba(60,40,20,.22)}.dlg[hidden]{display:none}
 .dlgb{width:min(450px,calc(100% - 40px));padding:20px 22px 16px;border-radius:22px;background:#FFFBEC;border:2px solid #EADFC6;box-shadow:0 14px 40px rgba(80,55,30,.3)}.dlgb h2{margin:0 0 6px;font:400 20px Jua,ui-rounded,sans-serif;color:#3F2E1F}.dlgb p{margin:0 0 16px;font-size:16px;color:#5A4129;line-height:1.5}
 .dlgb .bt{display:flex;gap:8px;justify-content:flex-end}.dlgb button{padding:6px 15px;border-radius:12px;background:#F3E8D0;border:1.5px solid #E3D3B2;font-weight:600;color:#4E3524}.dlgb button.go{background:#A9CF86;border-color:#8DB266;color:#2F4A1C}.dlgb button.no{background:#F2B8B5;border-color:#D8928D;color:#5A1F18}
+.chg{align-self:flex-start;width:min(100%,420px);margin:8px 0 0;padding:7px 8px 8px;background:#FFFDF6;border-radius:14px;box-shadow:0 0 0 1.5px #E9DCC0;font-size:14.7px;line-height:20px;box-sizing:border-box}
+.chg p{margin:0 6px 3px;font-size:14px;color:#75604B}.chg button{display:flex;align-items:center;gap:8px;width:100%;height:27px;padding:0 6px;border-radius:8px;color:#4A3827;font-family:inherit}.chg button:hover{background:#F8E2A0}
+.chg b{font-weight:600}.chg span{flex:1;min-width:0;text-align:left;font-size:14px;color:#75604B;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.chg em,.chg i{font:normal 14px ui-monospace,Menlo,monospace;color:#44731F}.chg i{color:#A5432F}
+.me .meta{opacity:0;transition:opacity .2s}.me:hover .meta,.me:focus-within .meta{opacity:1}
 </style>
 <div class="win" id="win" data-t="낮">
  <aside class="side"><div class="pad clay"><div class="sign pickr" role="button" tabindex="0" aria-haspopup="menu" aria-label="레포 고르기, 지금 전체"><b>Retto-Terminal</b></div>
@@ -276,7 +280,7 @@ a.flink{color:inherit;text-decoration:underline;text-decoration-color:#B9A27C;te
   <div class="lhd" id="lhd"></div>
   <nav id="list" aria-label="대화 목록"></nav><p class="none" id="none" hidden>찾는 대화가 없어요</p>
   <div class="find" id="fd" hidden><input id="q" type="search" placeholder="대화 제목으로 찾기" aria-label="대화 찾기"></div>
-  <div class="base"><button class="ico toy clay" style="--c:#FBE9C4" id="set" aria-label="설정" title="설정"><svg class="i" viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg></button><button class="ico toy clay seek" style="--c:#FBE9C4" id="sk" aria-label="대화 찾기" title="대화 찾기" aria-expanded="false"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M15.700 15.700L20 20"/></svg></button><div class="lft"><button id="help" aria-label="단축키와 도움말" title="단축키와 도움말"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.500 9.300a2.600 2.600 0 1 1 3.600 2.500c-.7.300-1.100.8-1.100 1.600M12 16.700v.1"/></svg></button></div></div>
+  <div class="base"><button class="ico toy clay" style="--c:#FBE9C4" id="set" aria-label="설정" title="설정"><svg class="i" viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg></button><button class="ico toy clay seek" style="--c:#FBE9C4" id="sk" aria-label="대화 찾기" title="대화 찾기" aria-expanded="false"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M15.700 15.700L20 20"/></svg></button><div class="lft"><button id="help" aria-label="단축키와 도움말" title="단축키와 도움말"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.500 9.300a2.600 2.600 0 1 1 3.600 2.500c-.7.300-1.100.8-1.100 1.600M12 16.700v.1"/></svg></button><button id="use" aria-label="사용량" title="사용량"><svg viewBox="0 0 24 24"><path d="M4 17a9 9 0 1 1 16 0M12 14l4-5"/></svg></button></div></div>
  </div><div class="sgrip" id="sgrip" role="separator" aria-label="목록 폭" aria-orientation="vertical" tabindex="0"></div></aside>
  <div class="pal" id="pal" role="dialog" aria-label="대화와 명령 찾기" hidden><input id="palq" placeholder="대화 제목, 대화 글, 명령 찾기" aria-label="찾기"><div id="pall"></div></div>
  <section class="main">
@@ -368,7 +372,7 @@ $('list').addEventListener('dragover',e=>{const b=e.target.closest('.rowb[dragga
 $('list').addEventListener('drop',e=>{const b=e.target.closest('.rowb[draggable]');document.querySelectorAll('.dragto').forEach(x=>x.classList.remove('dragto'));if(dragId&&b&&b.dataset.id!==dragId){e.preventDefault();post('pinmove',{id:dragId,before:b.dataset.id})}dragId=null});
 $('list').addEventListener('dragend',()=>{dragId=null;document.querySelectorAll('.dragto').forEach(x=>x.classList.remove('dragto'))});
 document.querySelector('.sign').onclick=()=>post('scope');document.querySelector('.sign').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();post('scope')}};
-$('help').onclick=()=>post('cmd',{c:'keys'});
+$('help').onclick=()=>post('cmd',{c:'keys'});$('use').onclick=()=>post('cmd',{c:'usage'});
 // 목록 자리에서 이름 바꾸기. 바꾸는 중에는 목록을 다시 그리지 않음.
 function rename(id){const b=document.querySelector(`.rowb[data-id="${CSS.escape(id)}"]`);const shut=win.classList.contains('shut');
  const host=!shut&&b?b.querySelector('.nm'):id===(C&&C.id)?$('ttl'):null;if(!host){post('select',{id});return}
@@ -417,7 +421,8 @@ function editLast(m){if(!m)return;const b=m.querySelector('.bub');const raw=b.da
  x.onkeydown=e=>{if(e.isComposing||e.keyCode===229)return;if(e.key==='Escape'){e.preventDefault();e.stopPropagation();chat(C)}else if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();if(x.value.trim())post('redo',{text:x.value})}}}
 // 한 턴에서 바뀐 파일. 작업 줄 "파일 고치기: a, b", "파일 쓰기: a" 에서 경로를 모음.
 function changed(files){if(!files.size)return null;const d=document.createElement('div');d.className='chg';
- d.innerHTML=`<b>바뀐 파일 ${files.size}개</b><ul>${[...files].map(f=>`<li>${fl(f,`<code>${esc(f)}</code>`)}</li>`).join('')}</ul>`;return d}
+ d.innerHTML=`<p>바뀐 파일 ${files.size}개</p>`+[...files].map(([f,c])=>{const name=f.split('/').pop(),dir=f.includes('/')?f.slice(0,f.lastIndexOf('/')):'',x=LINKS[f];
+  return `<button class="chgr${x?' flink':''}"${x?` data-fl="${esc(x.p)}"`:''} title="${esc(f)}"><b>${esc(name)}</b><span>${esc(dir)}</span>${c.a?`<em>+${c.a}</em>`:''}${c.d?`<i>-${c.d}</i>`:''}</button>`}).join('');return d}
 // 경로를 앱이 확인한 실제 파일이면 링크로. 표(LINKS)에 없는 경로는 글 그대로.
 let LINKS={};
 const fl=(t,h)=>{const x=LINKS[t]||LINKS[String(t).trim()];return x?`<a href="#" class="flink" data-fl="${esc(x.p)}">${h}</a>`:h};
@@ -448,10 +453,10 @@ function chat(d){
  const liveOnEntry=d.running&&nowIdx>=0;
  const stopErrors=[];let group=[];
  const flushGroup=()=>{if(!group.length)return;col.append(work(group,group[0].i,group[0].i<prev));group=[]};
- let files=new Set();
- const flushFiles=()=>{const c=changed(files);if(c)col.append(c);files=new Set()};
+ let files=new Map();
+ const flushFiles=()=>{const c=changed(files);if(c)col.append(c);files=new Map()};
  E.forEach((e,i)=>{if(e.r==='out')return;if(e.r!=='tool')flushGroup();const old=i<prev;
-  if(e.r==='tool'){group.push({e,i,outs:outs[i]||[]});const m=/^파일 (고치기|쓰기)\s*:\s*(.+)$/.exec(e.x||'');if(m)m[2].split(', ').forEach(f=>f.trim()&&files.add(f.trim()))}
+  if(e.r==='tool'){group.push({e,i,outs:outs[i]||[]});const m=/^파일 (고치기|쓰기)\s*:\s*(.+)$/.exec(e.x||'');if(m){const ls=String(e.d||'').split('\n'),a=ls.filter(x=>x.startsWith('+ ')).length,dl=ls.filter(x=>x.startsWith('- ')).length,fs=m[2].split(', ').map(f=>f.trim()).filter(Boolean);fs.forEach(f=>{const o=files.get(f)||{a:0,d:0};if(fs.length===1){o.a+=a;o.d+=dl}files.set(f,o)})}}
   else if(e.r==='me'){flushGroup();flushFiles();col.append(bubble(e,i,{old,lastMe:i===U&&!d.running}))}
   else if(e.r==='ai'){const isNow=i===nowIdx;const b=bubble(e,i,{now:isNow,old:old||(isNow&&hadLive),done:isNow&&!d.running&&hadLive,
     retry:isNow&&!d.running,tag:!isNow?'':liveOnEntry?L.state:stopped?'멈췄어요':'완료',cls:isNow&&liveOnEntry?'go':isNow&&stopped?'no':''});if(isNow&&liveOnEntry)b.id='live';col.append(b)}
@@ -480,6 +485,7 @@ function live(d){if(L.text.startsWith(d.text))shown=Math.min(shown,d.text.length
 
 col.addEventListener('click',e=>{const t=e.target,lv=$('live');
  if(lv&&lv.contains(t)&&L.text&&shown<L.text.length){shown=L.text.length;paintLive()}
+ const cr=t.closest('button.chgr.flink');if(cr){e.preventDefault();hideHov();if(e.metaKey)post('way',{p:cr.dataset.fl,w:'web'});else{openSide(cr.dataset.fl);pview='diff';drawPane()}return}
  const fa=t.closest('a.flink');if(fa){e.preventDefault();hideHov();if(e.metaKey)post('way',{p:fa.dataset.fl,w:'web'});else openSide(fa.dataset.fl);return}
  const a=t.closest('a[data-href]');if(a){e.preventDefault();hideHov();if(e.metaKey)post('link',{url:a.dataset.href});else openSide(a.dataset.href);return}
  const q=t.closest('[data-q]');if(q){post('send',{text:q.dataset.q});return}

@@ -1105,6 +1105,7 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
             case "new": newConversation()
             case "settings": openSettings()
             case "fold": toggleSidebar()
+            case "usage": showUsage()
             case "showquiet":
                 AssistantPrefs.set("listHide", "off")
                 pushList()
