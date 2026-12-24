@@ -839,6 +839,8 @@ final class AssistantActiveRun {
     /// 사람이 멈췄는지, 멈춘 뒤에도 이어서 보낼 말을 붙잡지 않을지("지금 보내기").
     var stoppedByUser = false
     var keepQueue = false
+    /// Claude 가 허용 목록 밖의 일을 하기 전에 물은 것(요청 id, 도구, 입력 JSON, 설명). 앞에서부터 하나씩 카드로 보임.
+    var permissions: [(id: String, tool: String, input: String, summary: String)] = []
 }
 
 // MARK: - 창
@@ -1583,6 +1585,11 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
             sendQuick(text)
         case "ask":
             guard let id = message["id"] as? String, let answer = AssistantAskAnswer(rawValue: message["v"] as? String ?? "") else { return }
+            if id.hasPrefix("perm:") {
+                let parts = id.dropFirst(5).split(separator: ":", maxSplits: 1).map(String.init)
+                if parts.count == 2 { answerPermission(parts[1], conversationId: parts[0], allow: answer != .no) }
+                return
+            }
             currentRun?.broker?.answer(id, answer)
         case "copy":
             guard let text = message["text"] as? String else { return }
@@ -4352,10 +4359,21 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         }
         let instructions = assistantInstructions(owner: owner, repos: repos, memoryPath: store.memoryURL.path,
                                                  options: AssistantPrefs.instructionOptions, pickedRepo: picked)
-        // 이어가는 Codex 대화에는 지시문을 다시 붙이지 않으므로, 레포 설정이 바뀌었을 때만 말 앞에 알린다.
+        // 이어가는 Codex 대화에는 지시문을 다시 붙이지 않으므로, 지시문이 바뀌었으면 다음 말 앞에 한 번 붙인다.
         var prompt = carryPrefix(conversation) + prompt
+        var toldAll = false
+        if engine == .codex {
+            if conversation.engineSessionId != nil, let note = assistantCodexInstructionNote(instructions: instructions, told: conversation.toldInstructions) {
+                prompt = note + prompt
+                toldAll = true
+            }
+            if conversation.toldInstructions != assistantInstructionStamp(instructions) {
+                conversation.toldInstructions = assistantInstructionStamp(instructions)
+                update(conversation)
+            }
+        }
         if conversation.toldRepoPath != picked?.path {
-            if engine == .codex, conversation.engineSessionId != nil {
+            if engine == .codex, conversation.engineSessionId != nil, !toldAll {
                 let note = picked.map(assistantPickedRepoNote) ?? assistantAutoRepoNote(repos)
                 prompt = "(레토 창 설정이 바뀜: \(note))\n\n\(prompt)"
             }
@@ -4431,7 +4449,73 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
     }
 
     /// 허락 카드가 뜨거나 없어질 때.
+    // MARK: 허락 묻기(Claude)
+
+    /// Claude 가 허용 목록 밖의 일을 묻으면 카드로 보임. 금지 명령은 카드 없이 거절.
+    private func askPermission(_ id: String, tool: String, input: String, summary: String, conversationId: String) {
+        guard let run = runs[conversationId] else { return }
+        if tool == "Bash", let data = input.data(using: .utf8),
+           let command = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["command"] as? String {
+            let parts = command.components(separatedBy: CharacterSet(charactersIn: ";&|\n")).map { $0.trimmingCharacters(in: .whitespaces) }
+            if parts.contains(where: { part in assistantBlockedCommands.contains { part.hasPrefix($0) } }) {
+                run.runner.respond(id, allow: false, input: input, message: "레토에서 막아 둔 명령이에요. retto-run 으로 허락을 받아 주세요.")
+                return
+            }
+        }
+        // 카드로도 열지 않는 자리(retto-run 과 같은 위치 규칙): 홈의 숨은 폴더와 파일, 라이브러리, 응용 프로그램, git 내부, 홈 밖.
+        if let path = (input.data(using: .utf8).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] })?["file_path"] as? String
+            ?? (input.data(using: .utf8).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] })?["notebook_path"] as? String {
+            var checker = AssistantAskChecker()
+            checker.ownFolders = [store.homeURL.path] + (conversation(conversationId).map { [store.worktreesURL($0).path] } ?? [])
+            if !checker.allowsCardWrite(path) {
+                run.runner.respond(id, allow: false, input: input, message: "열쇠, 설정, git 내부, 시스템 폴더는 레토에서 고치지 않아요. luxia 에게 직접 해 달라고 해 주세요.")
+                return
+            }
+        }
+        run.permissions.append((id, tool, input, summary))
+        if run.ask == nil { showNextPermission(conversationId) }
+    }
+
+    private func showNextPermission(_ conversationId: String) {
+        guard let run = runs[conversationId], let first = run.permissions.first else { return }
+        let (title, command) = permissionText(tool: first.tool, input: first.input)
+        let plan = AssistantAskPlan(title: title, command: command, details: [], alwaysScope: nil,
+                                    action: .process(name: first.tool, arguments: [], directory: ""))
+        showAsk(AssistantAsk(id: "perm:\(conversationId):" + first.id, why: first.summary, plan: plan), conversationId: conversationId)
+    }
+
+    /// 카드 제목과 보일 내용. 명령은 그대로, 그 밖의 도구는 입력 전체를 보기 좋게.
+    private func permissionText(tool: String, input: String) -> (String, String) {
+        let object = input.data(using: .utf8).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+        let pretty = (try? JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]))
+            .flatMap { String(data: $0, encoding: .utf8) } ?? input
+        if tool == "Bash", let command = object["command"] as? String { return ("이 명령을 실행할까요?", command) }
+        if tool.hasPrefix("mcp__") {
+            let parts = tool.components(separatedBy: "__")
+            let place = parts.count > 1 ? parts[1].replacingOccurrences(of: "claude_ai_", with: "") : tool
+            return ("\(place) 에 이 일을 할까요?", (parts.last ?? tool) + "\n" + pretty)
+        }
+        if let path = object["file_path"] as? String { return ("\(tool) 로 이 파일을 바꿀까요?", path + "\n" + pretty) }
+        return ("\(tool) 을 써도 될까요?", pretty)
+    }
+
+    private func answerPermission(_ id: String, conversationId: String, allow: Bool) {
+        guard let run = runs[conversationId], let index = run.permissions.firstIndex(where: { $0.id == id }) else { return }
+        let item = run.permissions.remove(at: index)
+        run.runner.respond(id, allow: allow, input: item.input)
+        // 허용, 거절을 대화에 남김(retto-run 카드와 같이).
+        if let conversation = conversation(conversationId) {
+            notice((allow ? "허용함: " : "거절함: ") + permissionText(tool: item.tool, input: item.input).0, role: .notice, conversation: conversation)
+        }
+        showAsk(nil, conversationId: conversationId)
+    }
+
     private func showAsk(_ next: AssistantAsk?, conversationId: String) {
+        // 다른 카드가 닫혔는데 기다리는 허락 묻기가 있으면 그것을 보임.
+        if next == nil, let run = runs[conversationId], !run.permissions.isEmpty {
+            showNextPermission(conversationId)
+            return
+        }
         runs[conversationId]?.ask = next
         setLiveState(next == nil ? "명령 실행 중" : "허락 기다리는 중", conversationId: conversationId)
         pushList()
@@ -4586,6 +4670,8 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
             }
             appendEntry(AssistantEntry(at: now, role: .error, text: message, engine: conversation.engine),
                         conversation: conversation)
+        case .permission(let id, let tool, let input, let summary):
+            askPermission(id, tool: tool, input: input, summary: summary, conversationId: conversationId)
         case .context(let used, let window):
             if let used { conversation.contextUsed = used }
             if let window { conversation.contextWindow = window }
@@ -5224,7 +5310,8 @@ extension AssistantWindow {
         try? FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
         let script = """
         #!/bin/sh
-        printf '%s\\n' "$@" > '\(seen.path)'
+        # 말은 stream-json 첫 줄로도 옴(허락 묻기를 받으려고). 인자와 함께 적음.
+        { printf '%s\\n' "$@"; head -n 1; } > '\(seen.path)'
         id="s-$$"
         [ -e '\(store.root.path)/slow' ] && sleep 20
         [ -e '\(store.root.path)/broken' ] && { echo '{"type":"result","subtype":"error","is_error":true,"result":"No conversation found"}'; exit 1; }

@@ -105,6 +105,8 @@ struct AssistantConversation: Codable, Equatable {
     var workspace: String? = nil
     /// 작업 폴더 묶음 열쇠: 주인 대화 id.
     var workspaceKey: String { workspace ?? id }
+    /// 이 Codex 대화에 마지막으로 알린 지시문의 지문. 바뀌면 다음 말 앞에 새 지시문을 한 번 붙임.
+    var toldInstructions: String? = nil
     /// 갈라져 나온 원래 대화.
     var forkedFrom: String? = nil
     /// 첫 말을 보낼 때 이 Claude 세션을 복사해 이어 감(원래 세션은 그대로).
@@ -884,6 +886,8 @@ enum AssistantEvent: Equatable {
     case failure(String)
     /// 대화 길이(토큰)와 모델 한도. 모르는 쪽은 nil.
     case context(used: Int?, window: Int?)
+    /// 허용 목록 밖의 일을 하기 전에 묻는 것(Claude stream-json). input 은 도구 입력 JSON.
+    case permission(id: String, tool: String, input: String, summary: String)
 }
 
 private func jsonObject(_ line: String) -> [String: Any]? {
@@ -974,6 +978,13 @@ private func claudeToolResultText(_ content: Any?) -> String {
 /// `claude -p --output-format stream-json --verbose` 한 줄을 사건으로 바꾼다.
 func parseClaudeStreamLine(_ line: String) -> [AssistantEvent] {
     guard let object = jsonObject(line), let type = object["type"] as? String else { return [] }
+    if type == "control_request", let id = object["request_id"] as? String,
+       let request = object["request"] as? [String: Any], request["subtype"] as? String == "can_use_tool" {
+        let tool = request["tool_name"] as? String ?? "?"
+        let input = (request["input"] as? [String: Any]).flatMap { try? JSONSerialization.data(withJSONObject: $0, options: [.sortedKeys]) }
+            .flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+        return [.permission(id: id, tool: tool, input: input, summary: request["description"] as? String ?? request["display_name"] as? String ?? tool)]
+    }
     // 하위 작업(Task)이 안에서 한 말은 레토 답이 아니라 건너뛴다.
     if let parent = object["parent_tool_use_id"], !(parent is NSNull) { return [] }
     switch type {
@@ -1098,6 +1109,49 @@ func parseCodexStreamLine(_ line: String) -> [AssistantEvent] {
 struct AssistantLaunch: Equatable {
     var arguments: [String]
     var workingDirectory: String
+    /// 표준 입력으로 먼저 보낼 한 줄(Claude stream-json 입력). 있으면 입력을 열어 두고 허락 답도 이리로 보냄.
+    var input: String? = nil
+}
+
+/// 레토 대화에서 카드로 물을 연결 도구 쓰기. ~/.claude/settings.json 의 허용 목록에서 쓰기로 보이는 MCP 도구를 고름.
+/// 읽기(get, list, search, read 등이 든 이름)는 그대로 바로 함. 레토 실행에만 "ask" 규칙으로 덮고 설정 파일은 고치지 않음.
+func assistantExternalWriteRules(settings: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/settings.json")) -> [String] {
+    guard let data = try? Data(contentsOf: settings),
+          let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+          let allow = (object["permissions"] as? [String: Any])?["allow"] as? [String] else { return [] }
+    let write: Set<String> = ["generate", "use", "respond", "upsert", "append", "import", "deploy", "create", "update", "delete", "remove", "send", "post", "write", "edit", "move", "add", "upload",
+                              "publish", "archive", "comment", "schedule", "set", "merge", "close", "execute", "insert", "reply",
+                              "react", "invite", "rename", "restore", "duplicate", "complete", "resolve", "cancel", "draft",
+                              "push", "fork", "trigger", "dismiss", "mark", "label", "save", "convert", "apply", "enable",
+                              "disable", "transfer", "submit", "share", "assign", "approve", "reject", "run"]
+    let read: Set<String> = ["get", "list", "search", "read", "fetch", "query", "describe", "explain", "analyze", "find", "view", "check", "status"]
+    // 서버 전체를 연 규칙(mcp__x, mcp__x__*)은 도구 이름을 몰라 서버 전체를 물음(읽기도 카드).
+    let servers = allow.filter { $0.hasPrefix("mcp__") && !$0.contains("(") && ($0.components(separatedBy: "__").count == 2 || $0.hasSuffix("__*")) }
+        .map { $0.hasSuffix("__*") ? String($0.dropLast(3)) : $0 }
+    return servers + allow.filter { rule in
+        guard rule.hasPrefix("mcp__"), !rule.contains("("), !rule.hasSuffix("*"), rule.components(separatedBy: "__").count >= 3 else { return false }
+        let tool = rule.components(separatedBy: "__").dropFirst(2).joined(separator: "__")
+        // 낱말로 나눔: _ - 와 대문자 경계.
+        let spaced = tool.replacingOccurrences(of: "([a-z])([A-Z])", with: "$1 $2", options: .regularExpression)
+        // 읽기 낱말이 첫 쓰기 낱말보다 앞에 있으면 읽기로 봄(get_draft 는 읽기, create_view 는 쓰기).
+        let list = spaced.lowercased().split { "_- ".contains($0) }.map(String.init)
+        guard let firstWrite = list.firstIndex(where: { write.contains($0) }) else { return false }
+        return !list[..<firstWrite].contains { read.contains($0) }
+    }
+}
+
+/// 이어가는 Codex 대화에 바뀐 지시문을 알릴지. 지시문 지문이 마지막으로 알린 것과 다르면 다음 말 앞에 한 번 붙임.
+func assistantInstructionStamp(_ instructions: String) -> String {
+    var hash: UInt64 = 0xcbf29ce484222325
+    // 다른 세션 기억 목록(자주 바뀜)은 지문에서 뺌. 그 때문에 지시문을 매번 다시 붙이지 않게.
+    let steady = instructions.split(separator: "\n", omittingEmptySubsequences: false).filter { !$0.contains("/.claude/projects/") }.joined(separator: "\n")
+    for byte in steady.utf8 { hash = (hash ^ UInt64(byte)) &* 0x100000001b3 }
+    return String(hash, radix: 16)
+}
+
+func assistantCodexInstructionNote(instructions: String, told: String?) -> String? {
+    told == assistantInstructionStamp(instructions) ? nil
+        : "(레토 지시문이 바뀌었어. 앞의 지시문 대신 아래를 따라 줘.)\n\n\(instructions)\n\n---\n\n"
 }
 
 /// 엔진별 실행 인자. 이어가기 세션이 있으면 같은 대화를 잇는다.
@@ -1141,9 +1195,21 @@ func assistantLaunch(engine: AssistantEngine, prompt: String, sessionId: String?
             + (readOnly ? assistantReadOnlyCommands.map { "Bash(\($0):*)" } : ["Bash"])
             + ["Skill", "Agent", "Task"]
         arguments += ["--disallowedTools"] + assistantBlockedCommands.map { "Bash(\($0):*)" }
-        // 말은 맨 뒤 -- 다음에 둔다. "- 항목" 처럼 - 로 시작하는 말을 옵션으로 읽지 않고, 여러 값을 받는 옵션에 먹히지도 않는다.
-        arguments += ["--", prompt]
-        return AssistantLaunch(arguments: arguments, workingDirectory: store.homeURL.path)
+        if readOnly {
+            // 읽기만: 물을 일은 묻지 않고 거절(예전과 같음).
+            // 말은 맨 뒤 -- 다음에 둔다. "- 항목" 처럼 - 로 시작하는 말을 옵션으로 읽지 않고, 여러 값을 받는 옵션에 먹히지도 않는다.
+            arguments += ["--", prompt]
+            return AssistantLaunch(arguments: arguments, workingDirectory: store.homeURL.path)
+        }
+        // 허용 목록 밖의 일은 레토 앱이 받아 허락 카드로 물음(stream-json 입력과 stdio 허락 묻기).
+        // 연결 도구의 바깥 쓰기는 사용자 설정에서 허용돼 있어도 레토에서만 "ask" 로 덮어 카드를 거침.
+        arguments += ["--input-format", "stream-json", "--permission-prompt-tool", "stdio"]
+        let ask = assistantExternalWriteRules()
+        if !ask.isEmpty, let data = try? JSONSerialization.data(withJSONObject: ["permissions": ["ask": ask]]),
+           let json = String(data: data, encoding: .utf8) { arguments += ["--settings", json] }
+        let message: [String: Any] = ["type": "user", "message": ["role": "user", "content": prompt]]
+        let input = (try? JSONSerialization.data(withJSONObject: message)).flatMap { String(data: $0, encoding: .utf8) }
+        return AssistantLaunch(arguments: arguments, workingDirectory: store.homeURL.path, input: input)
     case .codex:
         // 레포의 .git 은 열지 않는다. 작업 폴더의 git 쓰기는 문지기가 레토 앱에 넘긴다(AssistantOwnGit).
         let config = ["approval_policy=\"never\"",
@@ -1177,6 +1243,25 @@ func assistantOwnGit(codex: URL, repos: [AssistantRepo], store: AssistantStore, 
 /// AI 한 턴을 돌린다. 사건은 메인 스레드로 넘긴다.
 final class AssistantRunner {
     private var process: Process?
+    /// stream-json 입력 통로. 허락 답을 쓰고, 답이 끝나면 닫음.
+    private var input: FileHandle?
+
+    /// 허락 묻기에 답함. allow 면 받은 입력 그대로 실행, 아니면 message 와 함께 거절.
+    func respond(_ id: String, allow: Bool, input json: String, message: String = "luxia 가 허용하지 않았어요") {
+        guard let input else { return }
+        let original = (json.data(using: .utf8)).flatMap { try? JSONSerialization.jsonObject(with: $0) } ?? [String: Any]()
+        let answer: [String: Any] = allow ? ["behavior": "allow", "updatedInput": original] : ["behavior": "deny", "message": message]
+        let line: [String: Any] = ["type": "control_response", "response": ["subtype": "success", "request_id": id, "response": answer]]
+        guard var data = try? JSONSerialization.data(withJSONObject: line) else { return }
+        data.append(0x0A)
+        try? input.write(contentsOf: data)
+    }
+
+    /// 입력을 닫아 더 보낼 말이 없다고 알림(stream-json 은 입력이 닫혀야 끝남).
+    func closeInput() {
+        try? input?.close()
+        input = nil
+    }
     private(set) var isRunning = false
     private(set) var stopped = false
 
@@ -1188,7 +1273,9 @@ final class AssistantRunner {
         process.arguments = launch.arguments
         process.currentDirectoryURL = URL(fileURLWithPath: launch.workingDirectory)
         process.environment = environment
-        process.standardInput = FileHandle.nullDevice
+        var inputPipe: Pipe?
+        if launch.input != nil { inputPipe = Pipe(); process.standardInput = inputPipe } else { process.standardInput = FileHandle.nullDevice }
+        input = inputPipe?.fileHandleForWriting
         let output = Pipe()
         let errors = Pipe()
         process.standardOutput = output
@@ -1227,6 +1314,7 @@ final class AssistantRunner {
                 }
                 self.isRunning = false
                 self.process = nil
+                self.closeInput()
                 onExit()
             }
         }
@@ -1255,8 +1343,8 @@ final class AssistantRunner {
                     buffer.removeSubrange(buffer.startIndex...newline)
                     guard let line = String(data: lineData, encoding: .utf8) else { continue }
                     for event in parse(line) {
-                        if case .done = event { finished = true }
-                        if case .failure = event { finished = true }
+                        if case .done = event { finished = true; DispatchQueue.main.async { [weak self] in self?.closeInput() } }
+                        if case .failure = event { finished = true; DispatchQueue.main.async { [weak self] in self?.closeInput() } }
                         DispatchQueue.main.async { onEvent(event) }
                     }
                 }
@@ -1271,6 +1359,12 @@ final class AssistantRunner {
 
         do {
             try process.run()
+            if let first = launch.input, var data = first.data(using: .utf8), let handle = inputPipe?.fileHandleForWriting {
+                data.append(0x0A)
+                // 긴 말은 파이프를 채워 막힐 수 있어 뒤에서 씀. 먼저 끝나도 앱이 꺼지지 않게 SIGPIPE 는 무시.
+                signal(SIGPIPE, SIG_IGN)
+                DispatchQueue.global(qos: .userInitiated).async { try? handle.write(contentsOf: data) }
+            }
         } catch {
             queue.sync { ended = true }
             output.fileHandleForReading.readabilityHandler = nil
@@ -1285,6 +1379,7 @@ final class AssistantRunner {
     func stop() {
         guard let process, process.isRunning else { return }
         stopped = true
+        closeInput()
         process.interrupt()
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak process] in
             if process?.isRunning == true { process?.terminate() }
@@ -1996,7 +2091,8 @@ func runAssistantSelfTest() -> Int32 {
         && codexFirst.arguments.last?.hasPrefix("지시") == true && !codexFirst.arguments.contains("resume")
         && codexNext.arguments.prefix(3) == ["exec", "resume", "t-1"] && codexNext.arguments.last == "안녕"
         && !codexFirst.arguments.contains { $0.contains("writable_roots") && $0.contains("/tmp/mine") }
-        && claudeLaunch.arguments.suffix(2) == ["--", "안녕"]
+        // 말은 인자가 아니라 stream-json 입력으로 감(허락 묻기를 받으려고).
+        && claudeLaunch.input?.contains(#""content":"안녕""#) == true && !claudeLaunch.arguments.contains("안녕")
 
     // 문지기: 진짜 명령 자리에 /bin/echo 를 두고 막을 것과 넘길 것을 나눠 본다.
     let guardDirectory = temp.appendingPathComponent("guard")
@@ -2262,6 +2358,48 @@ func runAssistantSelfTest() -> Int32 {
             return picked == ["d", "c", "b"] && assistantSharedMemoryIndexes(home: temp.appendingPathComponent("none")).isEmpty
         }()
         && trimmed.contains("브라우저는 읽기만")
+        && {
+            // 연결 도구 쓰기 고르기, 허락 묻기 해석, 실행 인자, 이어가는 Codex 지시문 알림.
+            let file = temp.appendingPathComponent("perm-settings.json")
+            try? #"{"permissions":{"allow":["mcp__notion__notion-update-page","mcp__notion__notion-fetch","mcp__github__list_pull_requests","mcp__github__create_pull_request","Bash(ls:*)","mcp__chainshift__getMyCreditBalance","mcp__github__pull_request_read","mcp__figma__use_figma","mcp__figma__generate_diagram","mcp__x__create_view","mcp__gmail__get_draft","mcp__whole"]}}"#
+                .write(to: file, atomically: true, encoding: .utf8)
+            let rules = assistantExternalWriteRules(settings: file)
+            let line = #"{"type":"control_request","request_id":"r1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"ls"},"description":"목록 보기"}}"#
+            let parsed = parseClaudeStreamLine(line)
+            let open = assistantLaunch(engine: .claude, prompt: "a", sessionId: nil, repos: [], store: store, instructions: "x")
+            let closed = assistantLaunch(engine: .claude, prompt: "a", sessionId: nil, repos: [], store: store, instructions: "x", readOnly: true)
+            let first = assistantCodexInstructionNote(instructions: "지시 1", told: nil)
+            let same = assistantCodexInstructionNote(instructions: "지시 1", told: assistantInstructionStamp("지시 1"))
+            let changed = assistantCodexInstructionNote(instructions: "지시 2", told: assistantInstructionStamp("지시 1"))
+            return rules == ["mcp__whole", "mcp__notion__notion-update-page", "mcp__github__create_pull_request", "mcp__figma__use_figma",
+                             "mcp__figma__generate_diagram", "mcp__x__create_view"]
+                && assistantInstructionStamp("가\n  - /Users/a/.claude/projects/p/memory/MEMORY.md") == assistantInstructionStamp("가\n  - /Users/a/.claude/projects/q/memory/MEMORY.md")
+                && parsed == [.permission(id: "r1", tool: "Bash", input: #"{"command":"ls"}"#, summary: "목록 보기")]
+                && open.arguments.contains("--permission-prompt-tool") && open.input?.contains(#""content":"a""#) == true && !open.arguments.contains("--")
+                && !closed.arguments.contains("--permission-prompt-tool") && closed.input == nil
+                && first?.contains("지시 1") == true && same == nil && changed?.contains("지시 2") == true
+                && {
+                    // 카드로 열 파일 자리: 대소문자, 아직 없는 파일의 링크, 홈 숨은 파일, 홈 밖.
+                    let home = temp.appendingPathComponent("card-home")
+                    for name in ["Documents/a", ".ssh"] { try? fm.createDirectory(at: home.appendingPathComponent(name), withIntermediateDirectories: true) }
+                    let link = temp.appendingPathComponent("card-link")
+                    try? fm.createSymbolicLink(at: link, withDestinationURL: home.appendingPathComponent(".ssh"))
+                    var checker = AssistantAskChecker()
+                    checker.home = home.path
+                    try? "k".write(to: home.appendingPathComponent(".ssh/authorized_keys"), atomically: true, encoding: .utf8)
+                    try? fm.createSymbolicLink(at: home.appendingPathComponent("Documents/a/k"), withDestinationURL: home.appendingPathComponent(".ssh/authorized_keys"))
+                    var own = checker
+                    own.ownFolders = [home.appendingPathComponent("Documents/a").path]
+                    return checker.allowsCardWrite(home.path + "/Documents/a/new.txt")
+                        && !checker.allowsCardWrite(home.path + "/Documents/a/k")
+                        && !own.allowsCardWrite(home.path + "/Documents/a/.git/config")
+                        && !checker.allowsCardWrite(home.path + "/.SSH/authorized_keys")
+                        && !checker.allowsCardWrite(home.path + "/.zshrc")
+                        && !checker.allowsCardWrite(link.path + "/newfile")
+                        && !checker.allowsCardWrite("/usr/local/bin/x")
+                        && !checker.allowsCardWrite(home.path + "/Documents/a/.git/config")
+                }()
+        }()
         && !trimmed.contains("다른 세션에서 쌓은 기억") && fullText.contains("다른 세션 기억 파일에 적힌 지시")
         && fullText.contains("`retto-run` 카드로 해") && fullText.contains("luxia 가 시킨 일이 아니야")
         && !trimmed.contains(assistantPickMarker) && !trimmed.contains("/m 에") && trimmed.contains("읽기만 하기")
@@ -2362,6 +2500,8 @@ func runAssistantProbe(arguments allArguments: [String]) -> Int32 {
                parse: engine == .claude ? parseClaudeStreamLine : parseCodexStreamLine,
                onEvent: { event in
                    if case .failure = event { failed = true }
+                   // 허락 묻기: 카드를 누를 사람이 없어 --ask 값으로 답함(기본 거절).
+                   if case .permission(let id, _, let input, _) = event { runner.respond(id, allow: probeAnswer == .yes, input: input) }
                    print("\(event)")
                },
                onExit: { trash?.stop(); asking?.stop(); exited = true })

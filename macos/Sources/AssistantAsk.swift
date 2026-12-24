@@ -130,6 +130,20 @@ struct AssistantAskChecker {
         if first == "system" || first.hasPrefix(".") { throw AssistantAskRefusal(message: "시스템 경로로는 하지 않아요. /Users 로 시작하는 경로로 적어 주세요: \(path)") }
     }
 
+    /// Claude 허락 묻기(파일 쓰기)에 카드를 보여도 되는 자리인지. retto-run 과 같은 위치 규칙(대소문자 무시, 링크 풀기,
+    /// 홈의 숨은 이름과 라이브러리, 응용 프로그램, 홈 맨 위 파일, 홈 밖은 외장 디스크만). 이 대화가 쓸 수 있는 폴더는 됨.
+    func allowsCardWrite(_ path: String) -> Bool {
+        guard var full = try? resolve((path as NSString).expandingTildeInPath, home) else { return false }
+        // Write, Edit 는 링크를 따라가 그 대상에 씀. 마지막 이름까지 링크를 풀어 실제로 쓰일 자리를 봄.
+        if let real = realpath(full, nil) {
+            full = String(cString: real)
+            free(real)
+        }
+        guard !full.lowercased().split(separator: "/").contains(".git") else { return false }
+        if ownFolders.contains(where: { isInside(full, $0) }) { return true }
+        return (try? check(full)) != nil
+    }
+
     /// 있는 조상 폴더까지 링크를 풀고, 아직 없는 뒷부분을 붙인다. 마지막 이름이 링크면 링크 자체를 가리킨다.
     private func resolve(_ path: String, _ directory: String) throws -> String {
         guard !path.isEmpty else { throw AssistantAskRefusal(message: "경로가 비어 있어요.") }
