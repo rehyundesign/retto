@@ -159,6 +159,7 @@ def main():
             # 임시 폴더의 앱도 macOS 앱 목록에 올라가 레토가 여러 개로 보임. 직전 설치본만 앱이 아닌 이름으로 남김.
             shutil.rmtree(app)
             shutil.rmtree(work / 'module-cache', ignore_errors=True)
+            shutil.rmtree(work / f'Retto {VERSION}', ignore_errors=True)
             if backup.exists():
                 os.replace(backup, work / 'Retto-before.bak')
     print(f'VERIFIED: {work}', flush=True)
