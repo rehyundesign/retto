@@ -29,6 +29,11 @@ def run(args, **kwargs):
     return result.stdout
 
 
+def dev_version():
+    # 공개판과 같은 번호를 쓰면 설치된 앱이 어느 쪽인지 알 수 없어, 이 맥에서 쓰는 빌드에는 -dev 를 붙임.
+    return f'{VERSION}-dev'
+
+
 def sign_local(app, bundle_id):
     # 기본 ad hoc 서명은 빌드마다 신원이 바뀌어 macOS 폴더 접근 허용이 풀림. 이 맥에서만 쓰는 앱은 번들 ID로 고정함.
     run(['codesign', '--force', '--deep', '--sign', '-',
@@ -68,9 +73,10 @@ def main():
     (hook / 'hook.sh').chmod(0o755)
     revision = run(['git', '-C', ROOT, 'rev-parse', 'HEAD']).strip()
     info = plistlib.loads((ROOT / 'macos/Info.plist').read_bytes())
-    info.update(CFBundleShortVersionString=VERSION,
+    version = dev_version() if args.app_only else VERSION
+    info.update(CFBundleShortVersionString=version,
                 CFBundleVersion=run(['git', '-C', ROOT, 'rev-list', '--count', 'HEAD']).strip(),
-                RettoBuildStamp=f'{VERSION} · {revision[:9]}')
+                RettoBuildStamp=f'{version} · {revision[:9]}')
     (contents / 'Info.plist').write_bytes(plistlib.dumps(info))
     print(f'Compiling Retto {VERSION}; build directory: {work}', flush=True)
     run(['swiftc', '-O', '-whole-module-optimization', '-module-name', 'Retto',
@@ -123,6 +129,8 @@ def main():
         # Retain private art on the creator’s Mac; public artifacts stay unchanged.
         local = work / 'Retto-local.app'
         shutil.copytree(app, local)
+        info.update(CFBundleShortVersionString=dev_version(), RettoBuildStamp=f'{dev_version()} · {revision[:9]}')
+        (local / 'Contents/Info.plist').write_bytes(plistlib.dumps(info))
         for name in ['spritesheet-rilakkuma.webp', 'spritesheet-rilakkuma-cape.webp']:
             old = destination / 'Contents/Resources' / name
             if old.exists():

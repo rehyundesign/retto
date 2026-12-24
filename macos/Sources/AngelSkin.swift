@@ -64,8 +64,7 @@ enum AngelSkin {
     @discardableResult static func draw(row:Int,time:Double,in canvas:NSRect)->Bool {
         guard available,let key=key(row:row) else{return false}
         let name=String(format:"%@/%03d.png",key,sample(row:row,time:time))
-        guard let image=cache.image(at:root.appendingPathComponent(name)) else{return false}
-        image.draw(in:rect(row:row,in:canvas),from:NSRect(origin:.zero,size:image.size),operation:.sourceOver,fraction:1,respectFlipped:false,hints:[.interpolation:NSImageInterpolation.high]);return true
+        return ScaledFrameCache.draw(named:"angel/"+name,in:rect(row:row,in:canvas)){cache.image(at:root.appendingPathComponent(name))}
     }
     static func validate()->Bool {
         guard available,let m=manifest else{print("Angel resources unavailable",root.path,String(describing:manifest));return false}

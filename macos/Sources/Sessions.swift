@@ -749,6 +749,7 @@ final class CodexTranscriptStatusReader {
 
     private var cache: [String: CachedStatus] = [:]
     private let lifecycleIndex = CodexLifecycleIndex()
+    func flush() { lifecycleIndex.flush() }
     private(set) var unreadablePaths: Set<String> = []
     private var trackedPaths: Set<String> = []
     var connectionIssue: String? {
@@ -826,6 +827,10 @@ final class CodexLifecycleIndex {
     private let scanQueue = DispatchQueue(label: "retto.codex-lifecycle.scan", qos: .utility, autoreleaseFrequency: .workItem)
     private var entries: [String: Entry]
     private var pending: Set<String> = []
+    private static let saveDelay: TimeInterval = 5
+    /// 인코딩과 파일 쓰기는 따로 돌림. stateQueue 에서 하면 상태를 묻는 메인 스레드가 그동안 멈춤.
+    private let saveQueue = DispatchQueue(label: "retto.codex-lifecycle.save", qos: .utility, autoreleaseFrequency: .workItem)
+    private var saveScheduled = false
 
     init() {
         let stored = (try? Data(contentsOf: storeURL))
@@ -853,7 +858,7 @@ final class CodexLifecycleIndex {
             self.stateQueue.sync {
                 self.entries[path] = Entry(size: size, modifiedAtMs: modifiedAtMs, status: scanned)
                 self.pending.remove(path)
-                self.save()
+                self.scheduleSave()
             }
         }
     }
@@ -878,12 +883,30 @@ final class CodexLifecycleIndex {
         return previous.merged(with: codexTranscriptStatus(from: handle, skippingFirstLine: offset > 0))
     }
 
-    private func save() {
+    /// 색인 전체(2.5MB)를 다시 쓰는 일이라 바뀔 때마다 하지 않고 5초 동안의 변경을 모아 한 번에 씀.
+    /// 그 사이 앱이 꺼져도 잃는 것은 없음. 다음 실행 때 지난 위치부터 롤아웃을 다시 읽음.
+    /// stateQueue 안에서만 부름.
+    private func scheduleSave() {
+        guard !saveScheduled else { return }
+        saveScheduled = true
+        saveQueue.asyncAfter(deadline: .now() + Self.saveDelay) { [weak self] in self?.saveIfNeeded() }
+    }
+
+    private func saveIfNeeded() {
+        let snapshot = stateQueue.sync { () -> [String: Entry]? in
+            guard saveScheduled else { return nil }
+            saveScheduled = false
+            return entries
+        }
+        guard let snapshot else { return }
         let directory = storeURL.deletingLastPathComponent()
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        guard let data = try? JSONEncoder().encode(Store(entries: entries)) else { return }
+        guard let data = try? JSONEncoder().encode(Store(entries: snapshot)) else { return }
         try? data.write(to: storeURL, options: .atomic)
     }
+
+    /// 앱을 끄기 전에 모아 둔 변경을 씀.
+    func flush() { saveQueue.sync { saveIfNeeded() } }
 }
 
 /// 훅이 꺼져 있어도 Codex가 남긴 최근 롤아웃에서 task를 찾는다. 훅은 권한 대기·도구 실패처럼

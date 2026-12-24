@@ -571,7 +571,9 @@ final class RettoView: NSView {
             let sample = AngelSkin.displaySample(row: animation.row, time: time,
                 alternateIdle: visibleState == .idle && angelIdleChoice.variant == 1,
                 flight: dragRun != nil)
-            if hasActiveGaze || sample == nil || sample != angelLastDisplaySample { needsDisplay = true }
+            // 시선을 따라갈 때는 반짝이를 따로 그려 영역을 모르므로 전체를 갱신하고, 나머지는 캐릭터 영역만 갱신함.
+            if hasActiveGaze || sample == nil { needsDisplay = true }
+            else if sample != angelLastDisplaySample { requestPetAreaDisplay() }
             angelLastDisplaySample = sample
         }
         if skin == .hachupingping || skin == .howl || skin == .amuRan || skin == .jeanne { requestTimedDisplay() }
@@ -639,6 +641,10 @@ final class RettoView: NSView {
         guard let key = timedDisplayKey() else { needsDisplay = true; return }
         guard key != lastTimedDisplayKey else { return }
         lastTimedDisplayKey = key
+        requestPetAreaDisplay()
+    }
+
+    private func requestPetAreaDisplay() {
         // 캐릭터와 효과만 바뀌므로 그 영역만 갱신함. 말풍선과 글자는 다시 그리지 않아도 됨.
         // 영역 밖으로 처음 나가는 그림은 이번 그리기에서 영역이 넓어져 다음 프레임부터 보임(0.05초 안팎).
         if petDirtyBounds.isNull || petDirtyBoundsSize != bounds.size {
@@ -1335,6 +1341,8 @@ final class RettoView: NSView {
         }
         // 이번에 그린 캐릭터 영역을 쌓아 둠. 다음 타이머 갱신의 범위가 됨.
         if petDirtyBoundsSize != bounds.size { petDirtyBounds = .null; petDirtyBoundsSize = bounds.size }
+        // 천사 날개는 날개가 캐릭터 칸보다 넓음. 처음 펼치는 프레임이 잘리지 않게 그림 전체 칸을 미리 넣음.
+        if skin == .angelWings { petDirtyBounds = petDirtyBounds.union(AngelSkin.rect(row: row, in: petRect)) }
         petDirtyBounds = petDirtyBounds.union(ScaledFrameCache.drawnBounds.union(petRect).insetBy(dx: -2, dy: -2))
 
         if !exportSpriteOnly, skin != .amuRan || !amuRanSpriteOnlyPreview { drawStatusRibbon(statusAnimation, layout: layout) }

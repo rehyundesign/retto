@@ -463,10 +463,35 @@ func orcaChatNeedsWatching(state: PetState, lastActivityMs: Double?, nowMs: Doub
     }
 }
 
+/// 지켜보는 Orca 의 Codex 채팅 하나. `unfinished` 는 화면에 턴 도중이나 대기로 보이는 채팅.
+struct OrcaWatchedChat: Equatable {
+    let transcriptPath: String
+    let unfinished: Bool
+}
+
+/// Orca 에 지금 물어볼 차례인가.
+///
+/// 한 번 물을 때마다 Orca 실행 파일을 새로 띄움. 예전에는 변화가 없어도 3초마다 띄웠음(2026-12-24).
+/// 승인을 기다리는 동안에는 롤아웃 기록이 멈춤. 그래서 대기 중이거나 턴 도중에 기록이 멈춘 채팅이 있으면 예전처럼
+/// 3초마다 묻고, 기록이 계속 쓰이는 채팅과 이미 끝난 채팅만 있으면 9초마다 물음. 막 끝난 채팅은 실패인지 보려고 3초마다 물음.
+func orcaChatPollIsDue(nowMs: Double, lastPollMs: Double?, chats: [(lastWriteMs: Double, unfinished: Bool)],
+                       hasWaiting: Bool = false) -> Bool {
+    guard let lastPollMs else { return true }
+    let elapsed = nowMs - lastPollMs
+    // 1초 타이머가 살짝 일찍 울려도 한 박자 밀리지 않게 0.1초 여유를 둠.
+    if elapsed < 0 || elapsed >= 8900 { return true }
+    guard elapsed >= 2900 else { return false }
+    return hasWaiting || chats.contains { chat in
+        let quiet = nowMs - chat.lastWriteMs
+        return quiet >= 1000 && (chat.unfinished || quiet <= 12000)
+    }
+}
+
 /// 일하는 중인 Orca 의 Codex 채팅만 몇 초마다 Orca 에 물어본다. 묻는 동안 Orca 를 켜지 않는다.
 /// 한 번에 Orca 의 Electron 을 node 로 0.3초쯤 띄운다(2026-11-13 측정: 0.29초, 최대 메모리 89MB).
 final class OrcaChatStatusReader {
-    static let interval: TimeInterval = 3
+    /// 물어볼 차례인지 보는 간격. 파일 시각만 보므로 가벼움. 실제로 묻는 간격은 orcaChatPollIsDue 가 정함.
+    static let interval: TimeInterval = 1
     /// Codex 스레드 ID → 상태. 메인 스레드에서만 읽고 쓴다.
     private(set) var statuses: [String: OrcaChatStatus] = [:]
     /// 실패·취소로 끝난 스레드. 끝난 채팅은 더 묻지 않으므로(추적 밖) 따로 기억해 두고,
@@ -479,17 +504,20 @@ final class OrcaChatStatusReader {
     private let queue = DispatchQueue(label: "retto.orca-chat-status", qos: .utility)
     private var timer: Timer?
     private var inFlight = false
-    private var tracked: Set<String> = []
+    private var tracked: [String: OrcaWatchedChat] = [:]
+    private var lastPollMs: Double?
 
     /// 지켜볼 Codex 스레드를 바꾼다. 비면 묻기를 멈춘다.
-    func track(_ threadIds: Set<String>) {
-        tracked = threadIds
-        guard !threadIds.isEmpty else {
+    func track(_ threads: [String: OrcaWatchedChat]) {
+        // 새로 지켜볼 채팅이 생기면 기다리지 않고 바로 묻는다.
+        if threads.keys.contains(where: { tracked[$0] == nil }) { lastPollMs = nil }
+        tracked = threads
+        guard !threads.isEmpty else {
             stop()
             publish([:])
             return
         }
-        publish(statuses.filter { threadIds.contains($0.key) })
+        publish(statuses.filter { threads[$0.key] != nil })
         guard timer == nil else { return }
         let timer = Timer(timeInterval: Self.interval, repeats: true) { [weak self] _ in self?.poll() }
         RunLoop.main.add(timer, forMode: .common)
@@ -504,6 +532,12 @@ final class OrcaChatStatusReader {
 
     private func poll() {
         guard !inFlight else { return }
+        let nowMs = Date().timeIntervalSince1970 * 1000
+        guard orcaChatPollIsDue(nowMs: nowMs, lastPollMs: lastPollMs,
+                                chats: tracked.values.map {
+                                    (transcriptModifiedAtMs(path: $0.transcriptPath) ?? 0, $0.unfinished) },
+                                hasWaiting: statuses.values.contains(where: \.needsInput)) else { return }
+        lastPollMs = nowMs
         guard let appURL = NSRunningApplication.runningApplications(withBundleIdentifier: orcaBundleIdentifier)
             .first?.bundleURL else {
             publish([:])
@@ -517,7 +551,7 @@ final class OrcaChatStatusReader {
                 self.inFlight = false
                 if let result { self.remember(result) }
                 // 못 읽었으면 지난 값을 들고 있지 않는다. 승인이 끝났는데 파란색이 남는 것보다 롤아웃 상태로 돌아가는 편이 낫다.
-                self.publish((result ?? [:]).filter { self.tracked.contains($0.key) })
+                self.publish((result ?? [:]).filter { self.tracked[$0.key] != nil })
             }
         }
     }

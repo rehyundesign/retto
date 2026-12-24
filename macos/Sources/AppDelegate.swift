@@ -74,6 +74,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let orcaCodexOriginReader = OrcaCodexOriginReader()
     private let orcaChatStatusReader = OrcaChatStatusReader()
     private let orcaCodexThreadIndex = OrcaCodexThreadIndex()
+    private let orcaReadReceiptReader = OrcaReadReceiptReader()
     private let orcaNavigator = OrcaNavigator()
     private let taskStatusDiagnostics = TaskStatusDiagnostics()
     /// 세션이 없을 때 쓰는 빈 껍데기. 상태·이름·멘트는 넘겨 주는 값으로 덮는다.
@@ -688,10 +689,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             .map(\.payload)
         // 턴 도중·대기 중이거나 막 끝난 Orca 의 Codex 채팅만 Orca 에 묻는다(orcaChatNeedsWatching).
         let watchNowMs = Date().timeIntervalSince1970 * 1000
-        orcaChatStatusReader.track(Set(sessions.filter {
+        orcaChatStatusReader.track(Dictionary(sessions.filter {
             !$0.isClosed && $0.orcaHosted == true && orcaChatNeedsWatching(state: $0.petState,
                 lastActivityMs: max($0.updatedAtMs ?? 0, transcriptModifiedAtMs(path: $0.transcriptPath) ?? 0), nowMs: watchNowMs)
-        }.map(\.navigationSessionId)))
+        }.map { ($0.navigationSessionId, OrcaWatchedChat(transcriptPath: $0.transcriptPath ?? "",
+            unfinished: ![.idle, .waving, .failed].contains($0.petState))) }, uniquingKeysWith: { first, _ in first }))
         let openSessions = sessions.filter { !$0.isClosed }
         let attentionSessions = openSessions.filter { self.needsAttention($0) }
         if let pinnedSessionId,
@@ -1605,6 +1607,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 recordSeenFromAccess(payload)
             }
         }
+        // Orca 에서 직접 열어 본 채팅은 Orca 의 확인 기록으로 읽음 처리함. 창 제목 권한이 없어도 됨.
+        let unreadOrca = sessions.filter { $0.isOrca && [.waving, .failed].contains($0.petState) && needsAttention($0) }
+        if !unreadOrca.isEmpty {
+            orcaReadReceiptReader.refresh()
+            for payload in unreadOrca where orcaConfirmsRead(orcaReadReceiptReader.receipts, payload: payload) {
+                recordSeenFromAccess(payload)
+            }
+        }
         let now = ProcessInfo.processInfo.systemUptime * 1000
         guard !slack.notices.isEmpty || sessions.contains(where: { $0.petState != .waiting && needsAttention($0) }),
               let front = NSWorkspace.shared.frontmostApplication,
@@ -1859,6 +1869,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         codexLiveStatusReader.stop()
         orcaChatStatusReader.stop()
+        codexTranscriptStatusReader.flush()
         clearDefaultsIfUninstalling()
     }
 

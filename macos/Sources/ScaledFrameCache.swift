@@ -22,12 +22,42 @@ enum ScaledFrameCache {
     /// 줄인 프레임 보관 한도. 투명한 테두리를 잘라 저장해서 효과 레이어는 대부분 원래 크기보다 훨씬 작음.
     static let byteLimit = 96 * 1024 * 1024
     /// 한 동작의 프레임을 순서대로 반복해서 그리기 때문에, 오래된 것부터 버리면 한도를 넘는 순간
-    /// 매번 버린 프레임을 다시 찾게 되어 캐시가 하나도 맞지 않음. 그래서 한도가 차면 더 넣지 않고 있는 것을 지킴.
+    /// 매번 버린 프레임을 다시 찾게 되어 캐시가 하나도 맞지 않음. 그래서 한 장씩 버리지 않고 동작(폴더) 단위로 다룸.
+    /// 한도가 차면 가장 오래 안 쓴 다른 동작을 통째로 버리고, 지금 그리는 동작만으로 한도가 차면 더 넣지 않음.
+    /// 한 화면에 폴더 두세 개를 겹쳐 그리는 스킨(잔느, 피치, 천사 시선)이 서로를 버리지 않게, 방금 그린 폴더는 남김.
     private static var named: [String: Frame] = [:]
+    private static var groups: [String: Group] = [:]
+    private static var clock: UInt64 = 0
+    private struct Group { var keys: [String] = []; var bytes = 0; var usedAt: UInt64 = 0 }
+
+    /// 이만큼의 그리기 안에 쓴 폴더는 지금 화면에 있는 것으로 봄. 한 화면에 많아야 네 번 그림.
+    private static let recentDraws: UInt64 = 16
+
+    private static func groupName(_ name: String) -> String {
+        name.lastIndex(of: "/").map { String(name[..<$0]) } ?? name
+    }
+
+    private static func store(_ frame: Frame, key: String, group: String) {
+        while namedBytes + frame.bytes > byteLimit,
+              let oldest = groups.filter({ $0.key != group && $0.value.usedAt + recentDraws < clock }).min(by: { $0.value.usedAt < $1.value.usedAt }) {
+            for stale in oldest.value.keys { named.removeValue(forKey: stale) }
+            namedBytes -= oldest.value.bytes
+            groups.removeValue(forKey: oldest.key)
+        }
+        guard namedBytes + frame.bytes <= byteLimit else { return }
+        named[key] = frame
+        namedBytes += frame.bytes
+        groups[group, default: Group()].keys.append(key)
+        groups[group, default: Group()].bytes += frame.bytes
+        groups[group, default: Group()].usedAt = clock
+    }
+    /// 시험용. 보관한 양과 원본을 다시 줄인 횟수.
+    static var retainedBytes: Int { namedBytes }
+    private(set) static var renderCount = 0
     private static var namedBytes = 0
 
     /// 스킨을 바꿀 때 이전 스킨의 줄인 프레임을 비움.
-    static func removeAll() { named.removeAll(); namedBytes = 0 }
+    static func removeAll() { named.removeAll(); groups.removeAll(); namedBytes = 0 }
 
     /// 줄인 프레임. 투명한 테두리를 잘라 낸 그림과, 잘라 낸 위치(패딩 포함 비트맵 기준 픽셀).
     private final class Frame {
@@ -71,6 +101,10 @@ enum ScaledFrameCache {
             return true
         }
         let key = "\(name)|\(source.minX),\(source.minY),\(source.width),\(source.height)|\(g.key)"
+        let group = groupName(name)
+        clock &+= 1
+        // 보관하지 못한 프레임을 그릴 때도 폴더는 화면에 있는 것이므로 매번 적음.
+        groups[group]?.usedAt = clock
         if let frame = named[key] {
             blit(frame, in: rect, geometry: g, context: context.cgContext)
             return true
@@ -80,10 +114,8 @@ enum ScaledFrameCache {
             drawDirect(image, in: rect, from: source, shadow: shadow)
             return true
         }
-        if namedBytes + frame.bytes <= byteLimit {
-            named[key] = frame
-            namedBytes += frame.bytes
-        }
+        renderCount += 1
+        store(frame, key: key, group: group)
         blit(frame, in: rect, geometry: g, context: context.cgContext)
         return true
     }

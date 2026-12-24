@@ -56,6 +56,49 @@ func runFrameCacheSelfTest() -> Int32 {
                 == AngelSkin.displaySample(row: 11, time: 0.06, alternateIdle: false, flight: false),
               AngelSkin.displaySample(row: 7, time: 0.01, alternateIdle: false, flight: false)
                 != AngelSkin.displaySample(row: 7, time: 0.06, alternateIdle: false, flight: false) else { return 1 }
+        // 줄인 프레임: 동작을 오가도 같은 그림을 다시 줄이지 않고, 한도를 넘기지 않음.
+        let canvas = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 400, pixelsHigh: 500,
+            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        NSGraphicsContext.saveGraphicsState(); defer { NSGraphicsContext.restoreGraphicsState() }
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: canvas)
+        ScaledFrameCache.removeAll()
+        let rendered = ScaledFrameCache.renderCount
+        func play(_ rows: [Int], width: CGFloat) -> Bool {
+            for row in rows { for index in 0..<64 {
+                guard autoreleasepool(invoking: { AngelSkin.draw(row: row, time: Double(index) * 0.1,
+                    in: NSRect(x: 0, y: 0, width: width, height: width * 640 / 448)) }),
+                      ScaledFrameCache.retainedBytes <= ScaledFrameCache.byteLimit else { return false }
+            } }
+            return true
+        }
+        guard play([0, 7], width: 294) else { return 1 }
+        let first = ScaledFrameCache.renderCount
+        guard first > rendered, play([0, 7], width: 294), ScaledFrameCache.renderCount == first else {
+            print("Scaled frames rendered again", rendered, first, ScaledFrameCache.renderCount); return 1
+        }
+        // 일곱 동작을 다 돌아 한도를 넘겨도, 방금 그린 동작은 남아 있어야 함.
+        guard play([0, 3, 4, 5, 6, 7, 11], width: 336) else { return 1 }
+        let filled = ScaledFrameCache.renderCount
+        guard play([11], width: 336), ScaledFrameCache.renderCount == filled else { print("Current motion evicted"); return 1 }
+        // 한 화면에 폴더 두 개를 겹쳐 그려도 서로를 버리지 않아야 함. 한도를 넘는 양으로 번갈아 그림.
+        let sheet = NSImage(contentsOf: AngelSkin.root.appendingPathComponent("running/000.png"))
+        func alternate() -> Bool {
+            for index in 0..<48 { for folder in ["pair-a", "pair-b"] {
+                guard autoreleasepool(invoking: { ScaledFrameCache.draw(named: "\(folder)/\(index)",
+                    in: NSRect(x: 0, y: 0, width: 640, height: 640)) { sheet } }),
+                      ScaledFrameCache.retainedBytes <= ScaledFrameCache.byteLimit else { return false }
+            } }
+            return true
+        }
+        ScaledFrameCache.removeAll()
+        guard alternate() else { return 1 }
+        let paired = ScaledFrameCache.renderCount
+        guard alternate(), ScaledFrameCache.renderCount - paired < 48 else {
+            print("Overlapping layers evict each other", ScaledFrameCache.renderCount - paired); return 1
+        }
+        ScaledFrameCache.removeAll()
+        guard ScaledFrameCache.retainedBytes == 0 else { return 1 }
         print("PASS decoded cache: cache hit identity, actual pixel cost, LRU eviction, missing image, oversized image, purge")
         return 0
     } catch { print(error); return 1 }
