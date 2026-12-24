@@ -1349,7 +1349,7 @@ final class RettoView: NSView {
         let badgeTone = notificationTone(source: attentionSource, state: attentionState ?? .waving,
                                          fallback: attentionState == .waiting ? toneNeedsYou : toneDone)
         let colors = petNameTagColors(for: badgeTone)
-        colors.background.withAlphaComponent(0.97 * alpha).setFill()
+        colors.background.withAlphaComponent(colors.background.alphaComponent * alpha).setFill()
         circle.fill()
         if isBadgePressed {
             NSColor.black.withAlphaComponent(0.12 * alpha).setFill()
@@ -1360,7 +1360,7 @@ final class RettoView: NSView {
         let label = count > 99 ? "99+" : "\(count)"
         let fontSize = (count > 99 ? 10.5 : 12) * scale * visualScale
         let attributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont(name: "AvenirNext-DemiBold", size: fontSize) ?? NSFont.boldSystemFont(ofSize: fontSize),
+            .font: petNameTagFont(size: fontSize),
             .foregroundColor: colors.text.withAlphaComponent(alpha)
         ]
         let size = label.size(withAttributes: attributes)
@@ -1394,7 +1394,7 @@ final class RettoView: NSView {
         let nameStyle = NSMutableParagraphStyle()
         nameStyle.lineBreakMode = .byTruncatingTail
         let nameAttributes: [NSAttributedString.Key: Any] = [
-            .font: petFont(typeface, size: 16.5 * scale + textDelta, bold: true),
+            .font: petNameTagFont(size: nameTagAppFontSize * scale + textDelta),
             .foregroundColor: nameColors.text,
             .paragraphStyle: nameStyle
         ]
@@ -1406,7 +1406,7 @@ final class RettoView: NSView {
         let name = NSMutableAttributedString(string: appName as String, attributes: nameAttributes)
         if !label.detail.isEmpty {
             var detailAttributes = nameAttributes
-            detailAttributes[.font] = petFont(typeface, size: 15 * scale + textDelta)
+            detailAttributes[.font] = petNameTagFont(size: nameTagDetailFontSize * scale + textDelta)
             let gap = "\u{2002}"
             let detailBudget = nameTextBudget - name.size().width - (gap as NSString).size(withAttributes: detailAttributes).width
             let ellipsisWidth = ("…" as NSString).size(withAttributes: detailAttributes).width
@@ -1433,7 +1433,7 @@ final class RettoView: NSView {
         nameShadow.shadowOffset = NSSize(width: 0, height: -1 * scale)
         nameShadow.set()
         NSGraphicsContext.current?.cgContext.beginTransparencyLayer(auxiliaryInfo: nil)
-        nameColors.background.withAlphaComponent(0.97).setFill()
+        nameColors.background.setFill()
         NSBezierPath(roundedRect: nameRect, xRadius: nameHeight / 2, yRadius: nameHeight / 2).fill()
         catEarPath(on: nameRect).fill()
         NSGraphicsContext.current?.cgContext.endTransparencyLayer()
@@ -1445,13 +1445,10 @@ final class RettoView: NSView {
             badgeFrame = .zero
         }
 
-        // 손글씨는 글자 위쪽 여백이 넓게 잡혀 있어 가운데 정렬만 하면 위가 더 비어 보인다. 2pt 올려 맞춘다.
-        // 기본 서체에는 그 여백이 없다. 같은 보정을 하면 반대로 글자가 위로 떠 버린다.
-        let nameNudge = typeface == .handwriting ? 2 * scale : 0
         name.draw(
             in: NSRect(
                 x: nameRect.minX + namePadding,
-                y: nameRect.midY - nameSize.height / 2 + nameNudge,
+                y: nameRect.midY - nameSize.height / 2,
                 width: nameRect.width - namePadding * 2,
                 height: nameSize.height
             )

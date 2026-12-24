@@ -724,12 +724,12 @@ func runSelfTest() -> Int32 {
         && isSeen(updatedAtMs: 100, seenAtMs: 100)
         && !isSeen(updatedAtMs: 300, seenAtMs: 200)
         && !isSeen(updatedAtMs: 100, seenAtMs: nil)
-    let labelOK = supportedScales.allSatisfy { scale in
+    let labelOK = petNameTagFont(size: nameTagAppFontSize).fontName == rettoJuaFontName && supportedScales.allSatisfy { scale in
         let layout = petLayout(scale: scale)
         let chromeScale = layout.chromeScale
         let tagWidth = petNameTagMaxWidth(ribbon: layout.ribbonRect, scale: chromeScale)
-        let appFont = petFont(.system, size: 16.5 * chromeScale + layout.textDelta, bold: true)
-        let detailFont = petFont(.system, size: 15 * chromeScale + layout.textDelta)
+        let appFont = petNameTagFont(size: nameTagAppFontSize * chromeScale + layout.textDelta)
+        let detailFont = petNameTagFont(size: nameTagDetailFontSize * chromeScale + layout.textDelta)
         let appWidth = ("VS Code" as NSString).size(withAttributes: [.font: appFont]).width
         let detailWidth = ("\u{2002}fix/login-redirect" as NSString).size(withAttributes: [.font: detailFont]).width
         return abs(tagWidth - (layout.ribbonRect.width - 74 * chromeScale)) < 0.01

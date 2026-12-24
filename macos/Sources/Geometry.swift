@@ -12,6 +12,7 @@ let cellHeight: CGFloat = 320
 let sheetWidth: CGFloat = 1792
 let sheetHeight: CGFloat = 3840
 let rettoHandwritingFontName = "NanumMiNiSonGeurSsi"
+let rettoJuaFontName = "Jua-Regular"
 
 /// 기본 스킨은 Retto가 쓰는 8×12 규격이다. 개인 v2 스킨은 Codex 펫 규격(8×11)을
 /// 그대로 읽되, 레토 전용 잠자기 자세는 idle 행과 호흡 효과로 대신 표현한다.
@@ -181,6 +182,20 @@ func petFont(_ typeface: PetTypeface, size: CGFloat, bold: Bool = false) -> NSFo
     let systemSize = max(1, size + systemTypefaceDelta)
     return bold ? NSFont.boldSystemFont(ofSize: systemSize) : NSFont.systemFont(ofSize: systemSize)
 }
+
+private let registeredJuaFont: Bool = {
+    guard let fontURL = Bundle.main.url(forResource: rettoJuaFontName, withExtension: "ttf") else { return false }
+    CTFontManagerRegisterFontsForURL(fontURL as CFURL, .process, nil)
+    return NSFont(name: rettoJuaFontName, size: 13) != nil
+}()
+
+func petNameTagFont(size: CGFloat) -> NSFont {
+    if registeredJuaFont, let font = NSFont(name: rettoJuaFontName, size: size) { return font }
+    return NSFont.systemFont(ofSize: size, weight: .medium)
+}
+
+let nameTagAppFontSize: CGFloat = 13
+let nameTagDetailFontSize: CGFloat = 11.5
 
 // 레토 몸과 상태 리본은 따로 자란다. 몸은 고른 배율을 그대로 따르고,
 // 리본은 글자가 읽히는 최소 배율(chromeScaleFloor) 아래로는 줄지 않는다.

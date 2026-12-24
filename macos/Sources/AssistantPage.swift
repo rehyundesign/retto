@@ -9,7 +9,7 @@ import Foundation
 
 /// 번들의 주아체를 화면에 넣을 글꼴 선언. 파일이 없으면(개발 빌드) 둥근 시스템 글꼴로 대신한다.
 private func assistantJuaFontFace() -> String {
-    guard let url = Bundle.main.url(forResource: "Jua-Regular", withExtension: "ttf"),
+    guard let url = Bundle.main.url(forResource: rettoJuaFontName, withExtension: "ttf"),
           let data = try? Data(contentsOf: url) else { return "" }
     return "@font-face{font-family:Jua;src:url(data:font/ttf;base64,\(data.base64EncodedString())) format('truetype');font-display:block}"
 }
