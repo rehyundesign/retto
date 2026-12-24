@@ -1872,6 +1872,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     @objc private func quit() {
         if assistantWindow?.isAskingToQuit() == true { return }
-        NSApp.terminate(nil)
+        if let assistantWindow { assistantWindow.requestQuit() } else { NSApp.terminate(nil) }
     }
 }

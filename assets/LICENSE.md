@@ -54,3 +54,11 @@ WebP 는 기본과 같고, 발바닥 메뉴 **스킨** 이 갈아 끼운다. 셋
 ## icon.png
 
 앱 아이콘. 위 스프라이트에서 잘라 만들었다.
+
+## xterm (터미널 화면)
+
+레토와 대화 창 터미널 탭이 글자를 그리는 데 쓰는 라이브러리 xterm.js 6.0.0 과 더할 기능 셋(addon-fit 0.11.0, addon-search 0.16.0,
+addon-web-links 0.12.0). MIT 라이선스라 앱에 넣어 배포할 수 있음. 전문은 `xterm/LICENSE`.
+
+- 2026-12-24 npm 의 @xterm 묶음에서 받음. 주소는 https://github.com/xtermjs/xterm.js
+- 파일 끝의 sourceMappingURL 줄만 뺌. 그 밖에는 그대로
