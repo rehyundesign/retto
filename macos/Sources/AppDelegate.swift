@@ -198,6 +198,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
 
         createPanel(spriteSheet: spriteSheet)
+        // 대화 창 예약 실행: 1분마다 때가 된 예약이 있는지 보고, 있으면 창을 만들어(띄우지 않고) 보냄.
+        scheduleTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in self?.runAssistantSchedules() }
         createMenuBarItem()
         startStateMonitor()
         slack.onChange = { [weak self] in
@@ -557,6 +559,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let root = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Retto/assistant").path
         guard let cwd = payload.cwd, !cwd.isEmpty else { return false }
         return cwd == root || cwd.hasPrefix(root + "/")
+    }
+
+    private var scheduleTimer: Timer?
+
+    private func runAssistantSchedules() {
+        let store = AssistantScheduleStore(root: AssistantStore().root)
+        guard let list = store.load(), list.contains(where: { $0.isDue(now: Date()) }) else { return }
+        if assistantWindow == nil {
+            let window = AssistantWindow()
+            window.rettoSettingsItems = { [weak self] in
+                guard let self else { return [] }
+                return self.assistantSettingsSources + [self.slackMenuItem].compactMap { $0 }
+            }
+            assistantWindow = window
+        }
+        assistantWindow?.runDueSchedules()
     }
 
     @objc private func showAssistant() {

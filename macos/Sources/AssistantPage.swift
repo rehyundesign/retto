@@ -691,6 +691,7 @@ a.flink{color:inherit;text-decoration:underline;text-decoration-color:#B9A27C;te
 .win:not(.shut) #new::before{box-shadow:none}
 .win .lhd :is([data-l="find"],[data-l="opt"])::before,.win .lft button::before,.win #set::before,.win #sk::before,.win #tog::before{box-shadow:none}
 \#(assistantWorkbenchCSS)
+\#(assistantExtrasCSS)
 </style>
 <div class="win" id="win" data-t="낮">
  <aside class="side"><button class="ico toy clay" style="--c:#F3E4BF" id="tog" aria-label="대화 목록 여닫기" title="대화 목록 여닫기"><svg class="i" viewBox="0 0 24 24"><path d="M5 6h14M5 12h9M5 18h12"/></svg></button><div class="pad clay"><div class="sign pickr" role="button" tabindex="0" aria-haspopup="menu" aria-label="레포 고르기, 지금 전체"><b>Retto-Terminal</b></div>
@@ -710,7 +711,7 @@ a.flink{color:inherit;text-decoration:underline;text-decoration-color:#B9A27C;te
   <button class="toy clay" id="latest" hidden>최신 메시지로</button>
  </section>
  <div class="setp" id="setp" hidden></div>
- <nav class="rail" id="rail" aria-label="작업 도구"><button data-tool="files" aria-label="파일 목록" title="파일 목록 (⌘⇧E)"><svg viewBox="0 0 24 24"><path d="M3.500 6.500a2 2 0 0 1 2-2h3.500l2 2h7.500a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><path d="M8 11h8M8 14.500h5"/></svg></button><button data-tool="find" aria-label="찾기" title="찾기 (⌘⇧F)"><svg viewBox="0 0 24 24"><circle cx="10.500" cy="10.500" r="6"/><path d="M15 15l5 5M8 9h5M8 12h3"/></svg></button><button data-tool="git" aria-label="바뀐 파일과 커밋" title="바뀐 파일과 커밋 (⌘⇧G)"><svg viewBox="0 0 24 24"><circle cx="7" cy="6" r="2.300"/><circle cx="7" cy="18" r="2.300"/><circle cx="17" cy="9" r="2.300"/><path d="M7 8.300v7.400M17 11.300c0 3-4 3.200-8.300 5.400"/></svg><u id="gitn" hidden></u></button><s></s><button data-tool="term" aria-label="터미널" title="터미널 (⌃`)"><svg viewBox="0 0 24 24"><rect x="3" y="4.500" width="18" height="15" rx="3"/><path d="M7.500 10l3 2.500-3 2.500M13 15.500h4"/></svg></button></nav>
+ <nav class="rail" id="rail" aria-label="작업 도구"><button data-tool="files" aria-label="파일 목록" title="파일 목록 (⌘⇧E)"><svg viewBox="0 0 24 24"><path d="M3.500 6.500a2 2 0 0 1 2-2h3.500l2 2h7.500a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><path d="M8 11h8M8 14.500h5"/></svg></button><button data-tool="find" aria-label="찾기" title="찾기 (⌘⇧F)"><svg viewBox="0 0 24 24"><circle cx="10.500" cy="10.500" r="6"/><path d="M15 15l5 5M8 9h5M8 12h3"/></svg></button><button data-tool="git" aria-label="바뀐 파일과 커밋" title="바뀐 파일과 커밋 (⌘⇧G)"><svg viewBox="0 0 24 24"><circle cx="7" cy="6" r="2.300"/><circle cx="7" cy="18" r="2.300"/><circle cx="17" cy="9" r="2.300"/><path d="M7 8.300v7.400M17 11.300c0 3-4 3.200-8.300 5.400"/></svg><u id="gitn" hidden></u></button><button data-tool="memo" aria-label="작업 메모" title="작업 메모"><svg viewBox="0 0 24 24"><path d="M6 3.500h9l4 4V19a1.500 1.500 0 0 1-1.500 1.500h-11.500A1.500 1.500 0 0 1 4.500 19V5A1.500 1.500 0 0 1 6 3.500z"/><path d="M8.500 10h7M8.500 13.500h7M8.500 17h4"/></svg></button><s></s><button data-tool="term" aria-label="터미널" title="터미널 (⌃`)"><svg viewBox="0 0 24 24"><rect x="3" y="4.500" width="18" height="15" rx="3"/><path d="M7.500 10l3 2.500-3 2.500M13 15.500h4"/></svg></button></nav>
  <section class="pane" id="pane" aria-label="옆 보기" hidden></section>
  <div class="hov" id="hov" role="menu" hidden></div>
  <div class="dlg" id="dlg" hidden></div>
@@ -822,7 +823,7 @@ function need(){const v=S.items.filter(needs).map(c=>c.id);if(!v.length)return;c
 // ⌘K 대화와 명령 찾기
 let palAt=0,palIt=[],palRes={q:'',items:[]},palT=0,PM='';
 /* mode 'file': 파일 빨리 열기. 목록은 앱이 보낸 작업 폴더(없으면 내 레포) 파일 */
-function pal(open,mode){$('pal').hidden=!open;if(open){PM=mode||'';$('palq').value='';$('palq').placeholder=PM==='file'?'파일 이름으로 찾기':'대화 제목, 대화 글, 명령 찾기';$('pal').setAttribute('aria-label',PM==='file'?'파일 빨리 열기':'대화와 명령 찾기');palAt=0;if(PM==='file'){if(FILEL.k!==pk()||Date.now()-FILEL.at>20000){FILEL={k:pk(),items:null,at:Date.now()};post('files')}}else palRes={q:'',items:S.items.map(c=>({id:c.id,t:c.t}))};drawPal();$('palq').focus()}}
+function pal(open,mode){$('pal').hidden=!open;if(open){PM=mode||'';$('palq').value='';$('palq').placeholder=PM==='file'?'파일 이름으로 찾기':PM==='sym'?'이 파일의 함수, 클래스, 제목 찾기':'대화 제목, 대화 글, 명령 찾기';$('pal').setAttribute('aria-label',PM==='file'?'파일 빨리 열기':PM==='sym'?'기호로 가기':'대화와 명령 찾기');palAt=0;if(PM==='file'){if(FILEL.k!==pk()||Date.now()-FILEL.at>20000){FILEL={k:pk(),items:null,at:Date.now()};post('files')}}else palRes={q:'',items:S.items.map(c=>({id:c.id,t:c.t}))};drawPal();$('palq').focus()}}
 /* 주소처럼 쓴 글이면 완전한 주소로 */
 function webAddr(t){t=t.trim();if(!t||/\s/.test(t))return '';if(/^https?:\/\/[^/]+/i.test(t))return t;if(/^(localhost|\d+\.\d+\.\d+\.\d+)(:\d+)?(\/|$)/i.test(t))return 'http://'+t;return /^[a-z0-9-]+(\.[a-z0-9-]+)*\.(com|net|org|io|dev|app|kr|co|ai|me|page|site)(:\d+)?(\/|$)/i.test(t)?'https://'+t:''}
 function fuzzy(items,q){q=q.toLowerCase();const out=[];for(const it of items){const r=it[1].toLowerCase(),b=r.slice(r.lastIndexOf('/')+1);let s;if(!q)s=3;else if(b.startsWith(q))s=0;else if(b.includes(q))s=1;else if(r.includes(q))s=2;else{let j=0;for(const ch of r){if(ch===q[j])j++;if(j===q.length)break}if(j<q.length)continue;s=3}out.push([s,r.length,it]);if(!q&&out.length>=60)break}return out.sort((a,b)=>a[0]-b[0]||a[1]-b[1]).slice(0,60).map(x=>x[2])}
@@ -830,13 +831,13 @@ function drawFilePal(){const q=$('palq').value.trim();if(!FILEL.items){palIt=[];
  const hits=fuzzy(FILEL.items,q);palIt=hits.map(h=>()=>openSide(h[0]));palAt=Math.max(0,Math.min(palAt,palIt.length-1));
  $('pall').innerHTML=hits.length?hits.map((h,n)=>{const i=h[1].lastIndexOf('/');return `<button data-p="${n}"${n===palAt?' class="on"':''}><span>${esc(h[1].slice(i+1))}<small>${esc(h[1].slice(0,i))}</small></span></button>`}).join(''):'<p>맞는 파일이 없어요</p>';
  const on=$('pall').querySelector('.on');if(on)on.scrollIntoView({block:'nearest'})}
-function drawPal(){if(PM==='file')return drawFilePal();const q=$('palq').value.trim().toLowerCase(),cmd=[['새 대화','⌘ N','new'],['파일 빨리 열기','⌘ P','tool:quick'],['파일 안 글 찾기','⌘ ⇧ F','tool:find'],['바뀐 파일과 커밋','⌘ ⇧ G','tool:git'],['터미널','⌃ `','tool:term'],['다른 대화 나란히 보기','⌘ D','tool:split'],['웹 화면에서 고칠 곳 찍기','','tool:pick'],['대화 안에서 찾기','⌘ F','find:chat'],['이 대화를 마크다운으로 복사','','copyMarkdown'],['설정 열기','⌘ ,','settings'],['대화 목록 접기, 펴기','⌘ B','fold'],...(C&&!C.home?[['이 대화 이름 바꾸기','','rename'],['이 대화 고정, 고정 풀기','','pin']]:[])].filter(x=>!q||x[0].includes(q));
+function drawPal(){if(PM==='file')return drawFilePal();if(PM==='sym')return drawSymPal();const q=$('palq').value.trim().toLowerCase(),cmd=[['새 대화','⌘ N','new'],['파일 빨리 열기','⌘ P','tool:quick'],['파일 안 글 찾기','⌘ ⇧ F','tool:find'],['바뀐 파일과 커밋','⌘ ⇧ G','tool:git'],['터미널','⌃ `','tool:term'],['다른 대화 나란히 보기','⌘ D','tool:split'],['웹 화면에서 고칠 곳 찍기','','tool:pick'],['이 파일의 기호로 가기','⌘ ⇧ O','sym'],['작업 메모','','tool:memo'],['예약 실행','','tool:sched'],['대화 안에서 찾기','⌘ F','find:chat'],['이 대화를 마크다운으로 복사','','copyMarkdown'],['설정 열기','⌘ ,','settings'],['대화 목록 접기, 펴기','⌘ B','fold'],...(C&&!C.home?[['이 대화 이름 바꾸기','','rename'],['이 대화 고정, 고정 풀기','','pin']]:[])].filter(x=>!q||x[0].includes(q));
  const at=webAddr($('palq').value);if(at)cmd.unshift(['웹 화면 열기: '+at,'','url:'+at]);if(notesOf().length&&(!q||'메모 모두 보내기'.includes(q)))cmd.push(['메모 모두 보내기','','notes']);
- const cs=palRes.items;palIt=[...cs.map(c=>()=>post('select',{id:c.id,all:true})),...cmd.map(x=>()=>x[2].startsWith('tool:')?setTimeout(()=>tool(x[2].slice(5)),0):x[2].startsWith('url:')?setTimeout(()=>openSide(x[2].slice(4)),0):x[2]==='notes'?sendAllNotes():x[2]==='find:chat'?setTimeout(()=>findBar(true),0):post('cmd',{c:x[2]}))];palAt=Math.max(0,Math.min(palAt,palIt.length-1));let n=0;
+ const cs=palRes.items;palIt=[...cs.map(c=>()=>post('select',{id:c.id,all:true})),...cmd.map(x=>()=>x[2].startsWith('tool:')?setTimeout(()=>tool(x[2].slice(5)),0):x[2].startsWith('url:')?setTimeout(()=>openSide(x[2].slice(4)),0):x[2]==='notes'?sendAllNotes():x[2]==='sym'?setTimeout(()=>pal(true,'sym'),0):x[2]==='find:chat'?setTimeout(()=>findBar(true),0):post('cmd',{c:x[2]}))];palAt=Math.max(0,Math.min(palAt,palIt.length-1));let n=0;
  const rowp=(t,sub,key)=>`<button data-p="${n}"${n++===palAt?' class="on"':''}><span>${esc(t)}${sub?`<small>${esc(sub)}</small>`:''}</span>${key?`<kbd>${esc(key)}</kbd>`:''}</button>`;
  $('pall').innerHTML=(cs.length?'<p>대화</p>'+cs.map(c=>rowp(c.t,c.sub||'')).join(''):'')+(cmd.length?'<p>명령</p>'+cmd.map(x=>rowp(x[0],'',x[1])).join(''):'')+(!cs.length&&!cmd.length?'<p>맞는 게 없어요</p>':'');
  const on=$('pall').querySelector('.on');if(on)on.scrollIntoView({block:'nearest'})}
-$('palq').oninput=()=>{if(PM==='file'){palAt=0;drawPal();return}clearTimeout(palT);palT=setTimeout(()=>post('palq',{q:$('palq').value}),120)};
+$('palq').oninput=()=>{if(PM==='file'||PM==='sym'){palAt=0;drawPal();return}clearTimeout(palT);palT=setTimeout(()=>post('palq',{q:$('palq').value}),120)};
 $('palq').onkeydown=e=>{if(e.isComposing||e.keyCode===229)return;if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();palAt+=e.key==='ArrowDown'?1:-1;drawPal()}else if(e.key==='Enter'){e.preventDefault();const f=palIt[palAt];pal(false);if(f)f()}else if(e.key==='Escape'){e.preventDefault();e.stopPropagation();pal(false)}};
 $('pall').onclick=e=>{const b=e.target.closest('[data-p]');if(!b)return;const f=palIt[+b.dataset.p];pal(false);if(f)f()};
 document.addEventListener('mousedown',e=>{if(!$('pal').hidden&&!e.target.closest('#pal'))pal(false)});
@@ -997,8 +998,8 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('setp').hidden){
 function prefs(p){P=p;useLayout(p.layout);win.classList.toggle('notime',!p.timestamps);const r=document.documentElement.style;r.setProperty('--colw',(p.width||700)+'px');r.setProperty('--txt',p.size||1)}
 $('ttl').ondblclick=()=>{if(C&&!C.home)post('rename')};$('ttl').title='두 번 누르면 이름 바꾸기';
 // 파일과 링크. 클릭은 옆 보기, ⌘클릭은 시스템 브라우저, 올리면 여는 방법. 목업 board.html "파일과 링크"와 같은 규칙.
-const TOOLN={'retto:files':'파일','retto:term':'터미널','retto:git':'변경','retto:find':'찾기','retto:split':'나란히'},isTool=k=>/^retto:/.test(k);
-const isWeb=k=>/^https?:/.test(k),chatOf=k=>k&&k.startsWith('retto:chat:')?k.slice(11):'',baseName=k=>{if(TOOLN[k])return TOOLN[k];const ch=chatOf(k);if(ch)return (SIDE[ch]&&SIDE[ch].title)||(S.items.find(x=>x.id===ch)||{}).t||'대화';try{return isWeb(k)?new URL(k).host:k.split('/').pop()}catch(e){return k}};
+const TOOLN={'retto:files':'파일','retto:term':'터미널','retto:git':'변경','retto:find':'찾기','retto:split':'나란히','retto:memo':'작업 메모','retto:sched':'예약 실행'},isTool=k=>/^retto:/.test(k);
+const isWeb=k=>/^https?:/.test(k),chatOf=k=>k&&k.startsWith('retto:chat:')?k.slice(11):'',baseName=k=>{if(TOOLN[k])return TOOLN[k];if(k.startsWith('retto:hist:'))return '기록: '+k.split('/').pop();const ch=chatOf(k);if(ch)return (SIDE[ch]&&SIDE[ch].title)||(S.items.find(x=>x.id===ch)||{}).t||'대화';try{return isWeb(k)?new URL(k).host:k.split('/').pop()}catch(e){return k}};
 const PIC={side:svgi('<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M13 4v16"/>'),web:svgi('<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c5 5 5 13 0 18M12 3c-5 5-5 13 0 18"/>'),dir:svgi('<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>'),app:svgi('<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>'),copy:svgi('<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/>'),x:svgi('<path d="M6 6l12 12M18 6L6 18"/>')};
 const ways=k=>[['side','레토에서 열기',PIC.side,'클릭'],['web','시스템 브라우저에서 열기',PIC.web,'⌘클릭'],...(isWeb(k)?[]:[['dir','Finder에서 열기',PIC.dir,''],['app','기본 앱으로 열기',PIC.app,'']]),['copy',isWeb(k)?'링크 복사':'경로 복사',PIC.copy,'']];
 let hovT,hovEl,hovOut;
@@ -1096,15 +1097,16 @@ function drawPane(){const q=paneOf(),k=q.on,p=$('pmain');if(FB.scope==='pane'){F
  if(isTool(k)){p.innerHTML=tabsHtml(q,k)+'<div class="pbody" id="pbody"></div>';drawTool(k);syncWeb();return}
  if(OLD.delete(k))post('open',{p:k,q:true});
  const f=FILES[k]||{},ext=isWeb(k)?'':(f.ext||k.split('.').pop().toLowerCase()),ed=canEdit(k),two=(ext==='md'||ext==='html'||ext==='htm')&&f.text!=null,dif=f.diff;
- const vs=[...(two?[['view','미리보기'],['edit',ed?'고치기':'원본']]:f.text!=null&&dif?[['edit',ed?'고치기':'파일']]:[]),...(dif?[['diff','바뀐 점']]:[])];
+ const vs=[...(two?[['view','미리보기'],['edit',ed?'고치기':'원본']]:f.text!=null&&dif?[['edit',ed?'고치기':'파일']]:[]),...(dif?[['diff','바뀐 점'],['stage','덩어리']]:[])];
  const mode=pview==='cmp'&&dirty(k)?'cmp':vs.some(x=>x[0]===pview)?pview:two?'view':'edit',txt=ed?BUF[k]??f.text:f.text,path=isWeb(k)?k:f.dir?f.dir+'/'+f.n:k;
  p.innerHTML=tabsHtml(q,k)+(isWeb(k)?webBar(k):`
- <div class="pbar"><span class="ppath" title="${esc(path)}">${esc(path)}</span><span class="pstat" id="pstat"></span>${vs.length?`<span class="pview" role="group" aria-label="보는 방법">${vs.map(([v,t])=>`<button data-pv="${v}" aria-pressed="${v===mode}">${t}</button>`).join('')}</span>`:''}${mode==='view'&&isPage(k)?pickBtn():''}<button class="pb" data-pway="web" aria-label="시스템 브라우저에서 열기" title="시스템 브라우저에서 열기">${PIC.web}</button>${isWeb(k)?'':`<button class="pb" data-pway="dir" aria-label="Finder에서 열기" title="Finder에서 열기">${PIC.dir}</button>`}</div>`)+`<div class="whint" id="whint" role="status"></div><div class="npick" id="npick" hidden></div><div class="pban" id="pban" role="alert" hidden></div><div class="pbody" id="pbody" tabindex="0"></div>`;
+ <div class="pbar"><span class="ppath" title="${esc(path)}">${esc(path)}</span><span class="pstat" id="pstat"></span>${vs.length?`<span class="pview" role="group" aria-label="보는 방법">${vs.map(([v,t])=>`<button data-pv="${v}" aria-pressed="${v===mode}">${t}</button>`).join('')}</span>`:''}${mode==='view'&&isPage(k)?pickBtn():''}<button class="pb" data-pway="web" aria-label="시스템 브라우저에서 열기" title="시스템 브라우저에서 열기">${PIC.web}</button>${isWeb(k)?'':`<button class="pb" data-hist aria-label="이 파일의 지난 커밋" title="이 파일의 지난 커밋"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.500 12a8.500 8.500 0 1 0 2.500-6"/><path d="M3 4v4.500h4.500M12 7.500V12l3 2"/></svg></button><button class="pb" data-pway="dir" aria-label="Finder에서 열기" title="Finder에서 열기">${PIC.dir}</button>`}</div>`)+`<div class="whint" id="whint" role="status"></div><div class="npick" id="npick" hidden></div><div class="pban" id="pban" role="alert" hidden></div><div class="pbody" id="pbody" tabindex="0"></div>`;
  const o=$('pbody');
  if(isWeb(k)||(mode==='view'&&isPage(k)))webHole(o,k);
  else if(!FILES[k])o.innerHTML='<div class="pempty"><b>여는 중</b></div>';
  else if(mode==='cmp')o.innerHTML='<div class="pcode"><h4>빨간 줄은 내 글에만, 초록 줄은 레토 글에만 있어요</h4>'+compare(BUF[k]||'',f.text).map(([c,x])=>`<div class="${c}"><i>${c==='new'?'+':c?'-':''}</i><span>${esc(x)||' '}</span></div>`).join('')+'</div>';
  else if(mode==='diff')drawDiff(o,k,dif);
+ else if(mode==='stage')drawStage(o,k);
  else if(f.img){const i=new Image();i.src=f.img;i.alt=f.n;o.append(i)}
  else if(f.big||f.bin)o.innerHTML=`<div class="pempty"><b>${f.big?'커서 여기서는 볼 수 없는 파일이에요':'여기서는 볼 수 없는 파일이에요'}</b>이 파일을 다루는 앱에서 열어 주세요.<br><button data-pway="app">기본 앱으로 열기</button></div>`;
  else if((ext==='html'||ext==='htm')&&mode==='view'){const i=document.createElement('iframe');i.setAttribute('sandbox','');i.title=f.n+' 미리보기';i.srcdoc=txt;o.append(i)}
@@ -1114,6 +1116,7 @@ function drawPane(){const q=paneOf(),k=q.on,p=$('pmain');if(FB.scope==='pane'){F
  paneState();syncWeb();
  if(GOTO[k]&&f.text!=null){const n=GOTO[k];delete GOTO[k];requestAnimationFrame(()=>gotoLine(k,n))}}
 \#(assistantWorkbenchJS)
+\#(assistantExtrasJS)
 bindSplit();
 /* 도구 탭. 상태는 대화마다(pk) 따로. 앱은 같은 열쇠(k)로 답함 */
 const TERM={},GIT={},FIND={};let FILEL={k:null,items:[],at:0};
@@ -1152,18 +1155,18 @@ function tool(name,click){if(name==='quick'){pal(true,'file');return}if(name==='
   // 단추를 다시 누르거나, 거기 있을 때 같은 단축키를 누르면 접음.
   if(ar!=='main'&&(click||ZONE===ar)){closeArea(ar);if(!someOpen(q)||!click)post('focusInput');return}
   const i=name==='find'?$('fqi'):name==='term'?(SH[pk()]||{}).term:ar==='side'?$('sbody').querySelector('button,input,textarea'):null;if(i)i.focus();ZONE=ar==='main'?'pane':ar;return}openSide(k);if(ar!=='main')ZONE=ar}
-function toolOpened(k){if(k==='retto:term')post('termInfo');else if(k==='retto:git'){post('git');prAsk()}else if(k==='retto:files'){needFiles(pk(),true);if(!gitOf(pk()).repos)post('git')}}
+function toolOpened(k){if(k==='retto:term')post('termInfo');else if(k==='retto:git'){post('git');prAsk()}else if(k==='retto:files'){needFiles(pk(),true);if(!gitOf(pk()).repos)post('git')}else if(k==='retto:memo'){const m=MEMO[pk()];if(m)m.at=0}else if(k==='retto:sched')SCHED=null;else if(k.startsWith('retto:hist:'))delete HIST[k.slice(11)]}
 const shortPath=p=>{const s=String(p||'').split('/').filter(Boolean);return s.length>2?s.slice(-2).join('/'):p};
 function drawTool(k){const o=areaOf(k)==='low'?$('lbody'):areaOf(k)==='side'?$('sbody'):$('pbody'),c=pk();o.className='pbody tool';
  if(k==='retto:term'){o.innerHTML='<div id="thead"></div><div class="tterm" id="tterm"></div>';termHead(c);showShell(c)}
  else if(k==='retto:git')drawGit(c);else if(k==='retto:files')drawFiles(c);
  else if(k==='retto:split')drawSplit(c);else if(chatOf(k))drawSide(chatOf(k))
- else if(k==='retto:find')drawFind(c)}
+ else if(k==='retto:find')drawFind(c);else if(k==='retto:memo')drawMemo(c);else if(k==='retto:sched')drawSched();else if(k.startsWith('retto:hist:'))drawHist(k)}
 /* 터미널: 대화마다 xterm 하나(SH). 탭을 옮겨도 화면 글이 남게 요소를 떼었다 다시 붙임. 셸은 앱이 돌림 */
 const SH={};let termLib=0;
 const TCOL={background:'#FBF6E9',foreground:'#3F2E1F',cursor:'#5F8A3A',cursorAccent:'#FBF6E9',selectionBackground:'#CFE3B8',black:'#3F2E1F',red:'#B23A2A',green:'#3F6B22',yellow:'#8A5F0C',blue:'#2F5F94',magenta:'#8A4684',cyan:'#1F706B',white:'#8A7A66',brightBlack:'#75604B',brightRed:'#C4523F',brightGreen:'#4F7F2E',brightYellow:'#9A6A12',brightBlue:'#3B72AD',brightMagenta:'#9C5695',brightCyan:'#2A807A',brightWhite:'#5A4532'};
 function termHead(c){const h=$('thead');if(!h||pk()!==c)return;const t=termOf(c);if(!t.asked){t.asked=true;post('termInfo')}
- h.innerHTML=`<div class="tbar"><span class="grow" title="${esc(t.cwd)}">${esc(shortPath(t.cwd)||'터미널')}</span><button data-tt="clear">지우기</button><button data-tt="app">터미널 앱</button></div>${t.tasks&&t.tasks.length?`<div class="tchips" role="group" aria-label="자주 쓰는 명령. 누르면 터미널에 넣어요">${t.tasks.map((x,i)=>`<button type="button" data-tk="${i}" title="${esc(x.c)}">${esc(x.l)}</button>`).join('')}</div>`:''}${t.note?`<div class="tnote" role="status">${esc(t.note)}</div>`:''}`}
+ h.innerHTML=`<div class="tbar"><span class="grow" title="${esc(t.cwd)}">${esc(shortPath(t.cwd)||'터미널')}</span><button data-tt="clear">지우기</button><button data-tt="app">터미널 앱</button></div>${t.tasks&&t.tasks.length?`<div class="tchips" role="group" aria-label="자주 쓰는 명령. 누르면 터미널에 넣어요">${t.tasks.map((x,i)=>`<button type="button" data-tk="${i}" title="${esc(x.c)}">${esc(x.l)}</button>`).join('')}</div>`:''}${portRow(t)}${probRow(t)}${t.note?`<div class="tnote" role="status">${esc(t.note)}</div>`:''}`}
 function termNote(c,text){const t=termOf(c);t.note=text;termHead(c);clearTimeout(t.noteT);t.noteT=setTimeout(()=>{t.note='';termHead(c)},4000)}
 function newShell(c){const s={k:c,live:false,el:document.createElement('div')};s.el.style.height='100%';
  s.term=new Terminal({allowProposedApi:true,fontFamily:'ui-monospace,SFMono-Regular,Menlo,"Apple SD Gothic Neo",monospace',fontSize:16,lineHeight:1.2,cursorBlink:true,scrollback:10000,minimumContrastRatio:4.5,macOptionClickForcesSelection:true,theme:TCOL,linkHandler:{activate:(e,u)=>openTermLink(u,e)}});
@@ -1171,11 +1174,11 @@ function newShell(c){const s={k:c,live:false,el:document.createElement('div')};s
  s.search.onDidChangeResults(d=>{if(FB.term===s&&$('fbn'))$('fbn').textContent=d.resultCount?(d.resultIndex<0?'':(d.resultIndex+1)+'/')+d.resultCount:'없어요'});
  // ⌘ 가 붙은 키는 앱 메뉴 단축키라 셸로 보내지 않음.
  s.term.attachCustomKeyEventHandler(e=>!e.metaKey);
- s.term.onData(d=>{if(s.live){post('termIn',{k:s.k,d});if(d.includes('\r'))askInfo(s)}else if(d==='\r'){s.term.reset();startShell(s)}});
+ s.term.onData(d=>{if(s.live){post('termIn',{k:s.k,d});if(d.includes('\r')){probMark(s);askInfo(s)}}else if(d==='\r'){s.term.reset();startShell(s)}});
  s.term.onResize(z=>{if(s.live)post('termSize',{k:s.k,c:z.cols,r:z.rows})});
  return s}
 /* cd 한 뒤 위 폴더 이름과 명령 단추를 맞춤 */
-function askInfo(s){clearTimeout(s.infoT);s.infoT=setTimeout(()=>{if(pk()===s.k)post('termInfo')},500)}
+function askInfo(s){clearTimeout(s.infoT);s.infoT=setTimeout(()=>{if(pk()===s.k)post('termInfo')},500);clearTimeout(s.portT);s.portT=setTimeout(()=>{if(pk()===s.k)post('ports')},3000)}
 function openTermLink(u,e){if(!/^https?:\/\//i.test(u))return;/^https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])/i.test(u)&&!(e&&e.metaKey)?openSide(u.replace('0.0.0.0','localhost')):post('link',{url:u})}
 function startShell(s){s.live=true;s.asked=s.k;s.ended=false;s.told=false;post('termOpen',{k:s.k,c:s.term.cols,r:s.term.rows})}
 let termSee=null;
@@ -1192,7 +1195,7 @@ function typeDraft(s){const t=termOf(s.k);if(!t.draft||!s.live||!s.told)return;c
 function termRefused(d){Object.values(SH).forEach(s=>{if(s.asked!==d.k||!s.live)return;s.live=false;s.asked='';setTimeout(()=>{if(!s.live&&pk()===s.k&&paneOf().low&&!$('pane').hidden)showShell(s.k)},150)})}
 function termBusy(d){termNote(d.k,'지금 도는 명령이 끝난 다음에 넣을 수 있어요.')}
 function termOut(d){const s=SH[d.k],n=Math.floor(d.b.length*3/4);if(!s){post('termDrew',{k:d.k,n});return}
- s.asked=''; const b=Uint8Array.from(atob(d.b),x=>x.charCodeAt(0));s.term.write(b,()=>post('termDrew',{k:s.k,n:b.length}));
+ s.asked=''; const b=Uint8Array.from(atob(d.b),x=>x.charCodeAt(0));s.term.write(b,()=>post('termDrew',{k:s.k,n:b.length}));clearTimeout(s.probT);s.probT=setTimeout(()=>probScan(s),1200);
  if(!s.told){clearTimeout(s.tellT);s.tellT=setTimeout(()=>{s.told=true;typeDraft(s)},300)}}
 function termEnd(d){const s=SH[d.k];if(!s)return;s.live=false;s.ended=true;s.term.write(d.code<0?'\r\n터미널을 열지 못했어요. Enter 를 누르면 다시 해요.\r\n':`\r\n(끝났어요${d.code?', 코드 '+d.code:''}. Enter 를 누르면 새로 열어요)\r\n`)}
 function termGone(d){const s=SH[d.k];if(s){s.term.dispose();s.el.remove();delete SH[d.k]}delete TERM[d.k];if(pk()===d.k&&paneOf().low&&!$('pane').hidden)drawTool('retto:term')}
@@ -1205,7 +1208,7 @@ function drawGit(c){const o=$('sbody'),g=gitOf(c);if(!g.repos&&!g.asked){g.asked
  if(!g.repos.length){o.innerHTML=head+'<div class="pempty"><b>이 대화에는 작업 폴더가 없어요</b>레토가 레포를 고치기 시작하면 바뀐 파일이 여기에 보여요. 터미널 탭에서 직접 명령을 실행할 수도 있어요.</div>';return}
  o.innerHTML=head+'<div class="tscroll">'+g.repos.map((r,ri)=>r.err?`<section class="grepo"><header><b>${esc(r.name)}</b></header><div class="tnote bad">${esc(r.err)}</div></section>`:`<section class="grepo"><header><b>${esc(r.name)}</b><small title="${esc(r.root)}">${esc(r.br)}${r.base?` (기본 ${esc(r.base)})`:''}</small></header>`+
   (r.files.length?r.files.map((f,fi)=>{const [lab,cls]=GS(f.s),gone=/D/.test(f.s);return `<div class="gfile" data-st="${cls}"><input type="checkbox" class="gk" data-gk="${ri}:${fi}" aria-label="${esc(f.r)} 커밋에 담기"${gSkip(g,r.root).has(f.r)?'':' checked'}><span class="gs ${cls}">${lab}</span><button class="gn" data-gf="${ri}:${fi}"${gone?' disabled':''} title="${esc(f.r)}">${esc(f.r)}</button>${f.a?`<em>+${f.a}</em>`:''}${f.d?`<i>-${f.d}</i>`:''}<button class="gu" data-gu="${ri}:${fi}">되돌리기</button></div>`}).join(''):'<p class="gnone">커밋 안 된 변경이 없어요</p>')+
-  `<div class="gcm"><textarea data-gm="${ri}" aria-label="${esc(r.name)} 커밋 메시지" placeholder="커밋 메시지">${esc(g.msg[r.root]||'')}</textarea>${(()=>{const n=gPick(g,r).length;return `<button data-gc="${ri}"${n?'':' disabled'}>${n===r.files.length?'모두 커밋':`고른 ${n}개 커밋`}</button>`})()}</div>`+
+  `<div class="gcm"><textarea data-gm="${ri}" aria-label="${esc(r.name)} 커밋 메시지" placeholder="커밋 메시지">${esc(g.msg[r.root]||'')}</textarea>${(()=>{const n=gPick(g,r).length;return `<button data-gc="${ri}"${n?'':' disabled'}>${n===r.files.length?'모두 커밋':`고른 ${n}개 커밋`}</button>`+(r.files.some(f=>f.s[0]!==' '&&f.s[0]!=='?')?`<button data-gcs="${ri}" title="덩어리 단위로 담은 것만 커밋">담은 것만 커밋</button>`:'')})()}</div>`+
   (r.commits.length?`<h4>기본 브랜치보다 앞선 커밋 ${r.commits.length}개</h4>`+r.commits.map(x=>`<div class="gci"><code>${esc(x.h)}</code><span title="${esc(x.t)}">${esc(x.t)}</span><small>${esc(x.w)}</small></div>`).join('')+`<button class="gpush" data-gp="${ri}">push 명령을 터미널에 넣기</button>`:'')+`<div class="prb" data-root="${esc(r.root)}">${prHtml(PRS[r.root])}</div>`+'</section>').join('')+'</div>';
  o.querySelectorAll('[data-gm]').forEach(x=>{x.oninput=()=>{g.msg[g.repos[+x.dataset.gm].root]=x.value};x.onkeydown=e=>{if(e.metaKey&&e.key==='Enter'){e.preventDefault();o.querySelector(`[data-gc="${x.dataset.gm}"]`).click()}}})}
 function gitInfo(d){setTimeout(railState);const g=gitOf(d.k),first=!g.repos;g.repos=d.repos;g.asked=false;if(first||g.pr){g.pr=false;setTimeout(prAsk)}if(pk()===d.k&&paneOf().side==='retto:git'){drawGit(d.k);fbKeep()}if(pk()===d.k&&paneOf().side==='retto:files'&&!$('pane').hidden){const sc=$('sbody').querySelector('.ftree'),top=sc?sc.scrollTop:0;drawFiles(d.k);const s2=$('sbody').querySelector('.ftree');if(s2)s2.scrollTop=top;fbKeep()}}
@@ -1214,8 +1217,8 @@ function hl(t,q){if(!q)return esc(t);const i=t.toLowerCase().indexOf(q.toLowerCa
 function drawFind(c){const o=$('sbody'),f=findOf(c);
  let body;if(f.busy)body='<div class="pempty"><b>찾는 중</b></div>';else if(!f.items)body='<div class="pempty"><b>파일 안 글 찾기</b>이 대화 작업 폴더에서 찾아요. 작업 폴더가 없으면 내 레포 전체에서 찾아요.</div>';else if(!f.items.length)body='<div class="pempty"><b>맞는 곳이 없어요</b></div>';
  else{const by={};f.items.forEach((x,i)=>{(by[x.r]=by[x.r]||[]).push(i)});body='<div class="tscroll">'+(f.more?'<p class="gnone" style="margin:8px 16px">결과가 많아 앞 300개만 보여요</p>':'')+Object.keys(by).map(r=>`<div class="fgrp"><h5 title="${esc(r)}">${esc(r)}</h5>${by[r].map(i=>{const x=f.items[i];return `<button class="fhit" data-fi="${i}"><i>${x.n}</i><span>${hl(x.t,f.q)}</span></button>`}).join('')}</div>`).join('')+'</div>'}
- o.innerHTML=`<form class="fq" id="fq"><input id="fqi" autocomplete="off" spellcheck="false" aria-label="찾을 글" placeholder="찾을 글을 쓰고 Enter" value="${esc(f.q)}"></form><button class="fquick" data-quick>파일 이름으로 찾기<kbd>⌘P</kbd></button>`+body;
- $('fq').onsubmit=e=>{e.preventDefault();const q=$('fqi').value;if(!q.trim())return;f.q=q;f.busy=true;post('grep',{q});drawFind(c);setTimeout(()=>{const i=$('fqi');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length)}},0)};
+ o.innerHTML=`<form class="fq" id="fq"><input id="fqi" autocomplete="off" spellcheck="false" aria-label="찾을 글" placeholder="찾을 글을 쓰고 Enter" value="${esc(f.q)}"></form>${replRow(f)}${f.note?`<div class="tnote fnote" role="status">${esc(f.note)}</div>`:''}<button class="fquick" data-quick>파일 이름으로 찾기<kbd>⌘P</kbd></button>`+body;replWire(f);
+ $('fq').onsubmit=e=>{e.preventDefault();const q=$('fqi').value;if(!q.trim())return;f.q=q;f.busy=true;f.note='';post('grep',{q});drawFind(c);setTimeout(()=>{const i=$('fqi');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length)}},0)};
  setTimeout(()=>{const i=$('fqi');if(i&&!f.items)i.focus()},0)}
 function found(d){const f=findOf(d.k);if(d.q!==f.q)return;f.busy=false;f.items=d.items;f.more=d.more;if(pk()===d.k&&paneOf().side==='retto:find')drawFind(d.k)}
 function fileList(d){FILEL={k:d.k,items:d.items,at:Date.now()};if(!$('pal').hidden&&PM==='file')drawPal();if(pk()===d.k&&paneOf().side==='retto:files'&&!$('pane').hidden){drawFiles(d.k);fbKeep()}}
@@ -1239,7 +1242,7 @@ function drawFiles(c){const o=$('sbody'),F=filesOf(c);if(!FILEL.items||FILEL.k!=
  o.innerHTML=head+`<div class="tscroll ftree" role="tree" aria-label="파일">${rows.join('')}${n>4000?'<p class="gnone">너무 많아 일부만 보여요. 폴더를 접거나 ⌘P 로 찾아 주세요</p>':''}</div>`}
 $('pane').addEventListener('click',e=>{const t=e.target,c=pk();
  const tk=t.closest('[data-tk]');if(tk){const T=termOf(c),x=(T.tasks||[])[+tk.dataset.tk],s=SH[c];if(x&&s){T.draft=x.c;typeDraft(s);s.term.focus()}return}
- const tt=t.closest('[data-tt]');if(tt){const w=tt.dataset.tt;if(w==='clear'){if(SH[c]){SH[c].term.clear();SH[c].term.focus()}}else if(w==='app')post('cmd',{c:'openTerminalApp'});return}
+ const tt=t.closest('[data-tt]');if(tt){const w=tt.dataset.tt;if(w==='clear'){if(SH[c]){SH[c].term.clear();probMark(SH[c]);SH[c].term.focus()}const T=termOf(c);T.probs=[];T.probSig='';termHead(c)}else if(w==='app')post('cmd',{c:'openTerminalApp'});return}
  const fd=t.closest('[data-fd]');if(fd){const F=filesOf(c),d=fd.dataset.fd,sc=$('sbody').querySelector('.ftree'),top=sc?sc.scrollTop:0;F.open.has(d)?F.open.delete(d):F.open.add(d);drawFiles(c);const s2=$('sbody').querySelector('.ftree');if(s2)s2.scrollTop=top;const b=[...$('sbody').querySelectorAll('[data-fd]')].find(x=>x.dataset.fd===d);if(b)b.focus();return}
  const fo=t.closest('[data-fo]');if(fo){openSide(fo.dataset.fo);return}
  const fx=t.closest('[data-fx]');if(fx){if(fx.dataset.fx==='fold')filesOf(c).open.clear();else{needFiles(c,true);post('git')}drawFiles(c);return}
@@ -1248,10 +1251,11 @@ $('pane').addEventListener('click',e=>{const t=e.target,c=pk();
  const gu=t.closest('[data-gu]');if(gu){const [ri,fi]=gu.dataset.gu.split(':').map(Number),r=gitOf(c).repos[ri],f=r.files[fi];post('gitDiscard',{root:r.root,r:f.r,o:f.o||''});return}
  const gk=t.closest('[data-gk]');if(gk){const [ri,fi]=gk.dataset.gk.split(':').map(Number),g=gitOf(c),r=g.repos[ri],set=gSkip(g,r.root);gk.checked?set.delete(r.files[fi].r):set.add(r.files[fi].r);drawGit(c);const b=$('sbody').querySelector(`[data-gk="${gk.dataset.gk}"]`);if(b)b.focus();return}
  const gc=t.closest('[data-gc]');if(gc){const g=gitOf(c),r=g.repos[+gc.dataset.gc],m=(g.msg[r.root]||'').trim();if(!m){const x=$('sbody').querySelector(`[data-gm="${gc.dataset.gc}"]`);if(x){x.focus();x.placeholder='커밋 메시지를 먼저 써 주세요'}return}const pick=gPick(g,r);if(!pick.length)return;g.note={ok:true,t:'커밋하는 중이에요'};post('gitCommit',pick.length===r.files.length?{root:r.root,msg:m}:{root:r.root,msg:m,paths:pick.flatMap(f=>f.o?[f.r,f.o]:[f.r])});drawGit(c);return}
+ const gcs=t.closest('[data-gcs]');if(gcs){const g=gitOf(c),r=g.repos[+gcs.dataset.gcs],m=(g.msg[r.root]||'').trim();if(!m){const x=$('sbody').querySelector(`[data-gm="${gcs.dataset.gcs}"]`);if(x){x.focus();x.placeholder='커밋 메시지를 먼저 써 주세요'}return}g.note={ok:true,t:'커밋하는 중이에요'};post('gitCommitStaged',{root:r.root,msg:m});drawGit(c);return}
  const gp=t.closest('[data-gp]');if(gp){const r=gitOf(c).repos[+gp.dataset.gp],T=termOf(c);T.draft=`git -C '${r.root.replace(/'/g,"'\\''")}' push -u origin '${r.br.replace(/'/g,"'\\''")}'`;openSide('retto:term');return}
  const fh=t.closest('[data-fi]');if(fh){const x=findOf(c).items[+fh.dataset.fi];if(x)openAt(x.p,x.n)}});
 $('rail').addEventListener('click',e=>{const b=e.target.closest('[data-tool]');if(b)tool(b.dataset.tool,true)});
-document.addEventListener('keydown',e=>{if(!e.metaKey||e.altKey||e.ctrlKey||!$('dlg').hidden)return;const k=e.key.toLowerCase();if(!e.shiftKey&&k==='p'){e.preventDefault();tool('quick')}else if(e.shiftKey&&k==='f'){e.preventDefault();tool('find')}else if(e.shiftKey&&k==='g'){e.preventDefault();tool('git')}});
+document.addEventListener('keydown',e=>{if(!e.metaKey||e.altKey||e.ctrlKey||!$('dlg').hidden)return;const k=e.key.toLowerCase();if(!e.shiftKey&&k==='p'){e.preventDefault();tool('quick')}else if(e.shiftKey&&k==='f'){e.preventDefault();tool('find')}else if(e.shiftKey&&k==='g'){e.preventDefault();tool('git')}else if(e.shiftKey&&k==='o'){e.preventDefault();pal(true,'sym')}});
 // ⌘S 저장
 document.addEventListener('keydown',e=>{if(e.metaKey&&!e.shiftKey&&e.key.toLowerCase()==='s'&&!$('pane').hidden&&$('dlg').hidden){const k=paneOf().on;if(k&&canEdit(k)){e.preventDefault();save(k,false)}}});
 $('pane').addEventListener('click',async e=>{const t=e.target,q=paneOf();const tab=t.closest('[data-tab]');if(tab){q.front='main';q.on=q.tabs[+tab.dataset.tab];pview='view';if(isTool(q.on))toolOpened(q.on);drawPane();return}
@@ -1260,6 +1264,7 @@ $('pane').addEventListener('click',async e=>{const t=e.target,q=paneOf();const t
  if(t.closest('[data-pclose]')){const c=pk();for(const k of [...q.tabs]){if(!await askClose(k))return}shutTabs(q,c);drawPane();return}
  if(t.closest('[data-save]')){save(q.on,false);return}if(t.closest('[data-undo]')){undoMine(q.on);return}
  const cl=t.closest('[data-cl]');if(cl){const k=q.on,w=cl.dataset.cl;if(w==='see'){pview='cmp';drawPane()}else if(w==='mine'){const ok=await askDlg('레토가 바꾼 내용을 덮어쓸까요?','고치는 사이에 레토가 이 파일을 바꿨어요. 저장하면 레토가 바꾼 내용은 사라져요.',[['내 것으로 덮어쓰기','lose'],['취소','']],true);if(ok===0)save(k,true)}else if(w==='ai'){BACKUP[k]={t:BUF[k],c:true};delete BUF[k];CLASH.delete(k);pview='edit';tellDirty();drawPane()}return}
+ if(t.closest('[data-hist]')&&q.on&&!isWeb(q.on)&&!isTool(q.on)){openSide('retto:hist:'+q.on);return}
  const v=t.closest('[data-pv]');if(v){pview=v.dataset.pv;drawPane();return}const w=t.closest('[data-pway]');if(w&&q.on){if(isWeb(q.on))post('link',{url:q.on});else post('way',{p:q.on,w:w.dataset.pway})}});
 window.addEventListener('resize',()=>{if(someOpen(paneOf())){const was=ONE;layoutPane();if(was!==ONE)drawPane();else{const o=$('pbody');if(o)o.style.setProperty('--nw',o.clientWidth+'px')}}});
 /* 아이콘 단추 이름표. 웹 화면에서는 title 말풍선이 잘 안 떠서, 올려 두면 레토 모양 이름표를 띄움.
@@ -1315,6 +1320,7 @@ async function key({n,typing,web}){if(!$('dlg').hidden)return;if(web)ZONE='pane'
  if(n==='next'||n==='prev'){const d=n==='next'?1:-1,l=inPane?q.tabs:ct,i=l.indexOf(inPane?q.on:c);if(l.length>1||(l.length&&i<0)){const k=l[i<0?(d>0?0:l.length-1):(i+d+l.length)%l.length];inPane?showTab(q,k):post('select',{id:k,all:true})}else if(!l.length)step(d);return}
  if(n.startsWith('tab')){const k=(inPane?q.tabs:ct)[+n.slice(3)-1];if(k)inPane?showTab(q,k):post('select',{id:k,all:true});return}
  if(n==='term'){post('focusPage');tool('term');return}
+ if(n==='symbols'){post('focusPage');pal(true,'sym');return}
  if(n==='split'){post('focusPage');openSide('retto:split');return}
  if(n==='focusSide'){const k=$('pmain').hidden?q.side||(q.low?'retto:term':null):q.on;if(k){post('focusPage');focusSide(k)}return}
  if(n==='focusMain'){ZONE='chat';post('focusInput');return}
@@ -1380,7 +1386,7 @@ $('pane').addEventListener('click',e=>{const t=e.target,so=t.closest('[data-so]'
  if(t.closest('.tb'))return;const tl=t.closest('.tl.can');if(tl){const i=tl.dataset.tool;openT.has(i)?openT.delete(i):openT.add(i);drawSide(id)}});
 /* 자체 검사용: 지금 대화의 터미널 */
 const term=()=>(SH[pk()]||{}).term;
-window.R={webInfo,picked,notesSent,prInfo,cpInfo,filesRestored,where:()=>{const q=paneOf();return{tabs:q.tabs,on:q.on,side:q.side,low:q.low,notes:notesOf().length,shown:['pmain','pside','plow'].filter(i=>!$(i).hidden)}},key,term,sideChat,sideLive,sideGone,list,chat,settings,prefs,findBar,toolRekey,toolStale:id=>{if(pk()!==id)return;const q=paneOf();gitOf(id).pr=true;if(q.side==='retto:git'&&!$('pane').hidden)post('git');else{const g=GIT[id];if(g)g.repos=null;post('git')}},tool,termReady,termRefused,termOut,termEnd,termGone,termBusy,termInfo,gitInfo,gitDone,found,fileList,openAt,ask:d=>{askDlg(d.title,d.text,d.btns,false,d.hole||[],d.form).then(r=>post('answer',d.form?{id:d.id,n:r.n,v:r.v}:{id:d.id,n:r}))},paneFile,openSide,editPane:extra=>{const k=paneOf().on;if(!k||!canEdit(k))return 'no';pview='edit';if(extra)BUF[k]=(FILES[k].text||'')+extra;tellDirty();drawPane();return 'ok'},saveResult,fileChanged,saveAll:()=>{let blocked=false;Object.keys(BUF).filter(dirty).forEach(k=>{if(!save(k,false))blocked=true});if(blocked)post('saveBlocked')},dropUnsaved:()=>{Object.keys(BUF).forEach(k=>delete BUF[k]);CLASH.clear()},find:()=>pal(true),pal,palres:d=>{if($('pal').hidden||d.q!==$('palq').value)return;palRes=d;palAt=0;drawPal()},rename,nth,step,need,nums:b=>win.classList.toggle('num',!!b),side:w=>win.style.setProperty('--sw',w+'px'),bottom:()=>{follow=true;end()},live,time:t=>{win.dataset.t=t},shut:b=>{win.classList.toggle('shut',!!b);if(someOpen(paneOf()))setTimeout(layoutPane,480);drawList('drop')},dock:h=>document.documentElement.style.setProperty('--dock',h+'px')};
+window.R={replaced,hunkInfo,histInfo,histDiff,portsInfo,problemsInfo,memoInfo,schedInfo,webInfo,picked,notesSent,prInfo,cpInfo,filesRestored,where:()=>{const q=paneOf();return{tabs:q.tabs,on:q.on,side:q.side,low:q.low,notes:notesOf().length,shown:['pmain','pside','plow'].filter(i=>!$(i).hidden)}},key,term,sideChat,sideLive,sideGone,list,chat,settings,prefs,findBar,toolRekey,toolStale:id=>{if(pk()!==id)return;const q=paneOf();gitOf(id).pr=true;if(q.side==='retto:git'&&!$('pane').hidden)post('git');else{const g=GIT[id];if(g)g.repos=null;post('git')}},tool,termReady,termRefused,termOut,termEnd,termGone,termBusy,termInfo,gitInfo,gitDone,found,fileList,openAt,ask:d=>{askDlg(d.title,d.text,d.btns,false,d.hole||[],d.form).then(r=>post('answer',d.form?{id:d.id,n:r.n,v:r.v}:{id:d.id,n:r}))},paneFile,openSide,editPane:extra=>{const k=paneOf().on;if(!k||!canEdit(k))return 'no';pview='edit';if(extra)BUF[k]=(FILES[k].text||'')+extra;tellDirty();drawPane();return 'ok'},saveResult,fileChanged,saveAll:()=>{let blocked=false;Object.keys(BUF).filter(dirty).forEach(k=>{if(!save(k,false))blocked=true});if(blocked)post('saveBlocked')},dropUnsaved:()=>{Object.keys(BUF).forEach(k=>delete BUF[k]);CLASH.clear()},find:()=>pal(true),pal,palres:d=>{if($('pal').hidden||d.q!==$('palq').value)return;palRes=d;palAt=0;drawPal()},rename,nth,step,need,nums:b=>win.classList.toggle('num',!!b),side:w=>win.style.setProperty('--sw',w+'px'),bottom:()=>{follow=true;end()},live,time:t=>{win.dataset.t=t},shut:b=>{win.classList.toggle('shut',!!b);if(someOpen(paneOf()))setTimeout(layoutPane,480);drawList('drop')},dock:h=>document.documentElement.style.setProperty('--dock',h+'px')};
 post('ready');
 })();
 </script></html>

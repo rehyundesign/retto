@@ -28,6 +28,7 @@ let assistantTabShortcuts: [AssistantShortcut] = [
     AssistantShortcut(name: "side", title: "옆 보기 접기, 펴기", key: "l", mods: .command, shown: "⌘ L"),
     AssistantShortcut(name: "term", title: "터미널 열기", key: "t", mods: .command, shown: "⌘ T"),
     AssistantShortcut(name: "split", title: "다른 대화 나란히 보기", key: "d", mods: .command, shown: "⌘ D"),
+    AssistantShortcut(name: "symbols", title: "이 파일의 기호로 가기", key: "o", mods: [.command, .shift], shown: "⌘ ⇧ O"),
     AssistantShortcut(name: "focusSide", title: "옆 보기로 옮기기", key: "\u{F703}", mods: [.command, .option], shown: "⌘ ⌥ →"),
     AssistantShortcut(name: "focusMain", title: "왼쪽 입력칸으로 옮기기", key: "\u{F702}", mods: [.command, .option], shown: "⌘ ⌥ ←"),
     AssistantShortcut(name: "dictate", title: "음성 입력", key: "e", mods: .command, shown: "⌘ E"),

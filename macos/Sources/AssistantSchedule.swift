@@ -68,10 +68,12 @@ struct AssistantScheduleStore {
         return try? JSONDecoder().decode([AssistantSchedule].self, from: data)
     }
 
-    func save(_ list: [AssistantSchedule]) {
-        guard let data = try? JSONEncoder().encode(list) else { return }
+    /// 저장에 성공했는지 돌려줌. 실패하면 보낸 기록이 안 남으므로 부르는 쪽이 보내지 않아야 함.
+    @discardableResult
+    func save(_ list: [AssistantSchedule]) -> Bool {
+        guard let data = try? JSONEncoder().encode(list) else { return false }
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? data.write(to: url, options: .atomic)
+        return (try? data.write(to: url, options: .atomic)) != nil
     }
 }
 

@@ -1622,7 +1622,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
                 // 왼쪽 아래 설정 단추: 설정, 단축키와 도움말, 사용량.
                 let spot = (message["r"] as? [NSNumber])?.map(\.doubleValue)
                 let menu = NSMenu()
-                for (title, action) in [("설정", #selector(menuOpenSettings)), ("단축키와 도움말", #selector(menuOpenKeys)), ("사용량", #selector(menuOpenUsage))] {
+                for (title, action) in [("설정", #selector(menuOpenSettings)), ("단축키와 도움말", #selector(menuOpenKeys)), ("사용량", #selector(menuOpenUsage)), ("예약 실행", #selector(menuOpenSchedules))] {
                     let item = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
                     item.target = self
                     item.representedObject = spot
@@ -1710,6 +1710,9 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
             if !window.isVisible { window.makeKeyAndOrderFront(nil) }
         case "termLib", "termOpen", "termIn", "termType", "termSize", "termDrew", "termInfo", "git", "gitCommit", "gitDiscard", "files", "grep":
             receiveTool(action, message)
+        case "replace", "hunks", "stageHunk", "gitCommitStaged", "history", "historyShow", "ports", "problems", "memo", "memoSave",
+             "schedList", "schedAdd", "schedToggle", "schedDel":
+            receiveExtra(action, message)
         case "webRect", "webHide", "webClose", "webGo", "webPick", "pr", "prSend", "notes", "notesSend", "cpInfo", "undoFiles", "layout", "planGo":
             receiveWork(action, message)
         case "answer":
@@ -3070,7 +3073,189 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         }
     }
 
+    // MARK: Orca, VS Code 에서 가져온 기능(바꾸기, 덩어리 담기, 파일 기록, 열린 포트, 문제 목록, 작업 메모, 예약 실행)
+
+    private var scheduleStore: AssistantScheduleStore { AssistantScheduleStore(root: store.root) }
+    /// lsof 가 느릴 때 겹쳐 돌지 않게.
+    private var portsBusy = false
+    private var notesFolder: URL { store.root.appendingPathComponent("notes", isDirectory: true) }
+
+    /// 작업 메모 파일 이름: 작업 폴더 열쇠(없으면 대화 id)를 파일 이름에 쓸 수 있는 글자로.
+    private func memoId(_ conversation: AssistantConversation) -> String {
+        let raw = conversation.workspaceKey
+        let safe = String(raw.unicodeScalars.map { CharacterSet.alphanumerics.contains($0) || "-_".unicodeScalars.contains($0) ? Character($0) : "_" })
+        return String(safe.prefix(120))
+    }
+
+    private func scheduleRows() -> [[String: Any]] {
+        let format = DateFormatter()
+        format.dateFormat = "M월 d일 HH:mm"
+        return (scheduleStore.load() ?? []).map { item in
+            var row: [String: Any] = ["id": item.id, "label": item.label, "text": item.text, "on": item.enabled,
+                                      "conv": item.conversationId.flatMap { conversation($0)?.title }.map { "대화: \($0)" } ?? "지운 대화라 보내지 않아요"]
+            if let last = item.lastRun { row["last"] = format.string(from: Date(timeIntervalSince1970: last)) }
+            return row
+        }
+    }
+
+    /// 예약 목록을 고침. 파일이 깨져 읽지 못하면 덮어쓰지 않고 알림.
+    private func editSchedules(_ change: (inout [AssistantSchedule]) -> Void) {
+        guard var list = scheduleStore.load() else {
+            tell("예약 목록을 읽지 못했어요", "\(scheduleStore.url.path) 파일이 깨진 것 같아요. 파일을 확인한 다음 다시 해 주세요.")
+            return
+        }
+        change(&list)
+        if !scheduleStore.save(list) { tell("예약 목록을 저장하지 못했어요", "\(scheduleStore.url.path) 에 쓰지 못했어요. 디스크 공간과 권한을 확인해 주세요.") }
+        callPage("schedInfo", ["items": scheduleRows()])
+    }
+
+    /// 때가 된 예약을 그 대화의 이어서 보낼 말로 넣음. 앱이 1분마다 부름.
+    func runDueSchedules(now: Date = Date()) {
+        guard var list = scheduleStore.load(), list.contains(where: { $0.isDue(now: now) }) else { return }
+        var due: [QueuedSend] = []
+        for index in list.indices where list[index].isDue(now: now) {
+            list[index].lastRun = now.timeIntervalSince1970
+            guard let id = list[index].conversationId, conversation(id) != nil else { list[index].enabled = false; continue }
+            due.append(QueuedSend(conversationId: id, text: list[index].text, items: []))
+        }
+        // 보낸 기록을 먼저 남김. 못 남기면 1분마다 같은 말이 다시 나가므로 보내지 않음.
+        guard scheduleStore.save(list) else { return }
+        guard !due.isEmpty else { return }
+        queue.append(contentsOf: due)
+        startNextQueued()
+    }
+
+    private func receiveExtra(_ kind: String, _ message: [String: Any]) {
+        let key = toolKey
+        switch kind {
+        case "replace":
+            guard let query = message["q"] as? String, !query.isEmpty, query.count < 300,
+                  let replacement = message["w"] as? String, replacement.count < 2000 else { return }
+            // 바꾸기는 이 대화 작업 폴더 안에서만. 내 레포 원본은 바꾸지 않음.
+            let roots = toolWorktrees
+            guard !roots.isEmpty else {
+                tell("바꿀 수 없어요", "바꾸기는 작업 폴더가 있는 대화에서만 할 수 있어요. 내 레포 원본은 레토에게 고쳐 달라고 해 주세요.")
+                return
+            }
+            toolbox.replaceCount(query: query, roots: roots) { [weak self] files, count in
+                guard let self else { return }
+                guard files > 0 else { self.callPage("replaced", ["k": key, "n": 0]); return }
+                let shown = replacement.isEmpty ? "지워요" : "\"\(replacement.prefix(60))\" 로 바꿔요"
+                self.ask("파일 \(files)개, \(count)곳을 바꿀까요?", "\"\(query.prefix(60))\" 를 대소문자 가리지 않고 찾아 \(shown). 되돌리려면 변경 도구에서 파일마다 되돌리기를 눌러야 해요.",
+                         [("모두 바꾸기", "lose"), ("취소", "")]) { [weak self] n in
+                    guard n == 0, let self else { return }
+                    self.toolbox.replaceAll(query: query, with: replacement, roots: roots) { [weak self] changed in
+                        guard let self else { return }
+                        for path in changed { self.callPage("fileChanged", self.fileForPane(URL(fileURLWithPath: path))) }
+                        self.callPage("replaced", ["k": key, "n": changed.count])
+                    }
+                }
+            }
+        case "hunks", "stageHunk":
+            guard let raw = message["p"] as? String else { return }
+            let roots = toolWorktrees
+            guard !roots.isEmpty, let url = readableFile(raw) else {
+                callPage("hunkInfo", ["p": raw, "un": [String](), "st": [String](), "err": "덩어리 담기는 이 대화 작업 폴더 안 파일에서만 할 수 있어요"])
+                return
+            }
+            let refresh: (String, Bool) -> Void = { [weak self] err, moved in
+                self?.toolbox.hunks(path: url.path, staged: false, roots: roots) { un in
+                    self?.toolbox.hunks(path: url.path, staged: true, roots: roots) { st in
+                        let note = err.isEmpty && un.isEmpty && st.isEmpty ? "이 대화 작업 폴더에서 커밋 안 된 덩어리가 없어요" : err
+                        self?.callPage("hunkInfo", ["p": raw, "un": un, "st": st, "err": note, "moved": moved])
+                    }
+                }
+            }
+            if kind == "hunks" { refresh("", false); return }
+            guard let index = message["i"] as? Int, let expected = message["x"] as? String else { return }
+            toolbox.stageHunk(path: url.path, index: index, expected: expected, unstage: message["u"] as? Bool == true, roots: roots) { ok, err in
+                refresh(ok ? "" : (err.isEmpty ? "담지 못했어요" : err), ok)
+            }
+        case "gitCommitStaged":
+            guard let rootPath = message["root"] as? String, let root = toolWorktrees.first(where: { $0.path == rootPath }),
+                  let text = message["msg"] as? String, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+            toolbox.commitStaged(key: key, root: root, message: text, roots: toolWorktrees)
+        case "history":
+            guard let raw = message["p"] as? String else { return }
+            guard let url = readableFile(raw) else { callPage("histInfo", ["p": raw, "items": [Any](), "err": "열 수 없는 파일이에요"]); return }
+            toolbox.fileHistory(path: url.path, roots: toolWorktrees + repos.map { URL(fileURLWithPath: $0.path) }) { [weak self] items, err in
+                var info: [String: Any] = ["p": raw, "items": items]
+                if let err { info["err"] = err }
+                self?.callPage("histInfo", info)
+            }
+        case "historyShow":
+            guard let raw = message["p"] as? String, let hash = message["h"] as? String, let url = readableFile(raw) else { return }
+            toolbox.fileChange(path: url.path, hash: hash, roots: toolWorktrees + repos.map { URL(fileURLWithPath: $0.path) }) { [weak self] text in
+                self?.callPage("histDiff", ["p": raw, "h": hash, "t": String(text.prefix(400_000))])
+            }
+        case "ports":
+            // 터미널 폴더는 작업 폴더나 내 레포 안일 때만 넣음(홈으로 cd 하면 다른 서버까지 잡히지 않게).
+            let cwd = URL(fileURLWithPath: toolbox.cwd(key, start: toolStart))
+            let roots = toolWorktrees.map(\.path) + (toolSearchRoots.contains { isInside(cwd, [$0]) } ? [cwd.path] : [])
+            guard !portsBusy, !roots.isEmpty else { return }
+            portsBusy = true
+            DispatchQueue.global(qos: .utility).async { [weak self] in
+                let ports = assistantListeningPorts(under: roots).prefix(12).map { ["port": $0.port, "command": $0.command, "cwd": $0.cwd] as [String: Any] }
+                DispatchQueue.main.async {
+                    self?.portsBusy = false
+                    self?.callPage("portsInfo", ["k": key, "items": Array(ports)])
+                }
+            }
+        case "problems":
+            guard let text = message["t"] as? String, let from = message["k"] as? String, from == key else { return }
+            let cwd = toolbox.cwd(key, start: toolStart)
+            DispatchQueue.global(qos: .utility).async { [weak self] in
+                let items = assistantProblems(String(text.suffix(400_000)), cwd: cwd).map {
+                    ["p": $0.path, "l": $0.line, "c": $0.column, "s": $0.severity, "m": String($0.message.prefix(300))] as [String: Any]
+                }
+                DispatchQueue.main.async { self?.callPage("problemsInfo", ["k": key, "items": items]) }
+            }
+        case "memo":
+            guard let current else { return }
+            let id = memoId(current)
+            let text = (try? String(contentsOf: notesFolder.appendingPathComponent(id + ".md"), encoding: .utf8)) ?? ""
+            let where_ = current.workspace != nil ? "이 작업 폴더(브랜치)의 메모" : "이 대화의 메모"
+            callPage("memoInfo", ["k": key, "id": id, "t": text, "where": where_])
+        case "memoSave":
+            // 메모를 연 때의 열쇠로 저장(그사이 대화를 옮겨도 다른 메모에 쓰지 않게).
+            guard let id = message["id"] as? String, id.range(of: "^[A-Za-z0-9_-]{1,120}$", options: .regularExpression) != nil,
+                  let text = message["t"] as? String, text.utf8.count <= 1_000_000 else { return }
+            try? FileManager.default.createDirectory(at: notesFolder, withIntermediateDirectories: true)
+            let file = notesFolder.appendingPathComponent(id + ".md")
+            if text.isEmpty { try? FileManager.default.removeItem(at: file) } else { try? Data(text.utf8).write(to: file, options: .atomic) }
+        case "schedList":
+            callPage("schedInfo", ["items": scheduleRows()])
+        case "schedAdd":
+            guard let current, let text = message["t"] as? String, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, text.count <= 4000,
+                  let (hour, minute) = assistantParseClock(message["c"] as? String ?? "") else { return }
+            let days = Array(Set((message["d"] as? [Int] ?? []).filter { (1...7).contains($0) })).sorted()
+            var item = AssistantSchedule(text: text.trimmingCharacters(in: .whitespacesAndNewlines), hour: hour, minute: minute, weekdays: days.count == 7 ? [] : days)
+            item.conversationId = current.id
+            // 오늘 시각이 이미 지났으면 오늘은 건너뛰고 다음 번부터.
+            if let slot = Calendar.current.date(bySettingHour: hour, minute: minute, second: 0, of: Date()), slot <= Date() { item.lastRun = Date().timeIntervalSince1970 }
+            editSchedules { $0.append(item) }
+        case "schedToggle", "schedDel":
+            guard let id = message["id"] as? String else { return }
+            if kind == "schedToggle" {
+                editSchedules { list in
+                    guard let i = list.firstIndex(where: { $0.id == id }) else { return }
+                    list[i].enabled.toggle()
+                    // 다시 켤 때 오늘 시각이 이미 지났으면 오늘은 건너뜀(켜자마자 보내지 않게).
+                    if list[i].enabled, let slot = Calendar.current.date(bySettingHour: list[i].hour, minute: list[i].minute, second: 0, of: Date()),
+                       slot <= Date(), (list[i].lastRun ?? 0) < slot.timeIntervalSince1970 { list[i].lastRun = Date().timeIntervalSince1970 }
+                }
+                return
+            }
+            ask("이 예약을 지울까요?", "정한 시각에 더는 보내지 않아요.", [("지우기", "lose"), ("취소", "")]) { [weak self] n in
+                guard n == 0 else { return }
+                self?.editSchedules { $0.removeAll { $0.id == id } }
+            }
+        default: break
+        }
+    }
+
     // 번호, 이전 다음, 확인 필요는 목록에 보이는 순서를 아는 웹 화면이 고름.
+    @objc private func menuOpenSchedules() { callPage("openSide", "retto:sched") }
     @objc private func selectNumbered(_ sender: NSMenuItem) { callPage("nth", sender.tag) }
     @objc private func previousConversation() { callPage("step", -1) }
     @objc private func nextConversation() { callPage("step", 1) }
@@ -6356,6 +6541,106 @@ extension AssistantWindow {
         args = finish()
         check("바꾼 엔진에 앞 대화가 감", args.contains("exec") && args.contains("계획 세워 줘") && args.contains("이어서 부탁해") && !args.contains("고치지 마. 고칠 일이"))
         AssistantSettings.defaultEngine = .claude
+
+        // Orca, VS Code 에서 가져온 기능.
+        _ = js("(R.key({n:'closeAll'}),1)"); wait(0.3)
+        func clickDialog() {
+            see("확인 창", "!document.getElementById('dlg').hidden", "true"); wait(0.8)
+            _ = js("(document.querySelector('#dlg .bt button').click(),1)")
+        }
+        // 바꾸기: 찾은 글을 작업 폴더 안에서 바꿈.
+        put("r.txt", "고양이 한 마리\n고양이 두 마리\n")
+        callPage("tool", "find"); wait(0.3)
+        _ = js("(()=>{document.getElementById('fqi').value='고양이';document.getElementById('fq').requestSubmit();return 1})()")
+        see("찾은 곳", "document.querySelectorAll('#sbody .fhit').length>=2", "true")
+        _ = js("(()=>{const i=document.getElementById('fri');i.value='강아지';i.oninput();document.getElementById('frep').requestSubmit();return 1})()")
+        clickDialog()
+        wait(5, until: { text("r.txt") == "강아지 한 마리\n강아지 두 마리\n" })
+        check("모두 바꾸기", text("r.txt") == "강아지 한 마리\n강아지 두 마리\n")
+        see("바꾼 알림", "(document.querySelector('#sbody .fnote')||{textContent:''}).textContent", "파일 1개를 바꿨어요")
+
+        // 기호로 가기.
+        put("sym.ts", "export function alpha(){}\nclass Beta {\n  gamma(x) {\n  }\n}\nconst delta = (a) => a\n")
+        callPage("openSide", folder.appendingPathComponent("sym.ts").path)
+        see("기호 파일 열림", "!!document.querySelector('#pbody .ped textarea')", "true")
+        _ = js("(R.key({n:'symbols'}),1)")
+        see("기호 목록", "[...document.querySelectorAll('#pall button span')].map(x=>x.firstChild.textContent).join()", "alpha,Beta,gamma,delta")
+        _ = js("(document.querySelectorAll('#pall button')[2].click(),1)")
+        see("기호를 고르면 닫힘", "document.getElementById('pal').hidden", "true")
+
+        // 덩어리 담기: 떨어진 두 곳을 고친 파일에서 하나만 담아 커밋.
+        put("h.txt", (1...30).map { "줄 \($0)" }.joined(separator: "\n") + "\n")
+        _ = git(folder, ["add", "h.txt"]); _ = git(folder, ["commit", "-q", "-m", "덩어리 시험"])
+        put("h.txt", (1...30).map { $0 == 2 ? "둘째 고침" : $0 == 28 ? "스물여덟 고침" : "줄 \($0)" }.joined(separator: "\n") + "\n")
+        _ = git(folder, ["reset", "-q"])
+        callPage("openSide", folder.appendingPathComponent("h.txt").path)
+        see("덩어리 단추", "!!document.querySelector('[data-pv=stage]')", "true")
+        _ = js("(document.querySelector('[data-pv=stage]').click(),1)")
+        see("덩어리 둘", "document.querySelectorAll('#pbody [data-hk^=s]').length", "2")
+        _ = js("(document.querySelector('#pbody [data-hk^=s]').click(),1)")
+        see("하나 담음", "document.querySelectorAll('#pbody [data-hk^=s]').length+','+document.querySelectorAll('#pbody [data-hk^=u]').length", "1,1")
+        check("담은 것만 스테이징", git(folder, ["diff", "--cached"]).contains("둘째 고침") && !git(folder, ["diff", "--cached"]).contains("스물여덟"))
+        callPage("tool", "git")
+        see("담은 것만 커밋 단추", "document.querySelectorAll('#sbody [data-gcs]').length", "1")
+        _ = js("(()=>{const x=document.querySelector('#sbody [data-gm]');x.value='덩어리 하나';x.oninput();document.querySelector('#sbody [data-gcs]').click();return 1})()")
+        wait(6, until: { git(folder, ["log", "-1", "--format=%s"]).contains("덩어리 하나") })
+        check("담은 것만 커밋", git(folder, ["show", "HEAD"]).contains("둘째 고침") && !git(folder, ["show", "HEAD"]).contains("스물여덟") && git(folder, ["diff"]).contains("스물여덟"))
+
+        // 파일 기록.
+        callPage("openSide", "retto:hist:" + folder.appendingPathComponent("h.txt").path)
+        see("기록 목록", "[...document.querySelectorAll('#pbody .hrow span')].map(x=>x.textContent).join()", "덩어리 하나,덩어리 시험")
+        _ = js("(document.querySelector('#pbody .hrow').click(),1)")
+        see("커밋에서 바뀐 점", "[...document.querySelectorAll('#pbody .hdiff .new span')].map(x=>x.textContent).join()", "+둘째 고침")
+        callPage("openSide", "retto:hist:" + store.root.appendingPathComponent("args.txt").path)
+        see("레포 밖 파일은 기록 없음", "!!document.querySelector('#pbody .tnote.bad')", "true")
+
+        // 열린 포트와 문제 목록(터미널 위).
+        callPage("tool", "term"); wait(0.5)
+        let server = Process()
+        server.executableURL = URL(fileURLWithPath: "/usr/bin/python3")
+        server.arguments = ["-m", "http.server", "38127", "--bind", "127.0.0.1"]
+        server.currentDirectoryURL = folder
+        server.standardOutput = FileHandle.nullDevice; server.standardError = FileHandle.nullDevice
+        try? server.run()
+        var portSeen = false
+        let portEnd = Date().addingTimeInterval(8)
+        while !portSeen, Date() < portEnd { receiveExtra("ports", [:]); wait(0.8); portSeen = js("!!document.querySelector('[data-port=\"38127\"]')") == "true" }
+        check("열린 포트", portSeen)
+        server.terminate()
+        receiveExtra("problems", ["k": toolKey, "t": "\u{1B}[1ma.txt:2:3: error: 이상해요\u{1B}[0m\nsym.ts(1,5): warning TS1: 조심\n"])
+        see("문제 단추", "(document.querySelector('[data-tpo]')||{textContent:''}).textContent", "오류 1개, 경고 1개")
+        _ = js("(document.querySelector('[data-tpo]').click(),1)")
+        see("문제 목록", "document.querySelectorAll('[data-pq]').length", "2")
+        _ = js("(document.querySelector('[data-pq]').click(),1)")
+        see("문제를 누르면 파일이 열림", "R.where().on", folder.appendingPathComponent("a.txt").path)
+
+        // 작업 메모: 같은 작업 폴더 대화끼리 같이 씀.
+        callPage("tool", "memo")
+        see("메모 칸", "!!document.getElementById('memot')", "true")
+        _ = js("(()=>{const x=document.getElementById('memot');x.value='할 일: 덩어리 확인';x.oninput();return 1})()")
+        let memoFile = store.root.appendingPathComponent("notes/" + memoId(first) + ".md")
+        wait(3, until: { (try? String(contentsOf: memoFile, encoding: .utf8)) == "할 일: 덩어리 확인" })
+        check("메모 저장", (try? String(contentsOf: memoFile, encoding: .utf8)) == "할 일: 덩어리 확인")
+
+        // 예약 실행: 지금 대화에 넣고, 때가 되면 보냄.
+        callPage("openSide", "retto:sched")
+        see("예약 화면", "!!document.getElementById('schf')", "true")
+        _ = js("(()=>{document.getElementById('scht').value='예약한 말';document.getElementById('schc').value='00:00';document.getElementById('schf').requestSubmit();return 1})()")
+        see("예약 목록", "document.querySelectorAll('#pbody .schi').length", "1")
+        var plan = scheduleStore.load() ?? []
+        check("지난 시각이면 오늘은 건너뜀", plan.count == 1 && plan[0].lastRun != nil && !plan[0].isDue(now: Date()))
+        let soon = Date().addingTimeInterval(-60)
+        if !plan.isEmpty {
+            plan[0].hour = Calendar.current.component(.hour, from: soon); plan[0].minute = Calendar.current.component(.minute, from: soon); plan[0].lastRun = nil
+            scheduleStore.save(plan)
+        }
+        runDueSchedules()
+        args = finish()
+        check("예약한 말을 보냄", args.contains("예약한 말"))
+        check("한 번만 보냄", scheduleStore.load()?.first?.isDue(now: Date()) == false)
+        _ = js("(document.querySelector('#pbody [data-sch^=d]').click(),1)")
+        clickDialog()
+        see("예약 지움", "document.querySelectorAll('#pbody .schi').length", "0")
 
         // 좁은 창: 도구가 문서 위에 겹치고, 문서를 누르면 닫힘.
         _ = js("(R.key({n:'closeAll'}),1)"); wait(0.3)
