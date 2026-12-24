@@ -649,6 +649,21 @@ a.flink{color:inherit;text-decoration:underline;text-decoration-color:#B9A27C;te
 #win .isle-spot .cat-island{position:static;display:block;width:100%;height:auto}
 #win.home .col{justify-content:flex-start}
 #win.home .home-content{margin-block:0;justify-content:flex-start;padding-top:8px}
+.vh{position:absolute!important;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.ctabs{flex:0 1 auto;min-width:0;display:flex;align-items:center;gap:4px;overflow-x:auto;scrollbar-width:none}.ctabs::-webkit-scrollbar{display:none}
+.ctab{flex:0 1 auto;min-width:72px;max-width:230px;display:flex;align-items:center;height:34px;border-radius:12px;color:var(--ink2);transition:background-color .12s}
+.ctab:hover{background:rgba(255,250,236,.55)}
+.ctab.on{background:#FFFDF6;box-shadow:0 1px 0 #DDCFAE,0 2px 6px rgba(110,80,40,.08)}
+.ctab .ctl{flex:1;min-width:0;display:flex;align-items:center;gap:6px;height:100%;padding:0 6px 0 11px;font-size:15px;font-weight:500;color:inherit;text-align:left}
+.ctab.on .ctl{font-weight:650}
+.ctab .ctn{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ctab .cts{flex:none;display:grid;place-items:center;width:15px;height:15px}.ctab .cts svg{width:15px;height:15px}
+.ctab .ctx{flex:none;display:grid;place-items:center;width:24px;height:24px;margin-right:4px;border-radius:8px;color:#8A7259;opacity:0}
+.ctab:hover .ctx,.ctab.on .ctx,.ctab .ctx:focus-visible{opacity:1}.ctab .ctx:hover{background:#EFE3C6}
+.ctab .ctx svg,.ctadd svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round}
+.ctadd{flex:none;display:grid;place-items:center;width:30px;height:30px;border-radius:10px;color:var(--ink2)}.ctadd:hover{background:rgba(255,250,236,.7)}
+.win[data-t="밤"] .ctab:not(.on),.win[data-t="밤"] .ctadd{color:#FFF6E3}
+.ctab .nmin{flex:1;min-width:0;height:28px;margin:0 6px;padding:0 9px;border:1.5px solid #D9C79E;border-radius:9px;background:#FFFDF6;font:inherit;font-size:15px;color:var(--ink2);outline:0}
 </style>
 <div class="win" id="win" data-t="낮">
  <aside class="side"><div class="pad clay"><div class="sign pickr" role="button" tabindex="0" aria-haspopup="menu" aria-label="레포 고르기, 지금 전체"><b>Retto-Terminal</b></div>
@@ -663,7 +678,7 @@ a.flink{color:inherit;text-decoration:underline;text-decoration-color:#B9A27C;te
   
   <div class="isle-spot" aria-hidden="true"></div>
   <div class="sea" aria-hidden="true"><i></i></div><div class="light"></div>
-  <div class="bar"><button class="ico toy clay" style="--c:#F3E4BF" id="tog" aria-label="대화 목록 여닫기" title="대화 목록 여닫기"><svg class="i" viewBox="0 0 24 24"><path d="M5 6h14M5 12h9M5 18h12"/></svg></button><h1 id="ttl">새 대화</h1><div class="tools" role="toolbar" aria-label="작업 도구"><button data-tool="files" aria-label="파일 목록" title="파일 목록 (⌘⇧E)"><svg viewBox="0 0 24 24"><path d="M3.500 6.500a2 2 0 0 1 2-2h3.500l2 2h7.500a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><path d="M8 11h8M8 14.500h5"/></svg></button><button data-tool="quick" aria-label="파일 빨리 열기" title="파일 빨리 열기 (⌘P)"><svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><circle cx="11.500" cy="14" r="2.500"/><path d="M13.300 15.800L15.500 18"/></svg></button><button data-tool="find" aria-label="파일 안 글 찾기" title="파일 안 글 찾기 (⌘⇧F)"><svg viewBox="0 0 24 24"><circle cx="10.500" cy="10.500" r="6"/><path d="M15 15l5 5M8 9h5M8 12h3"/></svg></button><button data-tool="git" aria-label="바뀐 파일과 커밋" title="바뀐 파일과 커밋 (⌘⇧G)"><svg viewBox="0 0 24 24"><circle cx="7" cy="6" r="2.300"/><circle cx="7" cy="18" r="2.300"/><circle cx="17" cy="9" r="2.300"/><path d="M7 8.300v7.400M17 11.300c0 3-4 3.200-8.300 5.400"/></svg></button><button data-tool="term" aria-label="터미널" title="터미널 (⌃`)"><svg viewBox="0 0 24 24"><rect x="3" y="4.500" width="18" height="15" rx="3"/><path d="M7.500 10l3 2.500-3 2.500M13 15.500h4"/></svg></button></div></div>
+  <div class="bar"><button class="ico toy clay" style="--c:#F3E4BF" id="tog" aria-label="대화 목록 여닫기" title="대화 목록 여닫기"><svg class="i" viewBox="0 0 24 24"><path d="M5 6h14M5 12h9M5 18h12"/></svg></button><h1 id="ttl" class="vh">새 대화</h1><nav class="ctabs" id="ctabs" aria-label="열린 대화"></nav><button class="ctadd" id="ctadd" aria-label="새 대화" title="새 대화 (⌘N)"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button><div class="tools" role="toolbar" aria-label="작업 도구"><button data-tool="files" aria-label="파일 목록" title="파일 목록 (⌘⇧E)"><svg viewBox="0 0 24 24"><path d="M3.500 6.500a2 2 0 0 1 2-2h3.500l2 2h7.500a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><path d="M8 11h8M8 14.500h5"/></svg></button><button data-tool="quick" aria-label="파일 빨리 열기" title="파일 빨리 열기 (⌘P)"><svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><circle cx="11.500" cy="14" r="2.500"/><path d="M13.300 15.800L15.500 18"/></svg></button><button data-tool="find" aria-label="파일 안 글 찾기" title="파일 안 글 찾기 (⌘⇧F)"><svg viewBox="0 0 24 24"><circle cx="10.500" cy="10.500" r="6"/><path d="M15 15l5 5M8 9h5M8 12h3"/></svg></button><button data-tool="git" aria-label="바뀐 파일과 커밋" title="바뀐 파일과 커밋 (⌘⇧G)"><svg viewBox="0 0 24 24"><circle cx="7" cy="6" r="2.300"/><circle cx="7" cy="18" r="2.300"/><circle cx="17" cy="9" r="2.300"/><path d="M7 8.300v7.400M17 11.300c0 3-4 3.200-8.300 5.400"/></svg></button><button data-tool="term" aria-label="터미널" title="터미널 (⌃`)"><svg viewBox="0 0 24 24"><rect x="3" y="4.500" width="18" height="15" rx="3"/><path d="M7.500 10l3 2.500-3 2.500M13 15.500h4"/></svg></button></div></div>
   <div class="log" id="log"><div class="col" id="col" aria-live="polite"></div></div>
   <button class="toy clay" id="latest" hidden>최신 메시지로</button>
  </section>
@@ -728,7 +743,7 @@ function groups(){const ln=S.ln||{};let v=S.items.filter(inScope);if(LN.only)v=v
  rest.forEach(c=>{const x=stat(c),k=LN.only?'확인 필요':ln.group==='status'?(x==='run'?'답하는 중':x==='ask'?'확인 필요':needs(c)||x==='fail'?'확인 필요':'끝남'):(c.up>=d0?'오늘':c.up>=d0-864e5?'어제':'이전');m.get(k).push(c)});
  m.forEach((cs,k)=>{if(cs.length)out.set(k,cs)});return{out,hid}}
 function row(c){const ln=S.ln||{},x=stat(c),on=c.id===S.cur,sub=[S.scope!=null?'':c.repo||'레포 없음',c.br?c.br.replace(/^retto\//,''):'',c.files?`파일 ${c.files}개`:'',c.eng].filter(Boolean).join(', ');
- return `<button class="rowb${on?' on':''}${x==='new'?' un':''}${x==='run'?' busy':''}" data-id="${esc(c.id)}" title="${esc(c.t)}"${c.pin?' draggable="true"':''}${on?' aria-current="true"':''} aria-label="${esc(c.t)}, ${ST[x][0]}, ${ago(c.up)}${c.q?`, 이어서 보낼 말 ${c.q}개`:''}"><span class="stx">${ST[x][1]}</span><span class="ini">${esc([...c.t][0]||'?')}</span><span class="tx"><span class="nm">${esc(c.t)}</span>${ln.two?`<small>${esc(sub)}</small>`:''}</span>${c.q?`<em class="qn">+${c.q}</em>`:''}</button>`}
+ return `<button class="rowb${on?' on':''}${x==='new'?' un':''}${x==='run'?' busy':''}" data-id="${esc(c.id)}" title="${esc(c.t)}"${c.pin?' draggable="true"':''}${on?' aria-current="true"':''} aria-label="${esc(c.t)}, ${ST[x][0]}, ${ago(c.up)}${c.q?`, 이어서 보낼 말 ${c.q}개`:''}"><span class="stx">${ST[x][1]}</span><span class="ini">${esc([...c.t][0]||'?')}</span><span class="tx"><span class="nm">${esc(c.t)}</span>${ln.two?`<small>${esc(sub)}</small>`:''}</span>${c.q?`<em class="qn">+${c.q}</em>`:''}<time>${ago(c.up)}</time></button>`}
 const svgi=p=>`<svg viewBox="0 0 24 24" aria-hidden="true">${p}</svg>`;
 function drawList(fx){if(renaming){listLater=true;return}const box=$('list');box.classList.toggle('drop',fx==='drop');
  if(LN.only&&!S.items.some(c=>inScope(c)&&needs(c)))LN.only=false;
@@ -740,7 +755,7 @@ function drawList(fx){if(renaming){listLater=true;return}const box=$('list');box
  let html='';out.forEach((cs,k)=>{const f=LN.fold.has(k);html+=`<button class="day gh" data-g="${esc(k)}" aria-expanded="${!f}">${svgi('<path d="M5 9l7 7 7-7"/>')}${esc(k)}${f?`<em>${cs.length}</em>`:''}</button>`+(f&&!win.classList.contains('shut')?'':cs.map(row).join(''))});
  if(!out.size)html+=`<p class="lnone">${S.scope!=null?'이 레포에는 대화가 없어요.':'대화가 없어요. "새 대화"를 눌러 시작해 보세요.'}</p>`;if(hid)html+=`<button class="arch" data-l="show">끝난 대화 숨김<b>${hid}</b></button>`;
  box.innerHTML=html;let k=1;box.querySelectorAll('.rowb').forEach(b=>{if(k<10)b.dataset.n=k++});$('none').hidden=true}
-function list(d){const moved=S.cur!==d.cur;S=d;drawList(d.fx||(moved?'pick':''))}
+function list(d){const moved=S.cur!==d.cur;S=d;drawList(d.fx||(moved?'pick':''));drawTabs()}
 $('lhd').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const l=b.dataset.l;if(l==='need'){LN.only=!LN.only;drawList()}else if(l==='find')pal(true);else if(l==='opt')post('opt')});
 $('list').addEventListener('click',e=>{const t=e.target;if(t.closest('.nmin'))return;const g=t.closest('[data-g]');if(g){const k=g.dataset.g;LN.fold.has(k)?LN.fold.delete(k):LN.fold.add(k);drawList();return}
  if(t.closest('[data-l="show"]')){post('cmd',{c:'showquiet'});return}const b=t.closest('.rowb');if(b)post('select',{id:b.dataset.id})});
@@ -756,9 +771,9 @@ document.querySelector('.sign').onclick=()=>post('scope');document.querySelector
 $('help').onclick=()=>post('cmd',{c:'keys'});$('use').onclick=()=>{const r=$('use').getBoundingClientRect();post('cmd',{c:'usage',r:[r.left,r.top]})};
 // 목록 자리에서 이름 바꾸기. 바꾸는 중에는 목록을 다시 그리지 않음.
 function rename(id){const b=document.querySelector(`.rowb[data-id="${CSS.escape(id)}"]`);const shut=win.classList.contains('shut');
- const host=!shut&&b?b.querySelector('.nm'):id===(C&&C.id)?$('ttl'):null;if(!host){post('select',{id});return}
- const old=(S.items.find(c=>c.id===id)||{}).t||host.textContent;renaming=id;renameTitle=host.id==='ttl';const x=document.createElement('input');x.className='nmin';x.value=old;x.setAttribute('aria-label','새 이름');host.textContent='';host.append(x);x.focus();x.select();
- const done=save=>{if(renaming!==id)return;renaming=null;renameTitle=false;const v=x.value.trim();if(save&&v&&v!==old)post('rename',{id,t:v});else{host.textContent=old}if(listLater){listLater=false;drawList()}};
+ const host=!shut&&b?b.querySelector('.nm'):id===(C&&C.id)?document.querySelector('.ctab.on'):null;if(!host){post('select',{id});return}
+ const old=(S.items.find(c=>c.id===id)||{}).t||host.textContent;renaming=id;renameTitle=host.classList.contains('ctab');const x=document.createElement('input');x.className='nmin';x.value=old;x.setAttribute('aria-label','새 이름');host.textContent='';host.append(x);x.focus();x.select();
+ const done=save=>{if(renaming!==id)return;renaming=null;renameTitle=false;const v=x.value.trim();if(save&&v&&v!==old)post('rename',{id,t:v});else{host.textContent=old}if(listLater){listLater=false;drawList()}if(host.classList.contains('ctab')){$('ctabs').innerHTML='';drawTabs()}};
  x.onkeydown=e=>{if(e.isComposing||e.keyCode===229)return;if(e.key==='Enter'){e.preventDefault();done(true)}else if(e.key==='Escape'){e.preventDefault();e.stopPropagation();done(false)}};x.onblur=()=>done(true)}
 // 목록 폭 끌어서 조절
 $('sgrip').onpointerdown=e=>{e.preventDefault();const g=$('sgrip');g.setPointerCapture(e.pointerId);const side=document.querySelector('.side');side.style.transition='none';
@@ -824,10 +839,10 @@ function work(items,g,old){const d=document.createElement('details');d.dataset.g
 function line(text,k,old){const d=document.createElement('div');d.className='line '+k+(old?' old':'');d.textContent=text;return d}
 function chat(d){
  LINKS=d.links||{};
- if(renaming&&renameTitle){renaming=null;renameTitle=false;if(listLater){listLater=false;setTimeout(drawList)}}
+ if(renaming&&renameTitle&&(!C||C.id!==d.id)){renaming=null;renameTitle=false;if(listLater){listLater=false;setTimeout(drawList)}}
  const same=C&&C.id===d.id;
  if(!same){openG=new Set();shutG=new Set();openT=new Set();follow=true;shown=0;hadLive=false}
- const switched=!C||C.id!==d.id;C=d;$('ttl').textContent=d.title;if(switched)setTimeout(drawPane);
+ const switched=!C||C.id!==d.id;C=d;$('ttl').textContent=d.title;if(!d.home&&!TABS.includes(d.id))TABS.push(d.id);drawTabs();if(switched)setTimeout(drawPane);
  win.classList.toggle('home',!!d.home);
  const keep=log.scrollTop,prev=same?count:Infinity;count=d.entries.length;col.innerHTML='';RAW={};
  if(d.home){col.innerHTML=home(d);hadLive=false;return end()}
@@ -1175,17 +1190,35 @@ document.addEventListener('mouseover',e=>{const b=e.target.closest&&e.target.clo
  if(b.title){b.dataset.tip=b.title;b.removeAttribute('title')}tipFor=b;tipTimer=setTimeout(()=>{if(tipFor!==b||!document.contains(b))return;tipEl.textContent=t;tipEl.hidden=false;const r=b.getBoundingClientRect(),w=tipEl.offsetWidth,h=tipEl.offsetHeight;let x=Math.max(6,Math.min(innerWidth-w-6,r.left+r.width/2-w/2)),y=r.bottom+8;if(y+h>innerHeight-6)y=r.top-h-8;tipEl.style.left=x+'px';tipEl.style.top=y+'px'},450)},true);
 document.addEventListener('mouseout',e=>{if(tipFor&&(!e.relatedTarget||!tipFor.contains(e.relatedTarget)))tipHide()},true);
 ['mousedown','keydown','scroll','blur'].forEach(k=>window.addEventListener(k,tipHide,true));
+/* 위 탭 줄: Orca 처럼 연 대화가 탭으로 남고, 탭마다 상태 아이콘과 닫기. 새 대화 화면이면 "새 대화" 탭이 잠깐 생김 */
+const TABS=[];
+function drawTabs(){const box=$('ctabs');if(!box||(renaming&&box.querySelector('input')))return;const byId=new Map(S.items.map(c=>[c.id,c]));
+ for(let i=TABS.length-1;i>=0;i--)if(!byId.has(TABS[i]))TABS.splice(i,1);
+ const ids=[...TABS,...(C&&C.home?[null]:[])];
+ const html=ids.map(id=>{const c=id&&byId.get(id),on=id?C&&!C.home&&C.id===id:true,t=c?c.t:'새 대화',x=c?stat(c):'';
+  return `<div class="ctab${on?' on':''}"><button class="ctl" data-ctab="${esc(id||'')}" title="${esc(t)}"${on?' aria-current="page"':''}>${x?`<span class="cts">${ST[x][1]}</span>`:''}<span class="ctn">${esc(t)}</span></button>${id?`<button class="ctx" data-ctx="${esc(id)}" aria-label="${esc(t)} 탭 닫기" title="탭 닫기"><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg></button>`:''}</div>`}).join('');
+ if(box.innerHTML!==html){box.innerHTML=html;const a=box.querySelector('.ctab.on');if(a)a.scrollIntoView({block:'nearest',inline:'nearest'})}}
+function closeChat(id){const i=TABS.indexOf(id);if(i<0)return;TABS.splice(i,1);CLOSED.push({c:id});
+  if(C&&C.id===id){const next=TABS[i]||TABS[i-1];next?post('select',{id:next,all:true}):post('cmd',{c:'new'})}else drawTabs()}
+$('ctabs').addEventListener('click',e=>{const x=e.target.closest('[data-ctx]');if(x){closeChat(x.dataset.ctx);return}
+ const t=e.target.closest('[data-ctab]');if(t){t.dataset.ctab?post('select',{id:t.dataset.ctab,all:true}):0}});
+$('ctabs').addEventListener('auxclick',e=>{if(e.button!==1)return;const t=e.target.closest('[data-ctab]');if(t&&t.dataset.ctab){const x=t.parentElement.querySelector('[data-ctx]');if(x)x.click()}});
+$('ctabs').addEventListener('dblclick',e=>{const t=e.target.closest('.ctab.on [data-ctab]');if(t&&C&&!C.home)post('rename')});
+$('ctadd').onclick=()=>post('cmd',{c:'new'});
 // ⌃Tab 은 글칸이 먼저 받아 메뉴까지 안 갈 수 있어 여기서도 처리함.
 document.addEventListener('keydown',e=>{if(e.key==='Tab'&&e.ctrlKey&&!e.metaKey&&!e.altKey){e.preventDefault();e.stopPropagation();key({n:e.shiftKey?'prev':'next',typing:false})}},true);
 /* 단축키(메뉴에서 옴). 옆 보기를 만지는 중이면 옆 보기 탭, 입력칸이나 대화면 위 대화 탭에 적용 */
 function shutPane(q,c){q.tabs.forEach(k=>CLOSED.push({c,k}));q.tabs=[];q.on=null;drawPane()}
 function showTab(q,k){q.on=k;pview='view';if(isTool(k))toolOpened(k);drawPane()}
-const chatTabs=()=>typeof TABS==='undefined'?[]:TABS;
-async function key({n,typing}){if(!$('dlg').hidden)return;const q=paneOf(),c=pk(),inPane=!typing&&ZONE==='pane'&&!!q.on,ct=chatTabs();
+async function key({n,typing}){if(!$('dlg').hidden)return;const q=paneOf(),c=pk(),inPane=!typing&&ZONE==='pane'&&!!q.on,ct=TABS;
+ // 이름을 쓰는 중이면 쓴 이름을 저장하고 나서 처리함.
+ const nm=renaming&&document.querySelector('.nmin');if(nm)nm.dispatchEvent(new Event('blur'));
  if(n==='close'){if(!$('pal').hidden){pal(false);post('focusInput');return}if(!$('setp').hidden){post('setclose');return}
   if(q.on){const k=q.on;if(dirty(k))post('focusPage');if(!await askClose(k))return;closeTab(k,q,c);if(!q.on)post('focusInput');return}
   if(C&&C.home&&ct.length){post('select',{id:ct[ct.length-1],all:true});return}
-  if(C&&!C.home&&ct.length>1){const x=document.querySelector(`[data-ctx="${CSS.escape(C.id)}"]`);if(x){CLOSED.push({c:C.id});x.click();return}}
+  // 막 닫은 탭에서 옆 탭으로 넘어가는 중이면 창까지 닫지 않음.
+  if(C&&!C.home&&ct.length&&!ct.includes(C.id))return;
+  if(C&&!C.home&&ct.length>1){closeChat(C.id);return}
   post('closeWindow');return}
  if(!$('setp').hidden)return;
  if(n==='closeAll'){for(const k of [...q.tabs]){if(dirty(k))post('focusPage');if(!await askClose(k))return}shutPane(q,c);post('focusInput');return}
