@@ -2368,6 +2368,7 @@ func runAssistantSelfTest() -> Int32 {
             return picked == ["d", "c", "b"] && assistantSharedMemoryIndexes(home: temp.appendingPathComponent("none")).isEmpty
         }()
         && trimmed.contains("브라우저는 읽기만")
+        && assistantPortsSelfTest() && assistantProblemsSelfTest() && assistantScheduleSelfTest(temp: temp)
         && {
             // 연결 도구 쓰기 고르기, 허락 묻기 해석, 실행 인자, 이어가는 Codex 지시문 알림.
             let file = temp.appendingPathComponent("perm-settings.json")
