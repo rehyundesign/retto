@@ -572,7 +572,7 @@ final class AssistantCompletionList: NSObject, NSTableViewDataSource, NSTableVie
 
 // MARK: - 창
 
-final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKNavigationDelegate {
+final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, NSTextViewDelegate, WKNavigationDelegate {
     private let store: AssistantStore
     private let runner = AssistantRunner()
     private let window: NSWindow
@@ -605,6 +605,9 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
     }()
     private var closeAsking = false
     private var quitAsking = false
+    /// 화면에 확인 창이 떠 있음. 떠 있는 동안 메뉴 단축키를 막음.
+    private var dialogOpen = false
+    private var isAsking: Bool { dialogOpen || !askHandlers.isEmpty }
     private var usageSeq = 0
     private lazy var usagePanel: AssistantUsagePanel = {
         let panel = AssistantUsagePanel(scale: assistantScale)
@@ -662,6 +665,8 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
     private var conversations: [AssistantConversation] = []
     private var current: AssistantConversation?
     private var runningConversationId: String?
+    /// 답을 만들고 있는 대화가 하나라도 있는지. ⌘Q 가 묻기 전에 봄.
+    private var isAnswering: Bool { runningConversationId != nil }
     /// 써지는 중인 답과 이름표에 쓸 진행 상태.
     private var liveText = ""
     private var liveState = "생각 중"
@@ -786,7 +791,6 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
         newItem.target = self
         let settingsItem = appMenu.addItem(withTitle: "설정…", action: #selector(openSettingsFromMenu), keyEquivalent: ",")
         settingsItem.target = self
-        appMenu.addItem(withTitle: "창 닫기", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         appItem.submenu = appMenu
         main.addItem(appItem)
         let talkItem = NSMenuItem()
@@ -795,15 +799,13 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
         find.target = self
         let fold = talk.addItem(withTitle: "대화 목록 접기, 펴기", action: #selector(foldFromMenu), keyEquivalent: "b")
         fold.target = self
-        let needs = talk.addItem(withTitle: "확인 필요한 다음 대화", action: #selector(nextNeedsAttention), keyEquivalent: "u")
+        let needs = talk.addItem(withTitle: "확인 필요한 다음 대화", action: #selector(nextNeedsAttention), keyEquivalent: "U")
         needs.keyEquivalentModifierMask = [.command, .shift]
         needs.target = self
         let previous = talk.addItem(withTitle: "이전 대화", action: #selector(previousConversation), keyEquivalent: "[")
         previous.target = self
         let next = talk.addItem(withTitle: "다음 대화", action: #selector(nextConversation), keyEquivalent: "]")
         next.target = self
-        let all = talk.addItem(withTitle: "모든 레포 보기", action: #selector(scopeAll), keyEquivalent: "0")
-        all.target = self
         talk.addItem(.separator())
         for number in 1...9 {
             let item = talk.addItem(withTitle: "\(number)번째 대화", action: #selector(selectNumbered(_:)), keyEquivalent: "\(number)")
@@ -820,7 +822,8 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
                                          ("파일 안 글 찾기", "f", [.command, .shift], "find"),
                                          ("터미널", "`", .control, "term"),
                                          ("바뀐 파일과 커밋", "g", [.command, .shift], "git")] as [(String, String, NSEvent.ModifierFlags, String)] {
-            let item = work.addItem(withTitle: title, action: #selector(openTool(_:)), keyEquivalent: key)
+            let item = work.addItem(withTitle: title, action: #selector(openTool(_:)),
+                                    keyEquivalent: mods.contains(.shift) ? key.uppercased() : key)
             item.keyEquivalentModifierMask = mods
             item.representedObject = tool
             item.target = self
@@ -832,10 +835,24 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
         copyAll.target = self
         workItem.submenu = work
         main.addItem(workItem)
+        let tabs = assistantShortcutMenu("탭", assistantTabShortcuts, target: self, action: #selector(runShortcut(_:)))
+        for number in 1...9 {
+            let item = tabs.submenu?.addItem(withTitle: "\(number)번째 탭", action: #selector(runShortcut(_:)), keyEquivalent: "\(number)")
+            item?.keyEquivalentModifierMask = .control
+            item?.representedObject = "tab\(number)"
+            item?.target = self
+        }
+        main.addItem(tabs)
+        let windowMenu = assistantShortcutMenu("창", assistantWindowShortcuts, target: self, action: #selector(runShortcut(_:)))
+        // 숫자는 대문자가 없어 시프트 키가 앞에 있으면 ⌘0 을 가로챔. ⌘0 뒤에 넣어야 함.
+        let all = windowMenu.submenu?.addItem(withTitle: "모든 레포 보기", action: #selector(scopeAll), keyEquivalent: "0")
+        all?.keyEquivalentModifierMask = [.command, .shift]
+        all?.target = self
+        main.addItem(windowMenu)
         let editItem = NSMenuItem()
         let edit = NSMenu(title: "편집")
         edit.addItem(withTitle: "실행 취소", action: Selector(("undo:")), keyEquivalent: "z")
-        let redo = edit.addItem(withTitle: "실행 복귀", action: Selector(("redo:")), keyEquivalent: "z")
+        let redo = edit.addItem(withTitle: "실행 복귀", action: Selector(("redo:")), keyEquivalent: "Z")
         redo.keyEquivalentModifierMask = [.command, .shift]
         edit.addItem(.separator())
         edit.addItem(withTitle: "잘라내기", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
@@ -1139,6 +1156,7 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         pageReady = false
+        dialogOpen = false
         // 다시 뜬 화면은 기다리던 확인 창을 모름. 모두 취소(-1)로 끝내 입력칸 막과 앱 종료 대기를 풂.
         // 고치던 글도 웹과 함께 사라졌으므로 저장 안 한 글 목록을 비움.
         dirtyFiles = []
@@ -1179,6 +1197,10 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
         case "context": if let id = message["id"] as? String { showContextMenu(id) }
         case "gear": settingsOpen ? closeSettings() : openSettings()
         case "setclose": closeSettings()
+        case "dialog": dialogOpen = message["on"] as? Bool == true
+        case "closeWindow": window.performClose(nil)
+        case "focusInput": if !settingsOpen { window.makeFirstResponder(input) }
+        case "focusPage": window.makeFirstResponder(web)
         case "redo": redo(message["text"] as? String)
         case "rename":
             if let id = message["id"] as? String, let title = message["t"] as? String { applyRename(id, title) }
@@ -1883,6 +1905,65 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
         callPage("findBar", true)
     }
 
+    /// 확인 창이 이미 떠 있으면 창만 앞으로 가져오고 true. 한 번 더 종료를 부르면 AppKit 이 묻지 않고 끄기 때문.
+    func isAskingToQuit() -> Bool {
+        guard isAsking || closeAsking || quitAsking else { return false }
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+        return true
+    }
+
+    /// 확인 창이 떠 있으면 대답부터 받음. 다른 레토 창이 앞이면 그 창의 키는 막지 않음.
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        guard isAsking else { return true }
+        if let front = NSApp.keyWindow, front !== window, menuItem.action == #selector(runShortcut(_:)),
+           menuItem.representedObject as? String != "quit" { return true }
+        return false
+    }
+
+    /// 단축키 표(AssistantShortcuts.swift)의 동작. 메뉴는 앱 전체에 걸리므로 다른 레토 창이 앞이면 그 창의 닫기와 최소화만 함.
+    @objc private func runShortcut(_ sender: NSMenuItem) {
+        guard let name = sender.representedObject as? String else { return }
+        if let front = NSApp.keyWindow, front !== window, name != "quit" {
+            if name == "close" { front.performClose(nil) } else if name == "minimize" { front.performMiniaturize(nil) }
+            return
+        }
+        // 숨기거나 내려 둔 창의 탭이 모르는 사이 닫히지 않게 함.
+        guard name == "quit" || (window.isVisible && !window.isMiniaturized) else { return }
+        switch name {
+        case "bigger", "smaller", "normal":
+            AssistantPrefs.set("textSize", assistantNextTextSize(AssistantPrefs.get("textSize"), name))
+            pushPrefs()
+            if settingsOpen { pushSettings() }
+        case "fullscreen":
+            window.collectionBehavior.insert(.fullScreenPrimary)
+            window.toggleFullScreen(nil)
+        case "minimize": window.performMiniaturize(nil)
+        case "hide":
+            usagePanel.close()
+            window.orderOut(nil)
+        case "quit":
+            guard !isAnswering else {
+                window.makeKeyAndOrderFront(nil)
+                ask("답하는 중인데 레토를 끌까요?", "지금 끄면 돌고 있는 답이 멈춰요.", [("끄기", "lose"), ("취소", "")]) { [weak self] n in
+                    // 그 사이 다른 길로 종료가 시작돼 저장을 묻는 중이면 또 부르지 않음.
+                    if n == 0, self?.quitAsking == false { NSApp.terminate(nil) }
+                }
+                return
+            }
+            NSApp.terminate(nil)
+        default:
+            // 입력칸은 웹 화면 밖에 있어, 지금 글을 쓰는 곳이 대화인지 옆 보기인지 함께 알림.
+            let typing = window.firstResponder === input
+            guard let data = try? JSONSerialization.data(withJSONObject: ["n": name, "typing": typing] as [String: Any]),
+                  let json = String(data: data, encoding: .utf8) else { return }
+            web.evaluateJavaScript("R.key(\(json));1") { [weak self] _, error in
+                // 화면이 아직 안 떴거나 멈췄어도 창은 닫히게 함.
+                if error != nil, name == "close" { self?.window.performClose(nil) }
+            }
+        }
+    }
+
     @objc private func copyCurrentMarkdown() {
         guard let current else { NSSound.beep(); return }
         exportConversation(current, way: "copy")
@@ -2231,6 +2312,8 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
                 ["t": "답 멈추기", "key": "Esc"],
                 ["t": "스킬 부르기", "key": "/ (Codex 는 $)"],
                 ["t": "대화 찾기", "key": "⌘ K"],
+                ["t": "대화 목록 접기, 펴기", "key": "⌘ B"],
+                ["t": "확인 필요한 다음 대화", "key": "⌘ ⇧ U"],
                 ["t": "이전, 다음 대화", "key": "⌘ [  ⌘ ]"],
                 ["t": "1번째부터 9번째 대화", "key": "⌘ 1 ~ ⌘ 9"],
                 ["t": "답하는 중에 보내기", "key": "끝나면 차례로 보냄"],
@@ -2240,11 +2323,10 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
                 ["t": "바뀐 파일과 커밋", "key": "⌘ ⇧ G"],
                 ["t": "터미널", "key": "⌃ `"],
                 ["t": "찾기 (대화나 옆 보기)", "key": "⌘ F"],
-                ["t": "옆 보기 파일 저장", "key": "⌘ S"],
                 ["t": "파일 넣기", "key": "@ 뒤에 이름"],
                 ["t": "지난 말 불러오기", "key": "빈 입력칸에서 ↑"],
-                ["t": "창 닫기", "key": "⌘ W"],
-            ]],
+                ["t": "모든 레포 보기", "key": "⌘ ⇧ 0"],
+            ] + assistantShortcutRows()],
         ]])
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
         sections.append(["id": "about", "title": "정보", "rows": [
@@ -4244,6 +4326,19 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
     }
 }
 
+/// `--self-test-assistant-keys`: 실제 메뉴에 키를 보내 대화 창 단축키가 먹는지 확인함. 창은 투명하게 띄움.
+func runAssistantShortcutSelfTest() -> Int32 {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent("retto-assistant-keys-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = AssistantStore(root: root)
+    for title in ["하나", "둘"] {
+        var item = store.create(engine: .claude)
+        item.title = title
+        store.save(item)
+    }
+    return AssistantWindow(store: store).checkShortcuts()
+}
+
 /// 예시 대화로 창을 그려 PNG 로 남긴다. 실제 기록은 건드리지 않는다.
 /// `--assistant-preview <png> [--home] [--running] [--typing] [--shut] [--unread] [--slash] [--attach] [--tab] [--ask] [--time 밤] [--repo <폴더>] [--base <ref>]`
 func renderAssistantPreview(to path: String) -> Int32 {
@@ -4361,4 +4456,184 @@ private func previewRettoSettingsItems() -> [NSMenuItem] {
     [leaf("Claude 앱 안에서 세션 선택", on: true), leaf("로그인할 때 자동 실행", on: true)].forEach(behaviorMenu.addItem)
     behavior.submenu = behaviorMenu
     return [display, behavior, leaf("Slack 설정 (연결됨)…")]
+}
+
+extension AssistantWindow {
+    fileprivate func checkShortcuts() -> Int32 {
+        var failed: [String] = []
+        func wait(_ seconds: TimeInterval, until done: () -> Bool = { false }) {
+            let end = Date().addingTimeInterval(seconds)
+            while !done(), Date() < end { RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.02)) }
+        }
+        func js(_ code: String) -> String {
+            var out: String?
+            web.evaluateJavaScript("String(\(code))") { value, error in out = value as? String ?? "오류: \(error?.localizedDescription ?? "")" }
+            wait(5, until: { out != nil })
+            return out ?? "시간 초과"
+        }
+        func check(_ name: String, _ ok: Bool) { if !ok { failed.append(name) } }
+        /// 실제 키 입력과 같은 이벤트를 메뉴에 보냄.
+        func press(_ characters: String, _ mods: NSEvent.ModifierFlags, code: UInt16 = 0) {
+            guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: mods, timestamp: ProcessInfo.processInfo.systemUptime,
+                                               windowNumber: window.windowNumber, context: nil, characters: characters,
+                                               charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code) else { return }
+            check("메뉴가 받음 \(characters.debugDescription)", NSApp.mainMenu?.performKeyEquivalent(with: event) == true)
+            wait(0.25)
+        }
+        let tabs = "[...document.querySelectorAll('.ptab')].length"
+        let on = "(document.querySelector('.ptab.on [data-tab]')||{title:''}).title"
+
+        window.alphaValue = 0
+        window.ignoresMouseEvents = true
+        window.orderFront(nil)
+        installEditMenuIfNeeded()
+        wait(15, until: { pageReady })
+        guard pageReady else { print("{\"ok\":false,\"failed\":[\"화면이 안 뜸\"]}"); return 1 }
+        wait(0.3)
+
+        press("t", .command, code: 17)
+        check("⌘T 터미널", js(on) == "retto:term")
+        callPage("openSide", "retto:git"); callPage("openSide", "retto:find"); wait(0.2)
+        check("탭 셋", js(tabs) == "3")
+        window.makeFirstResponder(web)
+        _ = js("document.getElementById('pbody').dispatchEvent(new MouseEvent('mousedown',{bubbles:true}))")
+        press("{", [.command, .shift], code: 33)
+        check("⌘⇧[ 이전 탭", js(on) == "retto:git")
+        press("{", [.command, .shift], code: 33)
+        check("⌘⇧[ 한 번 더", js(on) == "retto:term")
+        press("\t", .control, code: 48)
+        check("⌃Tab 다음 탭", js(on) == "retto:git")
+        press("3", .control, code: 20)
+        check("⌃3 셋째 탭", js(on) == "retto:find")
+        press("w", .command, code: 13)
+        check("⌘W 는 옆 보기 탭만", js(tabs) == "2" && window.isVisible)
+        press("T", [.command, .shift], code: 17)
+        check("⌘⇧T 다시 열기", js(tabs) == "3" && js(on) == "retto:find")
+        press("l", .command, code: 37)
+        check("⌘L 접기", js(tabs) == "0")
+        press("l", .command, code: 37)
+        check("⌘L 펴기", js(tabs) == "3" && js(on) == "retto:find")
+        press("w", [.command, .option], code: 13)
+        check("⌘⌥W 모두 닫기", js(tabs) == "0" && window.isVisible)
+        check("닫은 뒤 입력칸", window.firstResponder === input)
+
+        // 접은 채 다른 탭을 열고 다시 접어도 앞 묶음이 남음.
+        callPage("tool", "term"); callPage("tool", "git"); wait(0.2)
+        press("l", .command, code: 37)
+        callPage("tool", "find"); wait(0.2)
+        press("l", .command, code: 37)
+        press("l", .command, code: 37)
+        check("⌘L 두 번 접어도 탭 유지", js(tabs) == "3")
+        press("w", [.command, .option], code: 13)
+
+        // 저장 안 한 글: 저장에 실패하면 탭과 글이 남고, 성공하면 닫힘.
+        if let conversation = current {
+            let folder = store.worktreesURL(conversation).appendingPathComponent("sample")
+            let file = folder.appendingPathComponent("a.txt")
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try? "처음".write(to: file, atomically: true, encoding: .utf8)
+            let area = "(document.querySelector('.ped textarea')||{}).value"
+            func pick(_ label: String) {
+                _ = js("[...document.querySelectorAll('#dlg [data-b]')].find(b=>b.textContent==='\(label)').click()")
+                wait(0.6)
+            }
+            callPage("openSide", file.path); wait(0.8)
+            check("고치기", js("R.editPane('내 글')") == "ok")
+            press("w", .command, code: 13)
+            check("⌘W 는 저장 안 한 글을 물음", js("!document.getElementById('dlg').hidden") == "true")
+            let quit = NSApp.mainMenu?.items.compactMap(\.submenu).flatMap(\.items).first { $0.representedObject as? String == "quit" }
+            check("묻는 동안 ⌘Q 막음", quit.map { !validateMenuItem($0) } == true)
+            let before = current?.id
+            press("2", .command, code: 19)
+            check("묻는 동안 ⌘2 막음", current?.id == before)
+            try? "다른 앱이 바꿈".write(to: file, atomically: true, encoding: .utf8)
+            pick("저장")
+            check("저장 실패면 탭과 글이 남음", js(tabs) == "1" && js(area) == "처음내 글" && !dirtyFiles.isEmpty)
+            callPage("tool", "term"); callPage("openSide", file.path); wait(0.3)
+            _ = js("document.querySelector('.ped textarea').dispatchEvent(new KeyboardEvent('keydown',{key:'Tab',ctrlKey:true,bubbles:true,cancelable:true}))")
+            wait(0.2)
+            check("글칸에서 ⌃Tab", js(on) == "retto:term")
+            press("w", .command, code: 13)
+            // 묻는 사이 저장이 먼저 끝나도 닫히고, 묻는 동안 화면 쪽 단축키는 안 먹음.
+            press("w", .command, code: 13)
+            _ = js("document.dispatchEvent(new KeyboardEvent('keydown',{key:'p',metaKey:true,bubbles:true}))")
+            check("묻는 동안 ⌘P 막음", js("document.getElementById('pal').hidden") == "true")
+            pick("취소")
+            check("취소하면 남음", js(tabs) == "1" && !dialogOpen)
+            press("w", .command, code: 13)
+            pick("저장 안 함")
+            check("저장 안 함은 닫힘", js(tabs) == "0" && dirtyFiles.isEmpty)
+            // 묻는 사이 ⌘S 저장이 먼저 끝난 뒤 "저장"을 골라도 바로 닫힘.
+            callPage("openSide", file.path); wait(0.8)
+            _ = js("R.editPane('+먼저')")
+            press("w", .command, code: 13)
+            saveFromPane(file.path, "먼저 저장", expected: signature(file.standardizedFileURL), force: true)
+            _ = js("(()=>{const x=document.querySelector('.ped textarea');x.value='먼저 저장';x.oninput()})()")
+            wait(0.3)
+            pick("저장")
+            check("먼저 저장된 파일도 닫힘", js(tabs) == "0" && dirtyFiles.isEmpty)
+            callPage("openSide", file.path); wait(0.8)
+            check("다시 고치기", js("R.editPane('+새 글')") == "ok")
+            press("w", .command, code: 13)
+            pick("저장")
+            check("저장하고 닫음", js(tabs) == "0" && (try? String(contentsOf: file, encoding: .utf8))?.hasSuffix("+새 글") == true)
+        }
+
+        let size = AssistantPrefs.get("textSize")
+        AssistantPrefs.set("textSize", "normal")
+        press("=", .command, code: 24); check("⌘= 크게", AssistantPrefs.get("textSize") == "large")
+        press("-", .command, code: 27); check("⌘- 작게", AssistantPrefs.get("textSize") == "normal")
+        press("+", .command, code: 24); press("0", .command, code: 29); check("⌘0 원래대로", AssistantPrefs.get("textSize") == "normal")
+        AssistantPrefs.set("textSize", size)
+
+        // 위 대화 탭 줄이 있는 화면에서만 확인함.
+        if js("!!document.getElementById('ctabs')") == "true" {
+            let chats = "document.querySelectorAll('[data-ctx]').length"
+            let first = current?.id
+            if let other = conversations.first(where: { $0.id != first }) { select(other); wait(0.4) }
+            let second = current?.id
+            check("대화 탭 둘", js(chats) == "2")
+            press("{", [.command, .shift], code: 33)
+            check("⌘⇧[ 이전 대화 탭", current?.id == first)
+            press("2", .control, code: 19)
+            check("⌃2 둘째 대화 탭", current?.id == second)
+            press("w", .command, code: 13)
+            check("⌘W 는 대화 탭만", js(chats) == "1" && window.isVisible && current?.id == first)
+            press("T", [.command, .shift], code: 17)
+            check("⌘⇧T 대화 다시 열기", js(chats) == "2" && current?.id == second)
+        }
+
+        openSettings(); wait(0.3)
+        press("w", .command, code: 13)
+        check("⌘W 는 설정부터", !settingsOpen && window.isVisible)
+        // 위 대화 탭이 있으면 탭을 다 닫은 다음에 창이 닫힘.
+        for _ in 0..<4 where window.isVisible { press("w", .command, code: 13) }
+        check("⌘W 끝에는 창", !window.isVisible)
+        window.orderFront(nil)
+        press("h", .command, code: 4)
+        check("⌘H 창 숨기기", !window.isVisible)
+        callPage("tool", "term"); wait(0.2)
+        let hiddenTabs = js(tabs)
+        press("w", .command, code: 13)
+        check("숨긴 창의 탭은 그대로", js(tabs) == hiddenTabs && hiddenTabs != "0")
+
+        window.orderFront(nil)
+        press("f", .command, code: 3)
+        check("⌘F 는 이 대화 찾기", js("!!document.getElementById('fbar')") == "true")
+        press("F", [.command, .shift], code: 3)
+        check("⌘⇧F 는 파일 안 글 찾기", js(on) == "retto:find")
+        window.orderOut(nil)
+
+        // 같은 키가 메뉴 두 곳에 있으면 앞의 것만 먹음.
+        var seen: Set<String> = []
+        for menu in NSApp.mainMenu?.items.compactMap(\.submenu) ?? [] {
+            for item in menu.items where !item.keyEquivalent.isEmpty {
+                let key = "\(item.keyEquivalentModifierMask.rawValue) \(item.keyEquivalent)"
+                check("겹친 키 \(item.title)", seen.insert(key).inserted)
+            }
+        }
+        let data = try? JSONSerialization.data(withJSONObject: ["ok": failed.isEmpty, "failed": failed] as [String: Any], options: .withoutEscapingSlashes)
+        print(data.flatMap { String(data: $0, encoding: .utf8) } ?? "")
+        return failed.isEmpty ? 0 : 1
+    }
 }

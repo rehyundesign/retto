@@ -736,7 +736,7 @@ function drawList(fx){if(renaming){listLater=true;return}const box=$('list');box
  $('lhd').innerHTML=(n?`<button class="need" data-l="need" aria-pressed="${LN.only}" title="오류, 안 읽은 답만 보기">확인 필요 ${n}</button>`:'<span>대화</span>')+`<button data-l="find" aria-label="대화 찾기" title="대화 찾기 (⌘K)">${svgi('<circle cx="11" cy="11" r="6"/><path d="M15.700 15.700L20 20"/>')}</button><button data-l="opt" aria-label="목록 옵션" title="묶기, 정렬, 줄 모양">${svgi('<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3.500"/>')}</button>`;
  // 팻말: 고른 레포 이름. 다른 레포에 확인할 대화가 있으면 주황 점.
  const sign=document.querySelector('.sign');sign.querySelector('b').textContent=S.scope==null?'Retto-Terminal':S.scope===''?'레포 없음':S.scope;
- const other=S.scope!=null&&S.items.some(c=>!inScope(c)&&needs(c));sign.classList.toggle('other',other);sign.title='레포 고르기 (전체로: ⌘0)';sign.setAttribute('aria-label','레포 고르기, 지금 '+(S.scope==null?'전체':S.scope===''?'레포 없음':S.scope)+(other?', 다른 레포에 확인할 대화 있음':''));
+ const other=S.scope!=null&&S.items.some(c=>!inScope(c)&&needs(c));sign.classList.toggle('other',other);sign.title='레포 고르기 (전체로: ⌘⇧0)';sign.setAttribute('aria-label','레포 고르기, 지금 '+(S.scope==null?'전체':S.scope===''?'레포 없음':S.scope)+(other?', 다른 레포에 확인할 대화 있음':''));
  let html='';out.forEach((cs,k)=>{const f=LN.fold.has(k);html+=`<button class="day gh" data-g="${esc(k)}" aria-expanded="${!f}">${svgi('<path d="M5 9l7 7 7-7"/>')}${esc(k)}${f?`<em>${cs.length}</em>`:''}</button>`+(f&&!win.classList.contains('shut')?'':cs.map(row).join(''))});
  if(!out.size)html+=`<p class="lnone">${S.scope!=null?'이 레포에는 대화가 없어요.':'대화가 없어요. "새 대화"를 눌러 시작해 보세요.'}</p>`;if(hid)html+=`<button class="arch" data-l="show">끝난 대화 숨김<b>${hid}</b></button>`;
  box.innerHTML=html;let k=1;box.querySelectorAll('.rowb').forEach(b=>{if(k<10)b.dataset.n=k++});$('none').hidden=true}
@@ -956,10 +956,14 @@ const pk=()=>C&&!C.home?C.id:'new',paneOf=()=>PANES[pk()]||(PANES[pk()]={tabs:[]
 function openSide(k){const q=paneOf();if(!q.tabs.includes(k))q.tabs.push(k);q.on=k;pview='view';if(isTool(k))toolOpened(k);else if(!isWeb(k)&&!FILES[k])post('open',{p:k});drawPane()}
 /* 줄로 바로 가기: 원본(고치기) 보기로 열고 그 줄을 가운데로 */
 const GOTO={};
+/* 닫은 탭. ⌘⇧T 로 다시 엶. k 가 있으면 대화 c 의 옆 보기 탭, 없으면 대화 탭 */
+const CLOSED=[];
+/* ⌘L 로 접어 둔 옆 보기 탭(대화마다) */
+const FOLDED={};
 function openAt(k,n){GOTO[k]=n;openSide(k);pview='edit';drawPane()}
 function gotoLine(k,n){const o=$('pbody');if(!o)return;const x=o.querySelector('.ped textarea');if(x){const L=x.value.split('\n');let off=0;for(let i=0;i<Math.min(n-1,L.length);i++)off+=L[i].length+1;x.focus();x.setSelectionRange(off,off+(L[n-1]||'').length);o.scrollTop=Math.max(0,(n-1)*21-o.clientHeight/3);return}
  const row=o.querySelectorAll('.pcode>div')[n-1];if(row){row.classList.add('hit');row.scrollIntoView({block:'center'})}}
-function closeTab(k){delete BUF[k];CLASH.delete(k);delete BACKUP[k];tellDirty();const q=paneOf(),i=q.tabs.indexOf(k);if(i<0)return;q.tabs.splice(i,1);if(q.on===k)q.on=q.tabs[Math.min(i,q.tabs.length-1)]||null;drawPane()}
+function closeTab(k,q=paneOf(),c=pk()){delete BUF[k];CLASH.delete(k);delete BACKUP[k];tellDirty();const i=q.tabs.indexOf(k);if(i<0)return;CLOSED.push({c,k});q.tabs.splice(i,1);if(q.on===k)q.on=q.tabs[Math.min(i,q.tabs.length-1)]||null;drawPane()}
 function normText(d){if(d&&d.text!=null){const crlf=(d.text.match(/\r\n/g)||[]).length,lf=(d.text.match(/\n/g)||[]).length;d.crlf=crlf>0&&crlf===lf;if(crlf&&!d.crlf)d.edit=false;if(d.crlf)d.text=d.text.replace(/\r\n/g,'\n')}return d}
 function paneFile(d){FILES[d.p]=normText(d);if(paneOf().on===d.p)drawPane()}
 // 문서 미리보기: 문단 안에서 줄만 바꾼 곳은 이어 붙임(목록, 제목, 인용, 표, 코드 블록은 그대로).
@@ -982,21 +986,27 @@ let askQ=Promise.resolve();
 const shades=([x,r,h])=>[`left:0;right:0;top:0;bottom:${h}px`,x>0?`left:0;bottom:0;width:${x}px;height:${h}px`:'',r>0?`right:0;bottom:0;width:${r}px;height:${h}px`:''].filter(Boolean).map(c=>`<i class="shd" style="${c}"></i>`).join('');
 function askDlg(...a){const p=askQ.then(()=>drawDlg(...a));askQ=p.catch(()=>{});return p}
 /* form: 연결 설정처럼 칸이 있는 창. [{e:엔진 id, n:이름, auth, ph}]. 답은 {n, v:{auth:{}, keys:{}}} */
-function drawDlg(title,text,btns,danger,from,form){if(from)post('asking');const hole=from&&from.length===3?from:null;btns=btns.map((b,i)=>{const k=b[1]==='no'?'lose':b[1];return[b[0],k==='lose'&&i===0?'stopgo':k]});danger=danger||btns.some(b=>b[1]==='lose'||b[1]==='stopgo');return new Promise(ok=>{const d=$('dlg');d.classList.toggle('holed',!!hole);const rows=form?`<div class="kf">${form.map(f=>`<div class="k"><b>${esc(f.n)}</b><select data-a="${esc(f.e)}" aria-label="${esc(f.n)} 로그인 방식"><option value="subscription">구독 로그인</option><option value="apiKey"${f.auth==='apiKey'?' selected':''}>API 키</option></select><input type="password" autocomplete="off" spellcheck="false" data-k="${esc(f.e)}" aria-label="${esc(f.n)} API 키" placeholder="${esc(f.ph)}"></div>`).join('')}<button class="kre" data-re>개인 레포 다시 찾기</button></div>`:'';
+function drawDlg(title,text,btns,danger,from,form){post('dialog',{on:true});if(from)post('asking');const hole=from&&from.length===3?from:null;btns=btns.map((b,i)=>{const k=b[1]==='no'?'lose':b[1];return[b[0],k==='lose'&&i===0?'stopgo':k]});danger=danger||btns.some(b=>b[1]==='lose'||b[1]==='stopgo');return new Promise(ok=>{const d=$('dlg');d.classList.toggle('holed',!!hole);const rows=form?`<div class="kf">${form.map(f=>`<div class="k"><b>${esc(f.n)}</b><select data-a="${esc(f.e)}" aria-label="${esc(f.n)} 로그인 방식"><option value="subscription">구독 로그인</option><option value="apiKey"${f.auth==='apiKey'?' selected':''}>API 키</option></select><input type="password" autocomplete="off" spellcheck="false" data-k="${esc(f.e)}" aria-label="${esc(f.n)} API 키" placeholder="${esc(f.ph)}"></div>`).join('')}<button class="kre" data-re>개인 레포 다시 찾기</button></div>`:'';
  d.innerHTML=(hole?shades(hole):'')+`<div class="dlgb${form?' wide':''}" role="alertdialog" aria-modal="true" aria-label="${esc(title)}"><h2>${esc(title)}</h2><p>${esc(text)}</p>${rows}<div class="bt">${btns.map((b,i)=>`<button data-b="${i}" class="${b[1]||''}">${esc(b[0])}</button>`).join('')}</div></div>`;d.hidden=false;
  const bs=[...d.querySelectorAll('.bt button')],first=danger?bs.find(b=>b.textContent==='취소'):bs[0];(first||bs[0]).focus();
- const done=n=>{let v=null;if(form){v={auth:{},keys:{}};if(n===0)d.querySelectorAll('[data-a]').forEach(x=>{v.auth[x.dataset.a]=x.value});if(n===0)d.querySelectorAll('[data-k]').forEach(x=>{const t=x.value.trim();if(t)v.keys[x.dataset.k]=t;x.value=''})}d.hidden=true;d.innerHTML='';document.removeEventListener('keydown',key,true);ok(form?{n,v}:n)};const key=e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();done(btns.findIndex(b=>b[0]==='취소'))}};document.addEventListener('keydown',key,true);
+ const done=n=>{let v=null;if(form){v={auth:{},keys:{}};if(n===0)d.querySelectorAll('[data-a]').forEach(x=>{v.auth[x.dataset.a]=x.value});if(n===0)d.querySelectorAll('[data-k]').forEach(x=>{const t=x.value.trim();if(t)v.keys[x.dataset.k]=t;x.value=''})}d.hidden=true;d.innerHTML='';post('dialog',{on:false});document.removeEventListener('keydown',key,true);ok(form?{n,v}:n)};const key=e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();done(btns.findIndex(b=>b[0]==='취소'))}};document.addEventListener('keydown',key,true);
  d.onclick=e=>{if(e.target.closest('[data-re]')){post('cmd',{c:'refresh'});e.target.closest('[data-re]').textContent='다시 찾는 중이에요';return}const b=e.target.closest('[data-b]');if(b)done(+b.dataset.b)};
  if(form)d.querySelectorAll('[data-k]').forEach(x=>x.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();done(0)}})})}
-async function askClose(k){if(!dirty(k)){delete BUF[k];delete BACKUP[k];return true}
+/* 닫기 확인은 하나씩. 앞 확인에서 이미 저장했거나 닫은 파일은 다시 묻지 않음 */
+let closeQ=Promise.resolve();
+function askClose(k){const p=closeQ.then(()=>askCloseOne(k));closeQ=p.catch(()=>{});return p}
+async function askCloseOne(k){if(!dirty(k)){delete BUF[k];delete BACKUP[k];return true}
  const n=await askDlg(`${baseName(k)}에 저장 안 한 글이 있어요`,'저장하지 않고 닫으면 고친 글이 사라져요.',[['저장','go'],['취소',''],['저장 안 함','lose']]);
  if(n===1||n<0)return false;if(n===2){delete BUF[k];CLASH.delete(k);delete BACKUP[k];tellDirty();return true}
- return save(k,false)}
+ if(!dirty(k))return true;if(!save(k,false))return false;return new Promise(ok=>{(WAIT[k]=WAIT[k]||[]).push(ok)})}
+/* 닫기 전에 저장을 고른 파일. 다 저장된 것을 확인한 뒤에만 닫음 */
+const WAIT={};
+function saveSettled(k,ok){if(!WAIT[k])return;if(ok&&dirty(k)&&save(k,false))return;const l=WAIT[k];delete WAIT[k];const done=ok&&!dirty(k);l.forEach(f=>f(done))}
 function save(k,force){if(!dirty(k)){CLASH.delete(k);return true}if(CLASH.has(k)&&!force){paneState();const b=$('pban')&&$('pban').querySelector('button');if(b)b.focus();return false}
  if(SAVING.has(k)){AGAIN.add(k);return true}SAVING.add(k);SENT[k]=BUF[k];const out=FILES[k].crlf?BUF[k].replace(/\n/g,'\r\n'):BUF[k];post('save',{p:k,text:out,sig:FILES[k].sig,force:!!force});return true}
-function saveResult(d){const k=d.p,sent=SENT[k];SAVING.delete(k);delete SENT[k];if(AGAIN.has(k)){AGAIN.delete(k);if(d.ok)setTimeout(()=>{if(dirty(k))save(k,false)})}if(d.ok){FILES[k].text=sent??FILES[k].text;FILES[k].sig=d.sig;if(d.diff!=null)FILES[k].diff=d.diff;else delete FILES[k].diff;if(BUF[k]===sent)delete BUF[k];delete BACKUP[k];CLASH.delete(k);savedAt=k;clearTimeout(savedT);savedT=setTimeout(()=>{savedAt=null;paneState()},1600);tellDirty();paneState();return}
- if(d.changed){const mine=BUF[k];FILES[k]=Object.assign(FILES[k]||{},normText(d));FILES[k].more=CLASH.has(k);CLASH.add(k);if(mine!=null)BUF[k]=mine;paneState();return}
- askDlg('저장하지 못했어요',d.why||'다시 해 주세요.',[['확인','go']])}
+function saveResult(d){const k=d.p,sent=SENT[k];SAVING.delete(k);delete SENT[k];if(AGAIN.has(k)){AGAIN.delete(k);if(d.ok)setTimeout(()=>{if(dirty(k))save(k,false)})}if(d.ok){FILES[k].text=sent??FILES[k].text;FILES[k].sig=d.sig;if(d.diff!=null)FILES[k].diff=d.diff;else delete FILES[k].diff;if(BUF[k]===sent)delete BUF[k];delete BACKUP[k];CLASH.delete(k);savedAt=k;clearTimeout(savedT);savedT=setTimeout(()=>{savedAt=null;paneState()},1600);tellDirty();paneState();saveSettled(k,true);return}
+ if(d.changed){const mine=BUF[k];FILES[k]=Object.assign(FILES[k]||{},normText(d));FILES[k].more=CLASH.has(k);CLASH.add(k);if(mine!=null)BUF[k]=mine;paneState();saveSettled(k,false);return}
+ saveSettled(k,false);askDlg('저장하지 못했어요',d.why||'다시 해 주세요.',[['확인','go']])}
 // 레토가 파일을 바꿈: 안 고치고 있었으면 바로 새 글, 고치고 있었으면 알림 줄(⌘S 로도 덮지 않음).
 function fileChanged(d){const k=d.p,f=FILES[k];if(!f)return;const mine=dirty(k);if(BACKUP[k])BACKUP[k].c=true;
  FILES[k]=normText(Object.assign({},d));if(mine){FILES[k].more=CLASH.has(k);CLASH.add(k)}else delete BUF[k];if(paneOf().on===k){if(mine&&pview!=='cmp')paneState();else drawPane()}}
@@ -1011,7 +1021,7 @@ function compare(a,b){const A=a.split('\n'),B=b.split('\n');if(A.length*B.length
 function editor(o,k){const w=document.createElement('div');w.className='ped';w.innerHTML='<i aria-hidden="true"></i><textarea spellcheck="false" wrap="off"></textarea>';const g=w.firstChild,x=w.lastChild;
  const fit=()=>{const n=x.value.split('\n').length;g.textContent=Array.from({length:n},(_,i)=>i+1).join('\n');x.style.height=n*21+40+'px'};x.setAttribute('aria-label',baseName(k)+' 고치기');x.value=BUF[k]??FILES[k].text;fit();o.append(w);
  x.oninput=()=>{BUF[k]=x.value;if(!dirty(k)){delete BUF[k];CLASH.delete(k)}savedAt=null;fit();paneState();tellDirty();if(FB.ta===x)fbKeep()};
- x.onkeydown=e=>{if(e.isComposing||e.keyCode===229)return;if(e.key==='Tab'&&!e.shiftKey){e.preventDefault();x.setRangeText('  ',x.selectionStart,x.selectionEnd,'end');x.oninput()}else if(e.key==='Escape'){e.stopPropagation();$('pbody').focus()}};return x}
+ x.onkeydown=e=>{if(e.isComposing||e.keyCode===229)return;if(e.key==='Tab'&&!e.shiftKey&&!e.ctrlKey){e.preventDefault();x.setRangeText('  ',x.selectionStart,x.selectionEnd,'end');x.oninput()}else if(e.key==='Escape'){e.stopPropagation();$('pbody').focus()}};return x}
 const tabsHtml=(q,k)=>`<div class="psplit" id="psplit" role="separator" aria-label="대화와 옆 보기 사이 폭" tabindex="0"></div><div class="ptabs"><div class="ptl" role="tablist">${q.tabs.map((t,i)=>`<div class="ptab${t===k?' on':''}"><button role="tab" aria-selected="${t===k}" data-tab="${i}" title="${esc(t)}">${esc(baseName(t))}</button><button class="pb" data-tx="${i}" aria-label="${esc(baseName(t))} 닫기">${PIC.x}</button></div>`).join('')}</div><button class="pb" data-pclose aria-label="옆 보기 닫기" title="옆 보기 닫기">${PIC.side}</button></div>`;
 function bindSplit(){const g=$('psplit');g.onpointerdown=e=>{e.preventDefault();g.setPointerCapture(e.pointerId);g.onpointermove=v=>{const side=document.querySelector('.side').getBoundingClientRect().width,avail=innerWidth-side;split=Math.max(.3,Math.min(.75,(innerWidth-v.clientX)/avail));layoutPane()};g.onpointerup=()=>{g.onpointermove=null}};
  g.onkeydown=e=>{const d={ArrowLeft:.03,ArrowRight:-.03}[e.key];if(d){e.preventDefault();split=Math.max(.3,Math.min(.75,split+d));layoutPane()}}}
@@ -1086,7 +1096,7 @@ function paintTerm(c,force){const el=$('tout');if(!el||pk()!==c||paneOf().on!=='
 if(FB.scope==='pane'&&$('fbq'))requestAnimationFrame(fbKeep);
  el.innerHTML=esc(clean(o)).replace(/\u0001([^\u0002]*)\u0002/g,(m,a)=>`<b>$ ${a}</b>`).replace(/\u0005([^\u0006]*)\u0006/g,(m,a)=>`<u class="tsent">${a}</u>`).replace(/\u0003(\d+)\u0004/g,(m,n)=>n==='0'?'<span class="ok">(끝남)</span>':`<em>(끝남, 코드 ${n})</em>`)||'<span class="ok">아직 실행한 명령이 없어요</span>';if(near)el.scrollTop=el.scrollHeight}
 function termOut(d){const t=termOf(d.k);t.out+=d.t;if(t.out.length>600000)t.out=t.out.slice(-500000);if(pk()===d.k)paintSoon(d.k)}
-function toolRekey(d){[TERM,GIT,FIND,PANES].forEach(m=>{if(m[d.from]&&!m[d.to]){m[d.to]=m[d.from];delete m[d.from]}})}
+function toolRekey(d){[TERM,GIT,FIND,PANES,FOLDED].forEach(m=>{if(m[d.from]&&!m[d.to]){m[d.to]=m[d.from];delete m[d.from]}});CLOSED.forEach(x=>{if(x.c===d.from)x.c=d.to})}
 function termStart(d){const t=termOf(d.k);t.run=true;t.cwd=d.cwd;if(pk()===d.k&&paneOf().on==='retto:term')drawTool('retto:term')}
 function termEnd(d){const t=termOf(d.k),moved=d.cwd&&d.cwd!==t.cwd;t.run=false;t.cwd=d.cwd||t.cwd;if(moved&&pk()===d.k)post('termInfo');if(!t.out.endsWith('\n'))t.out+='\n';if(d.err)t.out+=d.err+'\n';t.out+=`\u0003${d.code}\u0004\n`;if(pk()===d.k&&paneOf().on==='retto:term')drawTool('retto:term')}
 function termInfo(d){const t=termOf(d.k);t.cwd=d.cwd;t.run=!!d.run;t.tasks=d.tasks||[];if(pk()===d.k&&paneOf().on==='retto:term')drawTool('retto:term')}
@@ -1143,12 +1153,12 @@ $('pane').addEventListener('click',e=>{const t=e.target,c=pk();
  const gp=t.closest('[data-gp]');if(gp){const r=gitOf(c).repos[+gp.dataset.gp],T=termOf(c);T.draft=`git -C '${r.root.replace(/'/g,"'\\''")}' push -u origin '${r.br.replace(/'/g,"'\\''")}'`;openSide('retto:term');return}
  const fh=t.closest('[data-fi]');if(fh){const x=findOf(c).items[+fh.dataset.fi];if(x)openAt(x.p,x.n)}});
 document.querySelector('.bar .tools').addEventListener('click',e=>{const b=e.target.closest('[data-tool]');if(b)tool(b.dataset.tool)});
-document.addEventListener('keydown',e=>{if(!e.metaKey||e.altKey||e.ctrlKey)return;const k=e.key.toLowerCase();if(!e.shiftKey&&k==='p'){e.preventDefault();tool('quick')}else if(e.shiftKey&&k==='f'){e.preventDefault();tool('find')}else if(e.shiftKey&&k==='g'){e.preventDefault();tool('git')}});
+document.addEventListener('keydown',e=>{if(!e.metaKey||e.altKey||e.ctrlKey||!$('dlg').hidden)return;const k=e.key.toLowerCase();if(!e.shiftKey&&k==='p'){e.preventDefault();tool('quick')}else if(e.shiftKey&&k==='f'){e.preventDefault();tool('find')}else if(e.shiftKey&&k==='g'){e.preventDefault();tool('git')}});
 // ⌘S 저장
-document.addEventListener('keydown',e=>{if(e.metaKey&&!e.shiftKey&&e.key.toLowerCase()==='s'&&!$('pane').hidden){const k=paneOf().on;if(k&&canEdit(k)){e.preventDefault();save(k,false)}}});
+document.addEventListener('keydown',e=>{if(e.metaKey&&!e.shiftKey&&e.key.toLowerCase()==='s'&&!$('pane').hidden&&$('dlg').hidden){const k=paneOf().on;if(k&&canEdit(k)){e.preventDefault();save(k,false)}}});
 $('pane').addEventListener('click',async e=>{const t=e.target,q=paneOf();const tab=t.closest('[data-tab]');if(tab){q.on=q.tabs[+tab.dataset.tab];pview='view';if(isTool(q.on))toolOpened(q.on);drawPane();return}
- const x=t.closest('[data-tx]');if(x){const k=q.tabs[+x.dataset.tx];if(await askClose(k))closeTab(k);return}
- if(t.closest('[data-pclose]')){for(const k of [...q.tabs]){if(!await askClose(k))return}q.tabs=[];q.on=null;drawPane();return}
+ const x=t.closest('[data-tx]');if(x){const k=q.tabs[+x.dataset.tx],c=pk();if(await askClose(k))closeTab(k,q,c);return}
+ if(t.closest('[data-pclose]')){const c=pk();for(const k of [...q.tabs]){if(!await askClose(k))return}shutPane(q,c);return}
  if(t.closest('[data-save]')){save(q.on,false);return}if(t.closest('[data-undo]')){undoMine(q.on);return}
  const cl=t.closest('[data-cl]');if(cl){const k=q.on,w=cl.dataset.cl;if(w==='see'){pview='cmp';drawPane()}else if(w==='mine'){const ok=await askDlg('레토가 바꾼 내용을 덮어쓸까요?','고치는 사이에 레토가 이 파일을 바꿨어요. 저장하면 레토가 바꾼 내용은 사라져요.',[['내 것으로 덮어쓰기','lose'],['취소','']],true);if(ok===0)save(k,true)}else if(w==='ai'){BACKUP[k]={t:BUF[k],c:true};delete BUF[k];CLASH.delete(k);pview='edit';tellDirty();drawPane()}return}
  const v=t.closest('[data-pv]');if(v){pview=v.dataset.pv;drawPane();return}const w=t.closest('[data-pway]');if(w&&q.on){if(isWeb(q.on))post('link',{url:q.on});else post('way',{p:q.on,w:w.dataset.pway})}});
@@ -1165,7 +1175,29 @@ document.addEventListener('mouseover',e=>{const b=e.target.closest&&e.target.clo
  if(b.title){b.dataset.tip=b.title;b.removeAttribute('title')}tipFor=b;tipTimer=setTimeout(()=>{if(tipFor!==b||!document.contains(b))return;tipEl.textContent=t;tipEl.hidden=false;const r=b.getBoundingClientRect(),w=tipEl.offsetWidth,h=tipEl.offsetHeight;let x=Math.max(6,Math.min(innerWidth-w-6,r.left+r.width/2-w/2)),y=r.bottom+8;if(y+h>innerHeight-6)y=r.top-h-8;tipEl.style.left=x+'px';tipEl.style.top=y+'px'},450)},true);
 document.addEventListener('mouseout',e=>{if(tipFor&&(!e.relatedTarget||!tipFor.contains(e.relatedTarget)))tipHide()},true);
 ['mousedown','keydown','scroll','blur'].forEach(k=>window.addEventListener(k,tipHide,true));
-window.R={list,chat,settings,prefs,findBar,toolRekey,toolStale:id=>{if(pk()!==id)return;const q=paneOf();if(q.on==='retto:git'&&!$('pane').hidden)post('git');else{const g=GIT[id];if(g)g.repos=null}},tool,termOut,termStart,termEnd,termInfo,gitInfo,gitDone,found,fileList,openAt,ask:d=>{askDlg(d.title,d.text,d.btns,false,d.hole||[],d.form).then(r=>post('answer',d.form?{id:d.id,n:r.n,v:r.v}:{id:d.id,n:r}))},paneFile,openSide,editPane:extra=>{const k=paneOf().on;if(!k||!canEdit(k))return 'no';pview='edit';if(extra)BUF[k]=(FILES[k].text||'')+extra;tellDirty();drawPane();return 'ok'},saveResult,fileChanged,saveAll:()=>{let blocked=false;Object.keys(BUF).filter(dirty).forEach(k=>{if(!save(k,false))blocked=true});if(blocked)post('saveBlocked')},dropUnsaved:()=>{Object.keys(BUF).forEach(k=>delete BUF[k]);CLASH.clear()},find:()=>pal(true),pal,palres:d=>{if($('pal').hidden||d.q!==$('palq').value)return;palRes=d;palAt=0;drawPal()},rename,nth,step,need,nums:b=>win.classList.toggle('num',!!b),side:w=>win.style.setProperty('--sw',w+'px'),bottom:()=>{follow=true;end()},live,time:t=>{win.dataset.t=t},shut:b=>{win.classList.toggle('shut',!!b);if(paneOf().tabs.length)setTimeout(layoutPane,480);drawList('drop')},dock:h=>document.documentElement.style.setProperty('--dock',h+'px')};
+// ⌃Tab 은 글칸이 먼저 받아 메뉴까지 안 갈 수 있어 여기서도 처리함.
+document.addEventListener('keydown',e=>{if(e.key==='Tab'&&e.ctrlKey&&!e.metaKey&&!e.altKey){e.preventDefault();e.stopPropagation();key({n:e.shiftKey?'prev':'next',typing:false})}},true);
+/* 단축키(메뉴에서 옴). 옆 보기를 만지는 중이면 옆 보기 탭, 입력칸이나 대화면 위 대화 탭에 적용 */
+function shutPane(q,c){q.tabs.forEach(k=>CLOSED.push({c,k}));q.tabs=[];q.on=null;drawPane()}
+function showTab(q,k){q.on=k;pview='view';if(isTool(k))toolOpened(k);drawPane()}
+const chatTabs=()=>typeof TABS==='undefined'?[]:TABS;
+async function key({n,typing}){if(!$('dlg').hidden)return;const q=paneOf(),c=pk(),inPane=!typing&&ZONE==='pane'&&!!q.on,ct=chatTabs();
+ if(n==='close'){if(!$('pal').hidden){pal(false);post('focusInput');return}if(!$('setp').hidden){post('setclose');return}
+  if(q.on){const k=q.on;if(dirty(k))post('focusPage');if(!await askClose(k))return;closeTab(k,q,c);if(!q.on)post('focusInput');return}
+  if(C&&C.home&&ct.length){post('select',{id:ct[ct.length-1],all:true});return}
+  if(C&&!C.home&&ct.length>1){const x=document.querySelector(`[data-ctx="${CSS.escape(C.id)}"]`);if(x){CLOSED.push({c:C.id});x.click();return}}
+  post('closeWindow');return}
+ if(!$('setp').hidden)return;
+ if(n==='closeAll'){for(const k of [...q.tabs]){if(dirty(k))post('focusPage');if(!await askClose(k))return}shutPane(q,c);post('focusInput');return}
+ if(n==='reopen'){for(let i=CLOSED.length-1;i>=0;i--){const x=CLOSED[i];if(x.k&&x.c!==c)continue;CLOSED.splice(i,1);if(x.k){openSide(x.k);return}if(S.items.some(y=>y.id===x.c)){post('select',{id:x.c,all:true});return}}return}
+ if(n==='side'){if(q.on){const old=FOLDED[c]?FOLDED[c].tabs.filter(k=>!q.tabs.includes(k)):[];FOLDED[c]={tabs:[...old,...q.tabs],on:q.on};q.tabs=[];q.on=null;drawPane();post('focusInput')}else if(FOLDED[c]){const f=FOLDED[c];delete FOLDED[c];q.tabs=f.tabs;showTab(q,f.on)}else tool('files');return}
+ if(n==='next'||n==='prev'){const d=n==='next'?1:-1,l=inPane?q.tabs:ct,i=l.indexOf(inPane?q.on:c);if(l.length>1||(l.length&&i<0)){const k=l[i<0?(d>0?0:l.length-1):(i+d+l.length)%l.length];inPane?showTab(q,k):post('select',{id:k,all:true})}else if(!l.length)step(d);return}
+ if(n.startsWith('tab')){const k=(inPane?q.tabs:ct)[+n.slice(3)-1];if(k)inPane?showTab(q,k):post('select',{id:k,all:true});return}
+ if(n==='term'){post('focusPage');tool('term');return}
+ if(n==='rename'){if(C&&!C.home)post('cmd',{c:'rename'});return}
+ if(n==='save'){if(q.on&&canEdit(q.on))save(q.on,false);return}
+ if(n==='findNext'){if($('fbar'))fbGo(1);else{post('focusPage');findBar(true)}}}
+window.R={key,list,chat,settings,prefs,findBar,toolRekey,toolStale:id=>{if(pk()!==id)return;const q=paneOf();if(q.on==='retto:git'&&!$('pane').hidden)post('git');else{const g=GIT[id];if(g)g.repos=null}},tool,termOut,termStart,termEnd,termInfo,gitInfo,gitDone,found,fileList,openAt,ask:d=>{askDlg(d.title,d.text,d.btns,false,d.hole||[],d.form).then(r=>post('answer',d.form?{id:d.id,n:r.n,v:r.v}:{id:d.id,n:r}))},paneFile,openSide,editPane:extra=>{const k=paneOf().on;if(!k||!canEdit(k))return 'no';pview='edit';if(extra)BUF[k]=(FILES[k].text||'')+extra;tellDirty();drawPane();return 'ok'},saveResult,fileChanged,saveAll:()=>{let blocked=false;Object.keys(BUF).filter(dirty).forEach(k=>{if(!save(k,false))blocked=true});if(blocked)post('saveBlocked')},dropUnsaved:()=>{Object.keys(BUF).forEach(k=>delete BUF[k]);CLASH.clear()},find:()=>pal(true),pal,palres:d=>{if($('pal').hidden||d.q!==$('palq').value)return;palRes=d;palAt=0;drawPal()},rename,nth,step,need,nums:b=>win.classList.toggle('num',!!b),side:w=>win.style.setProperty('--sw',w+'px'),bottom:()=>{follow=true;end()},live,time:t=>{win.dataset.t=t},shut:b=>{win.classList.toggle('shut',!!b);if(paneOf().tabs.length)setTimeout(layoutPane,480);drawList('drop')},dock:h=>document.documentElement.style.setProperty('--dock',h+'px')};
 post('ready');
 })();
 </script></html>
