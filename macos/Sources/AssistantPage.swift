@@ -674,6 +674,17 @@ a.flink{color:inherit;text-decoration:underline;text-decoration-color:#B9A27C;te
 .wsadd{flex:none;display:grid;place-items:center;width:26px;height:26px;border-radius:8px;color:#8A7259;opacity:0}.wsh:hover .wsadd,.wsadd:focus-visible{opacity:1}
 .wsadd svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round}
 .wsl{margin-left:12px;padding-left:6px;border-left:1.5px solid #E5D8B8}
+
+/* 왼쪽 판: 청록 대신 연노랑 한 판. 목록 줄과 단추는 테두리 없이 색 대비로만 구분(2026-12-24 luxia 시안) */
+.win .side{background:#FFF6DF}
+/* 시간대 덮개(노을 주황, 밤 남색)는 연노랑 판에는 씌우지 않음 */
+.win[data-t] .side:before{background:none}
+.win .pad::before{box-shadow:none;background:#FFF6DF}
+.win #list .rowb{border:0;box-shadow:none;background:#FFFEFA}
+.win #list .rowb:hover{background:#FFFFFF}
+.win #list .rowb.on,.win #list .rowb.on:hover,.win #list .rowb:active{background:#F6DD9A;border:0}
+.win:not(.shut) #new::before{box-shadow:none}
+.win .lhd :is([data-l="find"],[data-l="opt"])::before,.win .lft button::before,.win #set::before,.win #sk::before,.win #tog::before{box-shadow:none}
 </style>
 <div class="win" id="win" data-t="낮">
  <aside class="side"><div class="pad clay"><div class="sign pickr" role="button" tabindex="0" aria-haspopup="menu" aria-label="레포 고르기, 지금 전체"><b>Retto-Terminal</b></div>
