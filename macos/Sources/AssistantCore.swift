@@ -36,7 +36,8 @@ private final class AssistantMemoryDefaults: UserDefaults {
     override func string(forKey name: String) -> String? { values[name] as? String }
     override func stringArray(forKey name: String) -> [String]? { values[name] as? [String] }
     override func double(forKey name: String) -> Double { values[name] as? Double ?? 0 }
-    override func set(_ value: Any?, forKey name: String) { values[name] = value }
+    /// 진짜 저장소처럼 사본을 둠. 최적화 빌드는 입력칸의 글을 복사하지 않고 넘겨, 그대로 두면 입력칸을 비울 때 저장한 초안도 비워짐.
+    override func set(_ value: Any?, forKey name: String) { values[name] = (value as? NSCopying)?.copy(with: nil) ?? value }
     override func set(_ value: Double, forKey name: String) { values[name] = value }
     override func removeObject(forKey name: String) { values[name] = nil }
 }
