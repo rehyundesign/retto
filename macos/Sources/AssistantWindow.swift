@@ -896,6 +896,9 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
     private let placeholder = NSTextField(labelWithString: "무엇이든 물어보세요")
     private let attachRow = NSStackView()
     private let attachButton = AssistantToyButton()
+    private let micButton = AssistantToyButton()
+    /// 맥의 받아쓰기를 켬. 소리는 맥이 듣고 글자만 입력칸에 들어와 레토는 마이크 권한을 받지 않음. 검사는 이 자리를 바꿔 마이크를 켜지 않음.
+    fileprivate var beginDictation: () -> Void = { NSApp.sendAction(Selector(("startDictation:")), to: NSApp, from: nil) }
     private let modelButton = AssistantToyButton()
     private let sendButton = AssistantToyButton()
     /// 답하는 중에 글을 쓰면 보내기 옆에 생기는 작은 멈춤 버튼.
@@ -1011,6 +1014,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
     func show() {
         cleanupOldConversations()
         if flagsMonitor == nil {
+            dropLeftFresh()
             // ⌘ 를 누르고 있으면 목록 줄에 번호(⌘1~⌘9) 표시.
             flagsMonitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
                 guard let self, event.window === self.window else { return event }
@@ -1260,6 +1264,15 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         attachButton.action = #selector(chooseFiles)
         attachButton.setAccessibilityLabel("파일 첨부")
         attachButton.toolTip = "파일, 그림 첨부. 끌어다 놓거나 붙여넣어도 돼요."
+        micButton.fill = clay(0xF8E2A0)
+        micButton.symbol = "mic.fill"
+        micButton.target = self
+        micButton.action = #selector(dictateIntoInput)
+        micButton.setAccessibilityLabel("음성 입력")
+        micButton.toolTip = "말로 쓰기 (⌘E). 맥의 받아쓰기를 켜요."
+        micButton.faceHeight = 24
+        micButton.symbolSize = 11
+        micButton.depth = 2
         modelButton.isPill = true
         modelButton.faceHeight = 22
         modelButton.labelFont = roundedFont(11, weight: .semibold)
@@ -1297,7 +1310,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         queueBox.alignment = .leading
         queueBox.spacing = 3
         queueBox.isHidden = true
-        let bottomRow = NSStackView(views: [attachButton, spacer, modelButton, ring, haltButton, sendButton])
+        let bottomRow = NSStackView(views: [attachButton, micButton, spacer, modelButton, ring, haltButton, sendButton])
         bottomRow.spacing = 6
         bottomRow.alignment = .centerY
 
@@ -1394,6 +1407,8 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
             placeholder.trailingAnchor.constraint(lessThanOrEqualTo: inputScroll.trailingAnchor),
             attachButton.widthAnchor.constraint(equalToConstant: 24),
             attachButton.heightAnchor.constraint(equalToConstant: 26),
+            micButton.widthAnchor.constraint(equalToConstant: 24),
+            micButton.heightAnchor.constraint(equalToConstant: 26),
             haltButton.widthAnchor.constraint(equalToConstant: 20),
             haltButton.heightAnchor.constraint(equalToConstant: 22),
             modelButton.heightAnchor.constraint(equalToConstant: 24),
@@ -1492,7 +1507,8 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         case "focusInput": if !settingsOpen { window.makeFirstResponder(input) }
         case "focusPage": window.makeFirstResponder(web)
         case "redo": redo(message["text"] as? String, at: message["n"] as? Int)
-        case "fork": if let current { fork(current.id, at: message["n"] as? Int) }
+        case "fork": if let id = message["c"] as? String ?? current?.id { fork(id, at: message["n"] as? Int) }
+        case "sideChat", "sideNew", "sideDrop", "sideDraft", "sideSend", "sideStop": receiveSide(message["a"] as? String ?? "", message)
         case "rename":
             if let id = message["id"] as? String, let title = message["t"] as? String { applyRename(id, title) }
             else if let current { callPage("rename", current.id) }
@@ -1541,7 +1557,9 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
             sendQuick(text)
         case "ask":
             guard let id = message["id"] as? String, let answer = AssistantAskAnswer(rawValue: message["v"] as? String ?? "") else { return }
-            currentRun?.broker?.answer(id, answer)
+            // 나란히 보는 대화의 허락 카드면 그 대화의 것.
+            let run = (message["c"] as? String).map { runs[$0] } ?? currentRun
+            run?.broker?.answer(id, answer)
         case "copy":
             guard let text = message["text"] as? String else { return }
             NSPasteboard.general.clearContents()
@@ -1552,7 +1570,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
                 NSWorkspace.shared.open(url)
             }
         case "open":
-            guard let raw = message["p"] as? String, let url = readableFile(raw) else { NSSound.beep(); return }
+            guard let raw = message["p"] as? String, let url = readableFile(raw) else { if message["q"] == nil { NSSound.beep() }; return }
             // 웹이 쓰는 열쇠(raw) 그대로 돌려줌. 경로 표기가 달라도 같은 탭에 들어가게.
             var item = fileForPane(url)
             item["p"] = raw
@@ -1589,7 +1607,8 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
     private func pushPrefs() {
         callPage("prefs", ["timestamps": AssistantPrefs.on("timestamps"), "width": AssistantPrefs.columnWidth,
                            "size": ["small": 0.9, "large": 1.12][AssistantPrefs.get("textSize")] ?? 1,
-                           "tasks": AssistantPrefs.on("tasks"), "typing": AssistantPrefs.on("typing")])
+                           "tasks": AssistantPrefs.on("tasks"), "typing": AssistantPrefs.on("typing"),
+                           "cmdSend": AssistantPrefs.get("sendKey") == "cmd"])
     }
 
     private func pushAll() {
@@ -1797,7 +1816,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
 
     private func oldConversations(days: Double) -> [AssistantConversation] {
         let limit = Date().timeIntervalSince1970 - days * 86_400
-        return store.list().filter { $0.updatedAt < limit && $0.id != current?.id && !isRunning($0.id) && $0.pinned != true }
+        return store.list().filter { $0.updatedAt < limit && $0.id != current?.id && !sideOpen.contains($0.id) && !isRunning($0.id) && $0.pinned != true }
     }
 
     /// 정리를 켜기 전에 지금 빠질 개수를 알리고 묻기.
@@ -1874,6 +1893,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         menu.autoenablesItems = false
         menu.addItem(menuItem("이름 바꾸기", #selector(renameFromMenu(_:)), id))
         menu.addItem(menuItem(target.pinned == true ? "고정 풀기" : "맨 위에 고정", #selector(togglePin(_:)), id))
+        menu.addItem(menuItem("옆에 나란히 열기", #selector(openBeside(_:)), id, enabled: id != current?.id))
         menu.addItem(menuItem("새 대화로 갈라 나가기", #selector(forkFromMenu(_:)), id, enabled: !busy))
         menu.addItem(menuItem(unread.contains(id) ? "읽음으로 표시" : "안 읽음으로 표시", #selector(toggleUnread(_:)), id, enabled: !busy))
         menu.addItem(.separator())
@@ -2118,6 +2138,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         update(target)
         reloadConversations()
         if id == current?.id { pushChat() }
+        pushSide(id)
     }
 
     /// 고정 묶음 안에서 끌어 옮김. before 앞에 둠(없으면 맨 끝).
@@ -2353,6 +2374,14 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
             window.orderOut(nil)
         case "quit":
             requestQuit()
+        case "dictate":
+            // 옆 대화 입력칸이나 찾기 칸처럼 웹 화면에서 쓰던 중이면 그 자리에, 아니면 왼쪽 입력칸에 받아 적음.
+            guard window.firstResponder !== input else { return beginDictation() }
+            let code = "(()=>{const a=document.activeElement;return !!a&&(a.tagName==='TEXTAREA'||a.tagName==='INPUT'||a.isContentEditable)})()"
+            web.evaluateJavaScript(code) { [weak self] value, _ in
+                guard let self else { return }
+                if value as? Bool == true { self.beginDictation() } else if !self.settingsOpen { self.dictateIntoInput() }
+            }
         default:
             // 입력칸은 웹 화면 밖에 있어, 지금 글을 쓰는 곳이 대화인지 옆 보기인지 함께 알림.
             let typing = window.firstResponder === input
@@ -2363,6 +2392,11 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
                 if error != nil, name == "close" { self?.window.performClose(nil) }
             }
         }
+    }
+
+    @objc private func dictateIntoInput() {
+        window.makeFirstResponder(input)
+        beginDictation()
     }
 
     /// ⌘Q 와 발바닥 메뉴의 "레토 종료". 답, 대기 중인 말, 터미널 명령이 있으면 물음. 화면이 못 물을 때는 바로 끔.
@@ -2415,6 +2449,116 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
     // MARK: 도구 탭(터미널, 변경, 찾기)
 
     private var toolKey: String { current?.id ?? "new" }
+
+    // MARK: 나란히 보기
+
+    /// 옆 보기에 보이는 대화와, 탭으로 열어 둔 대화들.
+    private var sideId: String?
+    private var sideOpen: [String] = []
+    /// 나란히 보기에서 만든 새 대화. 한 마디도 안 하고 닫으면 목록에서 뺌.
+    private var sideFresh = Set<String>()
+    private let sideFreshKey = "assistantSideFresh"
+
+    /// 옆에서 만들고 아무것도 안 한 새 대화를 목록에서 뺌. 말, 초안, 이름, 고정, 도는 터미널 중 하나라도 있으면 남김.
+    private func dropFresh(_ id: String) {
+        guard sideFresh.remove(id) != nil else { return }
+        assistantDefaults.set(Array(sideFresh), forKey: sideFreshKey)
+        guard let target = conversation(id), id != current?.id, target.title == "새 대화", target.pinned != true,
+              !isRunning(id), queueIndices(id).isEmpty, !toolbox.isRunning(id),
+              (assistantDefaults.string(forKey: draftKeyPrefix + id) ?? "").isEmpty, store.entries(target).isEmpty else { return }
+        toolbox.end(id)
+        store.delete(target)
+        reloadConversations()
+    }
+
+    /// 지난번에 옆 탭을 안 닫고 껐을 때 남은 빈 새 대화를 치움.
+    private func dropLeftFresh() {
+        sideFresh.formUnion(assistantDefaults.stringArray(forKey: sideFreshKey) ?? [])
+        sideFresh.subtracting(sideOpen).forEach(dropFresh)
+    }
+
+    private func receiveSide(_ kind: String, _ message: [String: Any]) {
+        if kind == "sideChat" {
+            sideOpen = message["all"] as? [String] ?? []
+            sideId = (message["on"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+            if let sideId {
+                if unread.remove(sideId) != nil { pushList() }
+                pushSide(sideId)
+            }
+            return
+        }
+        if kind == "sideNew" {
+            let engine = activeEngine
+            var next = store.create(engine: engine)
+            next.model = activeModel
+            next.effort = activeEffort
+            // 시작 브랜치는 물려받지 않음. 갈라 나온 대화 옆이면 합치지 않은 커밋 위에서 시작하게 됨.
+            next.repoPath = activeRepoPath
+            store.save(next)
+            sideFresh.insert(next.id)
+            assistantDefaults.set(Array(sideFresh), forKey: sideFreshKey)
+            reloadConversations()
+            callPage("sideChat", sidePayload(next, open: true))
+            return
+        }
+        guard let id = message["id"] as? String, conversation(id) != nil else { return }
+        switch kind {
+        case "sideDrop":
+            dropFresh(id)
+        case "sideDraft":
+            // 왼쪽에 열린 대화의 초안은 앱 입력칸이 맡음.
+            guard id != current?.id, let text = message["t"] as? String else { return }
+            if text.isEmpty { assistantDefaults.removeObject(forKey: draftKeyPrefix + id) } else { assistantDefaults.set(text, forKey: draftKeyPrefix + id) }
+        case "sideSend":
+            guard let text = (message["t"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return }
+            sideFresh.remove(id)
+            if isRunning(id) || runs.count >= Self.maxRuns {
+                queue.append(QueuedSend(conversationId: id, text: text, items: []))
+                held.remove(id)
+                updateChrome()
+                pushSide(id)
+            } else {
+                startTurn(conversationId: id, text: text, items: [])
+            }
+        case "sideStop":
+            guard message["esc"] == nil || AssistantPrefs.on("escStops"), let run = runs[id] else { return }
+            run.stoppedByUser = true
+            run.runner.stop()
+        default: break
+        }
+    }
+
+    private func sidePayload(_ conversation: AssistantConversation, open: Bool = false) -> [String: Any] {
+        let entries = store.entries(conversation), run = runs[conversation.id]
+        var picks: [String] = []
+        let lastUser = entries.lastIndex(where: { $0.role == .user }) ?? -1
+        if AssistantPrefs.on("picks"), let last = entries.lastIndex(where: { $0.role == .assistant }), last > lastUser { picks = assistantSplitPicks(entries[last].text).picks }
+        var payload: [String: Any] = ["id": conversation.id, "title": conversation.title, "links": pageLinks(entries, conversation),
+                                      "entries": pageEntries(entries), "running": run != nil, "picks": picks,
+                                      "text": assistantHidePicks(run?.text ?? ""), "state": run?.state ?? "", "wait": queueIndices(conversation.id).count,
+                                      "model": conversation.engine.displayName, "open": open,
+                                      "draft": assistantDefaults.string(forKey: draftKeyPrefix + conversation.id) ?? ""]
+        if let ask = run?.ask { payload["ask"] = ask.page }
+        return payload
+    }
+
+    /// 나란히 보는 대화의 기록이 바뀌었을 때 다시 보냄.
+    private func pushSide(_ id: String) {
+        guard id == sideId else { return }
+        guard let conversation = conversation(id) else { callPage("sideGone", ["id": id]); return }
+        callPage("sideChat", sidePayload(conversation))
+    }
+
+    private func pushSideLive(_ id: String) {
+        guard id == sideId, let run = runs[id] else { return }
+        callPage("sideLive", ["id": id, "text": assistantHidePicks(run.text), "state": run.state])
+    }
+
+    @objc private func openBeside(_ sender: NSMenuItem) {
+        guard let (target, _) = menuTarget(sender), target.id != current?.id else { return }
+        closeSettings()
+        callPage("sideChat", sidePayload(target, open: true))
+    }
     /// 터미널이 처음 서는 곳: 이 대화의 첫 작업 폴더, 없으면 레토 home.
     private var toolStart: URL { current.flatMap { store.worktrees($0).first } ?? store.homeURL }
     /// 고치고 커밋해도 되는 곳: 이 대화의 작업 폴더.
@@ -2926,6 +3070,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         toolbox.end(target.id)
         store.delete(target)
         unread.remove(id)
+        callPage("sideGone", ["id": id])
         if target.id == current?.id { current = nil }
         reloadConversations()
         if current == nil {
@@ -3078,6 +3223,10 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         var roots = repos.map { URL(fileURLWithPath: $0.path) } + [store.homeURL]
         if let conversation {
             roots = store.worktrees(conversation) + roots + [store.attachmentsURL.appendingPathComponent(conversation.id)]
+        }
+        // 나란히 열어 둔 대화의 파일도 옆 보기에서 읽음(고치기는 왼쪽 대화의 작업 폴더만).
+        for id in sideOpen {
+            if let beside = self.conversation(id) { roots += store.worktrees(beside) + [store.attachmentsURL.appendingPathComponent(id)] }
         }
         return roots.map { $0.resolvingSymlinksInPath().standardizedFileURL }
     }
@@ -4006,8 +4155,11 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
 
     private var draftKey: String { draftKeyPrefix + (current?.id ?? "new") }
 
+    /// 쓰던 글의 사본. 최적화 빌드에서는 `input.string` 을 담아 둔 값이 입력칸과 함께 바뀌어, 치웠다가 되돌릴 글은 새로 만들어 둠.
+    private var typedText: String { String(decoding: Array(input.string.utf8), as: UTF8.self) }
+
     private func saveDraft() {
-        let text = input.string
+        let text = typedText
         if text.isEmpty { assistantDefaults.removeObject(forKey: draftKey) }
         else { assistantDefaults.set(text, forKey: draftKey) }
     }
@@ -4080,11 +4232,12 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
     private func appendEntry(_ entry: AssistantEntry, conversation: AssistantConversation) {
         store.append(entry, to: conversation)
         if conversation.id == current?.id { pushChat() }
+        pushSide(conversation.id)
     }
 
     /// 대답 고르기와 추천 질문. 입력칸에 쓰던 글과 첨부는 건드리지 않고 그 말만 보냄.
     private func sendQuick(_ text: String) {
-        let draft = input.string
+        let draft = typedText
         let held = pending
         pending = []
         input.string = text
@@ -4192,6 +4345,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
             callPage("toolRekey", ["from": "new", "to": conversation.id])
         }
         if conversationId == nil || conversation.id == current?.id { current = conversation }
+        defer { pushSide(conversation.id) }
         rowInfo[conversation.id] = nil
         userStopped.remove(conversation.id)
         seenFail.remove(conversation.id)
@@ -4321,6 +4475,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
                 self.store.append(AssistantEntry(at: Date().timeIntervalSince1970, role: .assistant, text: message,
                                                  engine: engine), to: conversation)
                 if self.current?.id == conversation.id { self.pushChat() }
+                self.pushSide(conversation.id)
             })
         environment[assistantTrashVariable] = trash?.directory.path
         let conversationId = conversation.id
@@ -4364,6 +4519,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         setLiveState(next == nil ? "명령 실행 중" : "허락 기다리는 중", conversationId: conversationId)
         pushList()
         if conversationId == current?.id { pushChat() }
+        pushSide(conversationId)
         guard next != nil, conversationId != current?.id || !window.isKeyWindow else { return }
         notifyAway(conversationId, title: "레토가 허락을 기다려요")
     }
@@ -4395,13 +4551,14 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
             store.append(AssistantEntry(at: Date().timeIntervalSince1970, role: .assistant, text: text,
                                         engine: conversation.engine), to: conversation)
         }
-        if !wasCurrent || !window.isKeyWindow {
+        if !(wasCurrent || conversationId == sideId) || !window.isKeyWindow {
             unread.insert(conversationId)
             notifyAway(conversationId, title: "레토 답이 끝났어요")
         }
         conversations = sortedConversations()
         pushList()
         if wasCurrent { pushChat() }
+        pushSide(conversationId)
         updateChrome()
         // 멈춤이나 오류로 끝났으면 이 대화의 이어서 보낼 말을 붙잡아 둠("지금 보내기"로 멈춘 때는 빼고).
         let errored = conversation(conversationId).map { conversation -> Bool in
@@ -4447,6 +4604,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         guard let run = runs[conversationId], run.state != state else { return }
         run.state = state
         if conversationId == current?.id { pushLive() }
+        pushSideLive(conversationId)
     }
 
     private func handle(_ event: AssistantEvent, conversationId: String) {
@@ -4456,6 +4614,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
             run.text += piece
             run.state = "답 쓰는 중"
             if conversationId == current?.id { pushLive() }
+            pushSideLive(conversationId)
             return
         }
         guard var conversation = conversation(conversationId) else { return }
@@ -4840,7 +4999,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
 }
 
 /// `--self-test-assistant-keys`: 실제 메뉴에 키를 보내 대화 창 단축키가 먹는지 확인함. 창은 투명하게 띄움.
-/// `--self-test-assistant-fork` 는 되감기와 갈라 나가기, `--self-test-assistant-terminal` 은 터미널 탭을 확인함. 사람마다 다른 셸 설정은 빼고 띄움.
+/// `--self-test-assistant-fork` 는 되감기, 갈라 나가기, 나란히 보기, `--self-test-assistant-terminal` 은 터미널 탭을 확인함. 사람마다 다른 셸 설정은 빼고 띄움.
 func runAssistantShortcutSelfTest(terminal: Bool = false, fork: Bool = false) -> Int32 {
     // 커밋 훅 안에서 돌면 git 이 진짜 레포를 가리키는 변수를 넘김. 임시 레포 대신 진짜 레포를 건드리지 않게 먼저 지움.
     assistantGitLocationVariables.forEach { unsetenv($0) }
@@ -5268,6 +5427,133 @@ extension AssistantWindow {
         check("되감은 뒤 이어 감", args.contains("--resume") && !args.contains("<앞 대화>"))
         // 되감은 대화에서 또 갈라 나가면 감춘 말은 안 따라감.
         if let again = fork(first.id) { check("감춘 말은 안 따라감", !store.entries(again).contains { $0.text == "수박 질문" }) }
+        // 나란히 보기: ⌘D 로 고르는 화면, 새 대화를 옆에 만들어 바로 보냄. 왼쪽 대화는 그대로.
+        select(first); wait(0.5)
+        let box = "document.querySelector('.sbox textarea')", mainMe = "document.querySelectorAll('#col .me').length", sideMe = "document.querySelectorAll('.scol .me').length"
+        let mainBefore = js(mainMe), countBefore = store.list().count
+        _ = js("(R.key({n:'split'}),1)"); wait(0.4)
+        check("⌘D 고르는 화면", js("!!document.querySelector('[data-sn]')") == "true" && js("document.querySelector('[data-tool=split]').classList.contains('on')") == "true")
+        _ = js("(document.querySelector('[data-sn]').click(),1)"); wait(0.8)
+        let beside = sideId ?? ""
+        check("옆에 새 대화", !beside.isEmpty && current?.id == first.id && js("!!\(box)") == "true" && js("document.activeElement===\(box)") == "true")
+        func sideType(_ text: String) { _ = js("(\(box).value='\(text)',\(box).dispatchEvent(new Event('input')),1)") }
+        func sideEnter() { _ = js("(\(box).dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true})),1)") }
+        sideType("쓰다 만 글"); wait(0.2)
+        check("옆 초안 저장", assistantDefaults.string(forKey: draftKeyPrefix + beside) == "쓰다 만 글")
+        sideType("옆 질문"); sideEnter(); wait(0.3); args = finish()
+        check("옆에서 보냄", args.contains("옆 질문") && js(sideMe) == "1" && js("document.querySelectorAll('.scol .ai').length") == "1" && js(mainMe) == mainBefore && current?.id == first.id)
+        check("보낸 뒤 초안 비움", js("\(box).value") == "" && assistantDefaults.string(forKey: draftKeyPrefix + beside) == nil)
+        check("옆 대화 이름", js("document.querySelector('.ptab.on [data-tab]').textContent") == "옆 질문")
+        // 답하는 중: 이어서 보낼 말로 줄 서고, 멈춤 단추가 듦. 다시 그려도 쓰던 글이 남음.
+        try? Data().write(to: store.root.appendingPathComponent("slow"))
+        sideType("오래 걸릴 말"); sideEnter(); wait(0.5)
+        sideType("줄 설 말"); sideEnter(); wait(0.3)
+        sideType("더 쓰는 중"); setLiveState("명령 실행 중", conversationId: beside); pushSide(beside); wait(0.3)
+        check("옆에서 줄 서기", queueIndices(beside).count == 1 && js("document.querySelector('.sboxb span').textContent").contains("1개"))
+        check("다시 그려도 쓰던 글", js("\(box).value") == "더 쓰는 중" && js("document.querySelector('.slive .wt').textContent") == "명령 실행 중")
+        startTurn(conversationId: first.id, text: "왼쪽도 같이", items: []); wait(0.3)
+        check("둘이 같이 돎", isRunning(first.id) && isRunning(beside))
+        try? FileManager.default.removeItem(at: store.root.appendingPathComponent("slow"))
+        _ = js("(document.querySelector('[data-sstop]').click(),1)")
+        wait(5, until: { !isRunning(beside) })
+        check("옆만 멈춤", !isRunning(beside) && isRunning(first.id) && js("document.querySelector('[data-sstop]').hidden") == "true")
+        runs[first.id]?.stoppedByUser = true; runs[first.id]?.runner.stop(); _ = finish()
+        // 큰 화면으로 옮기면 쓰던 글이 따라가고, 돌아오면 탭이 그대로.
+        _ = js("(document.querySelector('[data-sbig]').click(),1)"); wait(0.6)
+        check("큰 화면으로", current?.id == beside && input.string == "더 쓰는 중")
+        input.string = "왼쪽에서 고친 글"
+        select(first); wait(0.6)
+        // 바쁜 맥에서는 화면이 늦게 돌아옴. 옛 글이 남는 잘못이면 기다려도 안 바뀌므로 그때 본 글을 이름에 적음.
+        var back = ""
+        wait(5, until: { back = js("(\(box)||{}).value"); return back == "왼쪽에서 고친 글" })
+        check("돌아오면 고친 글: \(back)", back == "왼쪽에서 고친 글")
+        // 화면이 다시 그려지기 전에 갔다가 돌아와도 옆 대화가 "불러오는 중"에 멈추지 않음.
+        // 바쁜 맥처럼 다시 그리기를 0.3초 늦춤.
+        _ = js("(window.realTimer=setTimeout,window.setTimeout=(f,t)=>realTimer(f,(t||0)+300),1)")
+        if let other = conversation(beside) { select(other); select(first) }
+        wait(1); _ = js("(window.setTimeout=realTimer,1)")
+        wait(5, until: { js("!!\(box)") == "true" && js("!!document.querySelector('#pbody .pempty')") == "false" })
+        check("빨리 오가도 옆 대화가 뜸", js("(\(box)||{}).value") == "왼쪽에서 고친 글")
+        // 자기 자신은 옆에 못 엶. 닫으면 왼쪽 입력칸으로. 말 없이 닫은 새 대화는 목록에서 빠짐.
+        _ = js("(R.openSide('retto:chat:\(first.id)'),1)"); wait(0.2)
+        check("같은 대화는 옆에 안 엶", sideId == beside)
+        _ = js("(R.key({n:'close'}),1)"); wait(0.4)
+        check("⌘W 로 옆만 닫음", sideId == nil && current?.id == first.id && store.list().contains { $0.id == beside })
+        _ = js("(R.key({n:'split'}),1)"); wait(0.3); _ = js("(document.querySelector('[data-sn]').click(),1)"); wait(0.6)
+        let empty = sideId ?? ""
+        _ = js("(R.key({n:'close'}),1)"); wait(0.4)
+        check("빈 새 대화는 남지 않음", !empty.isEmpty && store.list().count == countBefore + 1)
+        // 이름을 바꾼 새 대화는 닫아도 남음. 지난번에 못 치운 빈 새 대화는 다음에 켤 때 치움.
+        _ = js("(R.key({n:'split'}),1)"); wait(0.3); _ = js("(document.querySelector('[data-sn]').click(),1)"); wait(0.6)
+        let named = sideId ?? ""
+        if var target = conversation(named) {
+            check("새 대화는 기본 브랜치에서", target.baseRef == nil)
+            target.title = "내일 할 일"; store.save(target); reloadConversations()
+        }
+        _ = js("(R.key({n:'close'}),1)"); wait(0.4)
+        check("이름 바꾼 새 대화는 남음", !named.isEmpty && store.list().contains { $0.id == named })
+        let left = store.create(engine: .claude)
+        reloadConversations()
+        assistantDefaults.set([left.id, named], forKey: sideFreshKey)
+        dropLeftFresh()
+        check("남은 빈 새 대화 치움", !store.list().contains { $0.id == left.id } && store.list().contains { $0.id == named } && assistantDefaults.stringArray(forKey: sideFreshKey) == [])
+        // 옆에 연 대화를 지우면 탭도 닫힘.
+        _ = js("(R.key({n:'split'}),1)"); wait(0.3); _ = js("(document.querySelector('[data-so=\"\(beside)\"]').click(),1)"); wait(0.5)
+        check("있는 대화 옆에 열기", sideId == beside && js(sideMe) == "2")
+        // 글을 친 순간 앱이 옛 초안을 보내도, 다른 탭에 다녀온 뒤 친 글이 남음.
+        if let target = conversation(beside) {
+            sideType("새로 친 글")
+            var old = sidePayload(target); old["draft"] = "옛 글"
+            callPage("sideChat", old)
+            _ = js("(R.openSide('https://example.invalid/'),R.openSide('retto:chat:\(beside)'),1)"); wait(0.3)
+            check("친 글이 옛 초안에 안 덮임", js("\(box).value") == "새로 친 글")
+            _ = js("(R.openSide('https://example.invalid/'),R.key({n:'close'}),R.openSide('retto:chat:\(beside)'),1)"); wait(0.2)
+        }
+        // 보내기 키가 ⌘엔터면 옆에서도 엔터는 줄바꿈.
+        let before = js(sideMe)
+        AssistantPrefs.set("sendKey", "cmd"); pushPrefs(); wait(0.1)
+        sideEnter(); wait(0.3)
+        check("⌘엔터 설정이면 엔터로 안 보냄", js("\(box).value") == "새로 친 글" && js(sideMe) == before && runs.isEmpty)
+        _ = js("(\(box).dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',metaKey:true,bubbles:true,cancelable:true})),1)"); wait(0.3)
+        check("⌘엔터로 보냄", finish().contains("새로 친 글"))
+        AssistantPrefs.set("sendKey", "enter"); pushPrefs()
+        // 옆 대화의 파일은 읽기만, 그 대화를 왼쪽에서 보면 고침. 옮길 때마다 다시 정함.
+        if let target = conversation(beside) {
+            let folder = store.worktreesURL(target).appendingPathComponent("시험"), file = folder.appendingPathComponent("a.txt")
+            try? FileManager.default.createDirectory(at: folder.appendingPathComponent(".git"), withIntermediateDirectories: true)
+            try? "글".write(to: file, atomically: true, encoding: .utf8)
+            let editing = "!!document.querySelector('#pbody textarea[aria-label$=\"고치기\"]')", body = "document.getElementById('pbody').textContent"
+            let open = "(R.openSide('\(file.path)'),1)"
+            _ = js(open); wait(0.6)
+            check("옆 대화 파일은 읽기만", js(editing) == "false" && js(body).contains("글"))
+            select(target); wait(0.5); _ = js(open); wait(0.6)
+            check("왼쪽으로 옮기면 고침", js(editing) == "true")
+            select(first); wait(0.8)
+            check("돌아오면 다시 읽기만", js(editing) == "false" && js(body).contains("글"))
+            // 고치던 파일이 다른 대화를 보는 사이 바뀌어 저장이 막혀도, 돌아오면 쓰던 글과 알림이 남음.
+            let editor = "document.querySelector('#pbody textarea')"
+            select(target); wait(0.8)
+            _ = js("(\(editor).value='내가 고친 글',\(editor).dispatchEvent(new Event('input')),1)"); wait(0.1)
+            select(first); wait(0.5)
+            try? "디스크에서 바뀐 글".write(to: file, atomically: true, encoding: .utf8)
+            _ = js("(R.saveAll(),1)"); wait(0.5)
+            select(target); wait(0.8)
+            check("저장이 막힌 글이 남음", js("(\(editor)||{}).value") == "내가 고친 글" && js("document.getElementById('pban').hidden") == "false"
+                && (try? String(contentsOf: file, encoding: .utf8)) == "디스크에서 바뀐 글")
+            // 고치던 글이 남아 있으면 탭을 닫을 때 묻는 창이 떠서 디스크 글과 맞춤.
+            _ = js("(\(editor).value='디스크에서 바뀐 글',\(editor).dispatchEvent(new Event('input')),1)"); wait(0.1)
+            select(first); wait(0.5)
+            _ = js("(R.key({n:'close'}),1)"); wait(0.2)
+        }
+        if let target = conversation(beside) { removeFromList(target) }
+        wait(0.4)
+        check("지우면 탭도 닫힘", sideId == nil && js("document.getElementById('pane').hidden") == "true")
+        // 추천 말을 눌러 보내도 쓰던 글은 입력칸에 남음(최적화 빌드에서만 사라지던 잘못).
+        input.string = "쓰던 글"
+        sendQuick("추천 말")
+        let quick = finish()
+        check("추천 말을 보내도 쓰던 글", quick.contains("추천 말") && input.string == "쓰던 글")
+        input.string = ""
         try? FileManager.default.removeItem(at: assistantGuardURL)
         toolbox.killAll()
         let data = try? JSONSerialization.data(withJSONObject: ["ok": failed.isEmpty, "failed": failed] as [String: Any], options: .withoutEscapingSlashes)
@@ -5307,6 +5593,20 @@ extension AssistantWindow {
         wait(15, until: { pageReady })
         guard pageReady else { print("{\"ok\":false,\"failed\":[\"화면이 안 뜸\"]}"); return 1 }
         wait(0.3)
+
+        var dictated = 0
+        beginDictation = { dictated += 1 }
+        check("맥 받아쓰기를 부를 수 있음", NSApp.responds(to: Selector(("startDictation:"))))
+        window.makeFirstResponder(web)
+        press("e", .command, code: 14)
+        check("⌘E 왼쪽 입력칸에 받아쓰기", dictated == 1 && window.firstResponder === input)
+        micButton.performClick(nil)
+        check("마이크 단추", dictated == 2 && window.firstResponder === input)
+        window.makeFirstResponder(web)
+        _ = js("(()=>{const t=document.createElement('textarea');t.id='voicebox';document.body.append(t);t.focus();return 1})()")
+        press("e", .command, code: 14)
+        check("⌘E 웹에서 쓰던 칸에 받아쓰기", dictated == 3 && window.firstResponder !== input)
+        _ = js("(()=>{document.getElementById('voicebox').remove();return 1})()")
 
         press("t", .command, code: 17)
         check("⌘T 터미널", js(on) == "retto:term")
