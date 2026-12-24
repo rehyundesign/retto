@@ -9,6 +9,19 @@
 - 앱은 이 파일을 번들에 넣고 프로세스 범위로만 등록한다(`CTFontManagerRegisterFontsForURL`).
   시스템에 설치하지 않으므로 다른 앱에 영향을 주지 않는다.
 
+## Jua-Regular.ttf (주아체)
+
+레토와 대화 창의 제목, 이름표, 팻말, 대답 고르기 버튼에 쓰는 글꼴. Copyright 2018 The Jua Project Authors.
+SIL Open Font License 1.1 이라 앱에 넣어 배포할 수 있음. 글꼴만 따로 파는 것은 안 됨. 전문은 `Jua-OFL.txt`.
+
+- 2026-12-23 Google Fonts 저장소에서 받음. 주소는 https://github.com/google/fonts/tree/main/ofl/jua
+- 대화 창 화면에만 씀. 시스템에 설치하지 않음
+
+## assistant-icons (레토의 숲 아이콘)
+
+레토와 대화 창 첫 화면의 추천 질문 카드 아이콘 세 개. 파일은 pull-request, checklist, search.
+"레토의 숲" 시안 작업에서 새로 그린 retto-icons 묶음 42개 중 첫 화면에 쓰는 것만 넣음.
+
 ## spritesheet.webp — 레토
 
 `hatch-pet` 스킬(Apache-2.0)로 만든 8×11 아틀라스에서 출발했다. 원본 캐릭터는 luxia yoon 의 랙돌 고양이 레토(Retto).
@@ -40,3 +53,11 @@ WebP 는 기본과 같고, 발바닥 메뉴 **스킨** 이 갈아 끼운다. 둘
 ## icon.png
 
 앱 아이콘. 위 스프라이트에서 잘라 만들었다.
+
+## xterm (터미널 화면)
+
+레토와 대화 창 터미널 탭이 글자를 그리는 데 쓰는 라이브러리 xterm.js 6.0.0 과 더할 기능 셋(addon-fit 0.11.0, addon-search 0.16.0,
+addon-web-links 0.12.0). MIT 라이선스라 앱에 넣어 배포할 수 있음. 전문은 `xterm/LICENSE`.
+
+- 2026-12-24 npm 의 @xterm 묶음에서 받음. 주소는 https://github.com/xtermjs/xterm.js
+- 파일 끝의 sourceMappingURL 줄만 뺌. 그 밖에는 그대로

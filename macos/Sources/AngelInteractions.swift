@@ -42,8 +42,8 @@ enum AngelInteractions {
     @discardableResult static func draw(key:String,time:Double,in canvas:NSRect)->Bool {
         let c:Clip?
         if key=="idle-look"{c=manifest?.idle}else{c=manifest?.flight?[key]}
-        guard let c,let im=image(String(format:"%@/%03d.png",key,sample(c,time:time)))else{return false}
-        im.draw(in:AngelSkin.rect(row:0,in:canvas),from:NSRect(origin:.zero,size:im.size),operation:.sourceOver,fraction:1,respectFlipped:false,hints:[.interpolation:NSImageInterpolation.high]);return true
+        guard let c else{return false};let name=String(format:"%@/%03d.png",key,sample(c,time:time))
+        return ScaledFrameCache.draw(named:"angel/"+name,in:AngelSkin.rect(row:0,in:canvas)){image(name)}
     }
     static func point(_ p:[Double],in rect:NSRect)->NSPoint{NSPoint(x:rect.minX+CGFloat(p[0])*rect.width/544,y:rect.maxY-CGFloat(p[1])*rect.height/544)}
     static func glyph(_ kind:String,at p:NSPoint,size:CGFloat,color:NSColor,alpha:CGFloat) {
@@ -57,7 +57,7 @@ enum AngelInteractions {
     }
     @discardableResult static func drawGaze(direction:Int,time:Double,in canvas:NSRect)->Bool {
         guard hasGaze,let g=manifest?.gaze else{return false};let d=max(0,min(15,direction));let rect=AngelSkin.rect(row:0,in:canvas);let s=Int(floor(max(0,time).truncatingRemainder(dividingBy:g.cycle)/0.05+1e-7))%g.samples
-        if let back=image(String(format:"gaze-back/%03d.png",s)){back.draw(in:rect,from:NSRect(origin:.zero,size:back.size),operation:.sourceOver,fraction:1,respectFlipped:false,hints:nil)}
+        let back=String(format:"gaze-back/%03d.png",s);ScaledFrameCache.draw(named:"angel/"+back,in:rect){image(back)}
         let anchor=g.anchors[d]
         // Magic is behind characters: no iris, cheek or holding-paw recolouring.
         for actor in 0..<2 {
@@ -69,8 +69,8 @@ enum AngelInteractions {
                 glyph(actor==0 ? "star":"heart",at:point(p,in:rect),size:rect.width/544*(actor==0 ? 16:14),color:color,alpha:CGFloat(0.82*pow(sin(Double.pi*q),1.2)))
             }
         }
-        guard let char=image(String(format:"gaze/%02d.png",d))else{return false}
-        char.draw(in:rect,from:NSRect(origin:.zero,size:char.size),operation:.sourceOver,fraction:1,respectFlipped:false,hints:[.interpolation:NSImageInterpolation.high]);return true
+        let char=String(format:"gaze/%02d.png",d)
+        return ScaledFrameCache.draw(named:"angel/"+char,in:rect){image(char)}
     }
     static func validate(requireAll:Bool=true)->Bool {
         guard hasIdle,let c=manifest?.idle,abs(c.cycle-3.2)<0.000001 else{print("Idle variant missing");return false}

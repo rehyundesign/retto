@@ -12,6 +12,7 @@ let cellHeight: CGFloat = 320
 let sheetWidth: CGFloat = 1792
 let sheetHeight: CGFloat = 3840
 let rettoHandwritingFontName = "NanumMiNiSonGeurSsi"
+let rettoJuaFontName = "Jua-Regular"
 
 /// 기본 스킨은 Retto가 쓰는 8×12 규격이다. 개인 v2 스킨은 Codex 펫 규격(8×11)을
 /// 그대로 읽되, 레토 전용 잠자기 자세는 idle 행과 호흡 효과로 대신 표현한다.
@@ -182,6 +183,20 @@ func petFont(_ typeface: PetTypeface, size: CGFloat, bold: Bool = false) -> NSFo
     return bold ? NSFont.boldSystemFont(ofSize: systemSize) : NSFont.systemFont(ofSize: systemSize)
 }
 
+private let registeredJuaFont: Bool = {
+    guard let fontURL = Bundle.main.url(forResource: rettoJuaFontName, withExtension: "ttf") else { return false }
+    CTFontManagerRegisterFontsForURL(fontURL as CFURL, .process, nil)
+    return NSFont(name: rettoJuaFontName, size: 13) != nil
+}()
+
+func petNameTagFont(size: CGFloat) -> NSFont {
+    if registeredJuaFont, let font = NSFont(name: rettoJuaFontName, size: size) { return font }
+    return NSFont.systemFont(ofSize: size, weight: .medium)
+}
+
+let nameTagAppFontSize: CGFloat = 13
+let nameTagDetailFontSize: CGFloat = 11.5
+
 // 레토 몸과 상태 리본은 따로 자란다. 몸은 고른 배율을 그대로 따르고,
 // 리본은 글자가 읽히는 최소 배율(chromeScaleFloor) 아래로는 줄지 않는다.
 // 창은 둘 중 넓은 쪽에 맞추므로 작은 배율에서는 몸보다 창이 넓어진다.
@@ -225,9 +240,8 @@ func chromeTextDelta(for scale: CGFloat) -> CGFloat {
 /// 말풍선을 펼쳤을 때 본문에 더 주는 높이. 9.5pt 세 줄 + 여백.
 let ribbonBodyHeight: CGFloat = 44
 let ribbonExpandDelay: TimeInterval = 0.3
-/// 이름표 폭의 기준. 한글 이 글자 수만큼의 폭을 재서 상한으로 쓴다.
-/// 글자 수로 자르면 폭이 좁은 영문이 12자에서 억울하게 잘린다. 그래서 폭으로만 판단한다.
-let sectionLabelWidthSample = String(repeating: "가", count: 12)
+let nameTagSideInset: CGFloat = 18
+let nameTagBadgeGap: CGFloat = 16
 /// 이름표 높이 중 말풍선 안으로 들어가는 비율.
 let namePillOverlap: CGFloat = 0.45
 // 설정 키 접두사는 `RettoClaudePet` 그대로 둔다. 앱 이름은 Retto 로 바뀌었지만
@@ -240,9 +254,8 @@ let openTargetDefaultsKey = "RettoClaudePetOpenTarget"
 let typefaceDefaultsKey = "RettoClaudePetTypeface"
 let clickThroughNoticeDefaultsKey = "RettoClaudePetClickThroughNoticeSeen"
 let skinDefaultsKey = "RettoClaudePetSkin"
-// 배지 지름과 흰 테두리. 이름표 오른쪽 위 모서리에 살짝 겹쳐 앉는다.
-let attentionBadgeSide: CGFloat = 20
-/// 이름표와 배지가 같이 쓰는 흰 테두리 두께.
+// 말풍선 오른쪽 위에 놓이는 숫자 배지 지름.
+let attentionBadgeSide: CGFloat = 26
 func chromeStrokeWidth(_ scale: CGFloat) -> CGFloat { max(0.75, 1.1 * scale) }
 // 초소형은 35% 였는데 레토가 너무 작아 39% 로 올렸다. 말풍선 기준점(chromeScaleAnchor)은
 // 35% 에 그대로 두었으므로 다른 프리셋의 말풍선 크기는 변하지 않는다.
@@ -298,6 +311,12 @@ func attentionBadgeRect(ribbon: NSRect, scale: CGFloat) -> NSRect {
         width: side,
         height: side
     )
+}
+
+/// 배지가 없을 때도 같은 최대 폭을 사용해 이름표가 늘었다 줄었다 하지 않게 함.
+func petNameTagMaxWidth(ribbon: NSRect, scale: CGFloat) -> CGFloat {
+    let tagStart = ribbon.minX + nameTagSideInset * scale
+    return attentionBadgeRect(ribbon: ribbon, scale: scale).minX - tagStart - nameTagBadgeGap * scale
 }
 
 enum PetClickTarget {

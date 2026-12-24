@@ -151,6 +151,10 @@ final class RettoView: NSView {
     private(set) var isRibbonExpanded = false
     private var ribbonExpandTimer: Timer?
     var onExpansionChanged: ((Bool) -> Void)?
+    /// 레토를 더블클릭하면 "레토와 대화" 창을 연다. 비어 있으면 한 번 누르기를 기다리지 않고 바로 연다.
+    var onOpenChat: (() -> Void)?
+    /// 한 번 누르기는 더블클릭이 아닌 게 확인된 뒤(시스템 더블클릭 간격) 세션으로 데려간다.
+    private var pendingClick: DispatchWorkItem?
 
     /// 코덱스·동물의 숲처럼 멘트가 한 글자씩 찍히게 한다. 새 멘트가 올 때마다 처음부터 다시 찍는다.
     /// 앱이 트랜스크립트에서 직접 읽어 넘겨 주는 문장. 훅보다 빠르다.
@@ -567,7 +571,9 @@ final class RettoView: NSView {
             let sample = AngelSkin.displaySample(row: animation.row, time: time,
                 alternateIdle: visibleState == .idle && angelIdleChoice.variant == 1,
                 flight: dragRun != nil)
-            if hasActiveGaze || sample == nil || sample != angelLastDisplaySample { needsDisplay = true }
+            // 시선을 따라갈 때는 반짝이를 따로 그려 영역을 모르므로 전체를 갱신하고, 나머지는 캐릭터 영역만 갱신함.
+            if hasActiveGaze || sample == nil { setNeedsDisplay(bounds) }
+            else if sample != angelLastDisplaySample { requestPetAreaDisplay() }
             angelLastDisplaySample = sample
         }
         if skin == .hachupingping || skin == .howl || skin == .amuRan || skin == .jeanne { requestTimedDisplay() }
@@ -632,13 +638,17 @@ final class RettoView: NSView {
     /// 타이머는 60fps 인데 그림은 0.05~0.4초마다 바뀜. 같은 그림을 매번 다시 그리면 448x640 프레임 축소와
     /// 그림자 계산이 초당 60번 돌아 CPU 를 30~50% 씀(2026-12-16).
     private func requestTimedDisplay() {
-        guard let key = timedDisplayKey() else { needsDisplay = true; return }
+        guard let key = timedDisplayKey() else { setNeedsDisplay(bounds); return }
         guard key != lastTimedDisplayKey else { return }
         lastTimedDisplayKey = key
+        requestPetAreaDisplay()
+    }
+
+    private func requestPetAreaDisplay() {
         // 캐릭터와 효과만 바뀌므로 그 영역만 갱신함. 말풍선과 글자는 다시 그리지 않아도 됨.
         // 영역 밖으로 처음 나가는 그림은 이번 그리기에서 영역이 넓어져 다음 프레임부터 보임(0.05초 안팎).
         if petDirtyBounds.isNull || petDirtyBoundsSize != bounds.size {
-            needsDisplay = true
+            setNeedsDisplay(bounds)
         } else {
             setNeedsDisplay(petDirtyBounds.intersection(bounds))
         }
@@ -844,6 +854,12 @@ final class RettoView: NSView {
         guard transientState == .jumping,currentAnimation?.row==4 else{return false}
         angelEpoch=nowUptime-2.401;advanceFrame()
         guard transientState==nil,currentAnimation?.row==11 else{print("Angel click return failure");return false}
+        enter(.waving)
+        for t in [6.5,13.0,60.0,600.0] {
+            angelEpoch=nowUptime-t;advanceFrame();enter(.waving)
+            guard visibleState == .waving,spriteRestState==nil,currentAnimation?.row==3 else{print("Angel completion stopped after",t);return false}
+        }
+        enter(.idle);guard visibleState == .idle,currentAnimation?.row==0 else{print("Angel completion kept after read");return false}
         print("PASS Angel actual state transitions,review-to-running alias,gaze gate,legacy drag,click returns to sleep")
         return true
     }
@@ -1138,6 +1154,9 @@ final class RettoView: NSView {
         }
 
         if dragged, let window {
+            // 끌기 뒤 바로 누른 건 더블클릭으로 세지 않게 기다리던 누르기를 지운다.
+            pendingClick?.cancel()
+            pendingClick = nil
             // 화면 가장자리 밖으로 끌어 놓으면 다음 실행 때도 그 자리로 복원되어 레토가 안 보임. 놓는 순간 화면 안으로 옮김.
             if let origin = onScreenOrigin(for: window.frame, visibleFrames: NSScreen.screens.map(\.visibleFrame)),
                origin != window.frame.origin {
@@ -1148,15 +1167,35 @@ final class RettoView: NSView {
 
         switch target {
         case .badge:
+            pendingClick?.cancel()
+            pendingClick = nil
             // 배지는 여러 세션을 대표하므로 하나를 골라 열 수 있게 목록을 배지 바로 아래 띄운다.
             onOpenAttention(NSPoint(x: badgeFrame.midX, y: badgeFrame.minY))
-        case .ribbon:
-            onOpenClaude(payload, event.modifierFlags.contains(.option))
-        case .body:
+        case .ribbon, .body:
+            // 두 번째 누르기면 기다리던 한 번 누르기를 지우고 대화 창을 연다.
+            // 바로 앞이 몸통 한 번 누르기였을 때만 센다. 끌기나 배지 뒤의 누르기는 한 번 누르기로 본다.
+            if event.clickCount >= 2, pendingClick != nil, let onOpenChat {
+                pendingClick?.cancel()
+                pendingClick = nil
+                onOpenChat()
+                return
+            }
             // 코덱스 펫은 클릭하면 현재 창을 띄우고 입력창에 포커스한다(open-current-main-window).
             // 여기서는 그 세션이 사는 창을 앞으로 보내고 그 탭까지 되살린다. ⌥ 면 창만.
-            playReaction()
-            onOpenClaude(payload, event.modifierFlags.contains(.option))
+            if target == .body { playReaction() }
+            let clickedPayload = payload
+            let windowOnly = event.modifierFlags.contains(.option)
+            guard onOpenChat != nil else {
+                onOpenClaude(clickedPayload, windowOnly)
+                return
+            }
+            pendingClick?.cancel()
+            let work = DispatchWorkItem { [weak self] in
+                self?.pendingClick = nil
+                self?.onOpenClaude(clickedPayload, windowOnly)
+            }
+            pendingClick = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + NSEvent.doubleClickInterval, execute: work)
         case nil:
             break
         }
@@ -1302,9 +1341,71 @@ final class RettoView: NSView {
         }
         // 이번에 그린 캐릭터 영역을 쌓아 둠. 다음 타이머 갱신의 범위가 됨.
         if petDirtyBoundsSize != bounds.size { petDirtyBounds = .null; petDirtyBoundsSize = bounds.size }
+        // 천사 날개는 날개가 캐릭터 칸보다 넓음. 처음 펼치는 프레임이 잘리지 않게 그림 전체 칸을 미리 넣음.
+        if skin == .angelWings { petDirtyBounds = petDirtyBounds.union(AngelSkin.rect(row: row, in: petRect)) }
         petDirtyBounds = petDirtyBounds.union(ScaledFrameCache.drawnBounds.union(petRect).insetBy(dx: -2, dy: -2))
 
-        if !exportSpriteOnly, skin != .amuRan || !amuRanSpriteOnlyPreview { drawStatusRibbon(statusAnimation, layout: layout) }
+        if !exportSpriteOnly, skin != .amuRan || !amuRanSpriteOnlyPreview { drawRibbonLayer(statusAnimation, layout: layout) }
+    }
+
+    /// 내용이 바뀌면 `needsDisplay = true`, 캐릭터만 움직이면 `setNeedsDisplay(_:)` 로 부름. 앞의 경우에만 말풍선을 새로 그림.
+    override var needsDisplay: Bool {
+        // 값을 넣은 직후에 다시 읽으면 false 라 didSet 으로는 알 수 없음.
+        get { super.needsDisplay }
+        set { super.needsDisplay = newValue; if newValue { ribbonLayer = nil } }
+    }
+    private struct RibbonLayer { let image: CGImage; let size: NSSize; let scale: CGFloat; let drawnAt: TimeInterval }
+    private var ribbonLayer: RibbonLayer?
+    /// 시험용. nil 이면 창에 있을 때만 보관한 그림을 씀.
+    var ribbonCaching: Bool?
+    /// NSShadow 의 흐림과 거리는 좌표 배율을 따르지 않음. 창에서는 AppKit 이 맞춰 주지만 직접 만든 비트맵에서는 곱해야 같음.
+    private var ribbonShadowScale: CGFloat = 1
+    private(set) var ribbonDrawCount = 0
+
+    /// 말풍선, 이름표, 배지를 그림으로 보관했다가 다시 씀.
+    /// 캐릭터가 한 장 바뀔 때마다(초당 10~20번) 글자 배치와 흐린 그림자를 새로 계산해 남은 CPU 의 절반을 넘게 썼음(2026-12-24).
+    /// 브랜치 이름처럼 알림 없이 바뀌는 값도 있어 1초가 지나면 새로 그림.
+    private func drawRibbonLayer(_ animation: Animation, layout: PetLayout) {
+        guard ribbonCaching ?? (window != nil), let cg = NSGraphicsContext.current?.cgContext else {
+            drawStatusRibbon(animation, layout: layout)
+            return
+        }
+        let t = cg.userSpaceToDeviceSpaceTransform
+        let scale = abs(t.a)
+        if let kept = ribbonLayer, kept.size == bounds.size, kept.scale == scale, (0..<1).contains(nowUptime - kept.drawnAt) {
+            blitRibbon(kept.image, in: cg)
+            return
+        }
+        let width = Int((bounds.width * scale).rounded(.up)), height = Int((bounds.height * scale).rounded(.up))
+        guard abs(t.b) < 0.0001, abs(t.c) < 0.0001, abs(scale - abs(t.d)) < 0.0001, scale > 0,
+              width > 0, height > 0, width <= 8192, height <= 8192,
+              let space = window?.colorSpace?.cgColorSpace ?? CGColorSpace(name: CGColorSpace.sRGB),
+              let bitmap = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                     space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else {
+            drawStatusRibbon(animation, layout: layout)
+            return
+        }
+        bitmap.scaleBy(x: scale, y: scale)
+        bitmap.translateBy(x: -bounds.minX, y: -bounds.minY)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: bitmap, flipped: false)
+        ribbonShadowScale = scale
+        drawStatusRibbon(animation, layout: layout)
+        ribbonShadowScale = 1
+        NSGraphicsContext.restoreGraphicsState()
+        ribbonDrawCount += 1
+        guard let image = bitmap.makeImage() else { drawStatusRibbon(animation, layout: layout); return }
+        ribbonLayer = RibbonLayer(image: image, size: bounds.size, scale: scale, drawnAt: nowUptime)
+        blitRibbon(image, in: cg)
+    }
+
+    private func blitRibbon(_ image: CGImage, in cg: CGContext) {
+        let scale = abs(cg.userSpaceToDeviceSpaceTransform.a)
+        cg.saveGState()
+        cg.interpolationQuality = .none
+        cg.draw(image, in: NSRect(x: bounds.minX, y: bounds.minY,
+                                  width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale))
+        cg.restoreGState()
     }
 
 
@@ -1315,49 +1416,34 @@ final class RettoView: NSView {
         let alpha = badgeAppearProgress
 
         var rect = attentionBadgeRect(ribbon: ribbon, scale: scale)
-        if inputCount > 0 {
-            let width = 65 * scale
-            rect.origin.x -= width - rect.width
-            rect.size.width = width
-        }
         badgeFrame = rect.insetBy(dx: -2, dy: -2)
         rect = rect.insetBy(dx: rect.width * (1 - visualScale) / 2, dy: rect.height * (1 - visualScale) / 2)
 
-        let ringWidth = chromeStrokeWidth(scale)
-        let ring = NSBezierPath(roundedRect: rect.insetBy(dx: -ringWidth, dy: -ringWidth), xRadius: rect.height / 2, yRadius: rect.height / 2)
-        NSGraphicsContext.saveGraphicsState()
-        let shadow = NSShadow()
-        shadow.shadowColor = NSColor.black.withAlphaComponent(0.18 * alpha)
-        shadow.shadowBlurRadius = 4 * scale
-        shadow.shadowOffset = NSSize(width: 0, height: -1 * scale)
-        shadow.set()
-        NSColor.white.withAlphaComponent(0.96 * alpha).setFill()
-        ring.fill()
-        NSGraphicsContext.restoreGraphicsState()
-
-        let circle = NSBezierPath(roundedRect: rect, xRadius: rect.height / 2, yRadius: rect.height / 2)
+        let circle = NSBezierPath(ovalIn: rect)
         let badgeTone = notificationTone(source: attentionSource, state: attentionState ?? .waving,
                                          fallback: attentionState == .waiting ? toneNeedsYou : toneDone)
-        badgeTone.background.withAlphaComponent(0.97 * alpha).setFill()
+        let colors = petNameTagColors(for: badgeTone)
+        colors.background.withAlphaComponent(colors.background.alphaComponent * alpha).setFill()
         circle.fill()
         if isBadgePressed {
             NSColor.black.withAlphaComponent(0.12 * alpha).setFill()
             circle.fill()
         }
 
-        let attributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont(name: "AvenirNext-DemiBold", size: 12 * scale * visualScale) ?? NSFont.boldSystemFont(ofSize: 12 * scale * visualScale),
-            .foregroundColor: badgeTone.text.withAlphaComponent(alpha)
-        ]
         let count = inputCount > 0 ? inputCount : attentionCount
-        let number = count > 99 ? "99+" : "\(count)"
-        let label = inputCount > 0 ? "입력 \(number)" : (count > 9 ? "9+" : number)
+        let label = count > 99 ? "99+" : "\(count)"
+        let fontSize = (count > 99 ? 10.5 : 12) * scale * visualScale
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: petNameTagFont(size: fontSize),
+            .foregroundColor: colors.text.withAlphaComponent(alpha)
+        ]
         let size = label.size(withAttributes: attributes)
         label.draw(at: NSPoint(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2), withAttributes: attributes)
     }
 
     private func drawStatusRibbon(_ animation: Animation, layout: PetLayout) {
-        let tone = notificationTone(source: payload?.source, state: state, fallback: animation.tone)
+        let statusTone = notificationTone(source: payload?.source, state: state, fallback: animation.tone)
+        let nameColors = petNameTagColors(for: statusTone)
         let scale = layout.chromeScale
         let textDelta = layout.textDelta
         let ribbonRect = layout.ribbonRect
@@ -1367,8 +1453,8 @@ final class RettoView: NSView {
         NSGraphicsContext.saveGraphicsState()
         let bubbleShadow = NSShadow()
         bubbleShadow.shadowColor = NSColor.black.withAlphaComponent(0.22)
-        bubbleShadow.shadowBlurRadius = 12 * scale
-        bubbleShadow.shadowOffset = NSSize(width: 0, height: -2 * scale)
+        bubbleShadow.shadowBlurRadius = 12 * scale * ribbonShadowScale
+        bubbleShadow.shadowOffset = NSSize(width: 0, height: -2 * scale * ribbonShadowScale)
         bubbleShadow.set()
         hexColor(0xFFFBE8).withAlphaComponent(0.98).setFill()
         ribbon.fill()
@@ -1378,46 +1464,54 @@ final class RettoView: NSView {
         ribbon.lineWidth = chromeStrokeWidth(scale) * 0.8
         ribbon.stroke()
 
-        // 동물의 숲 이름표. 말풍선 왼쪽 위 모서리에 반쯤 걸치고, 색이 지금 상태를 말한다.
+        // 이름표는 말풍선 왼쪽 위에서 상태를 색으로 표시.
         let nameStyle = NSMutableParagraphStyle()
         nameStyle.lineBreakMode = .byTruncatingTail
-        // 이름표 글자색은 배경 밝기로 정한다. 진행 중의 노란 주황 위에서는 흰 글자가 읽히지 않는다.
         let nameAttributes: [NSAttributedString.Key: Any] = [
-            // 이름표는 본문과 같은 글꼴, 크기만 1.5pt 작게.
-            .font: petFont(typeface, size: 16.5 * scale + textDelta, bold: true),
-            .foregroundColor: tone.text,
+            .font: petNameTagFont(size: nameTagAppFontSize * scale + textDelta),
+            .foregroundColor: nameColors.text,
             .paragraphStyle: nameStyle
         ]
         let namePadding = 12 * scale
         let nameHeight = 28 * scale
-        // 한글 12자 폭이 상한이다. 영문처럼 좁은 글자는 12자를 넘어도 이 폭까지는 다 보인다.
-        let labelBudget = (sectionLabelWidthSample as NSString).size(withAttributes: nameAttributes).width
-        // 오른쪽 배지와 부딧치지 않는 선까지만 허용한다.
-        let badgeGuard = ribbonRect.width - 14 * scale - ((inputCount > 0 ? 65 : attentionBadgeSide) + 14) * scale - 10 * scale
-        let nameTextBudget = min(labelBudget, max(40 * scale, badgeGuard - namePadding * 2))
-        let name = fittedSingleLine(sectionLabel(), maxWidth: nameTextBudget, attributes: nameAttributes)
-        let nameWidth = name.size(withAttributes: nameAttributes).width + namePadding * 2
+        let nameTextBudget = petNameTagMaxWidth(ribbon: ribbonRect, scale: scale) - namePadding * 2
+        let label = petTagLabel(payload) { [weak self] cwd in self?.cachedBranch(cwd) }
+        let appName = fittedSingleLine(label.app, maxWidth: nameTextBudget, attributes: nameAttributes)
+        let name = NSMutableAttributedString(string: appName as String, attributes: nameAttributes)
+        if !label.detail.isEmpty {
+            var detailAttributes = nameAttributes
+            detailAttributes[.font] = petNameTagFont(size: nameTagDetailFontSize * scale + textDelta)
+            let gap = "\u{2002}"
+            let detailBudget = nameTextBudget - name.size().width - (gap as NSString).size(withAttributes: detailAttributes).width
+            let ellipsisWidth = ("…" as NSString).size(withAttributes: detailAttributes).width
+            if detailBudget >= ellipsisWidth {
+                let detail = fittedSingleLine(label.detail, maxWidth: detailBudget, attributes: detailAttributes)
+                name.append(NSAttributedString(string: gap + (detail as String), attributes: detailAttributes))
+            }
+        }
+        let nameSize = name.size()
+        let nameWidth = nameSize.width + namePadding * 2
         // 말풍선 위로 솟되 아래쪽 절반 가까이가 말풍선 안으로 들어가 한 덩어리로 붙어 보이게 한다.
         let nameRect = NSRect(
-            x: ribbonRect.minX + 14 * scale,
+            x: ribbonRect.minX + nameTagSideInset * scale,
             y: ribbonRect.maxY - nameHeight * namePillOverlap,
             width: nameWidth,
             height: nameHeight
         )
 
+        // 고양이 귀 이름표. 알약 위 양쪽에 귀 두 개(레토의 숲 시안). 귀와 알약을 한 덩어리로 그림자 하나만 깐다.
         NSGraphicsContext.saveGraphicsState()
         let nameShadow = NSShadow()
         nameShadow.shadowColor = NSColor.black.withAlphaComponent(0.16)
-        nameShadow.shadowBlurRadius = 4 * scale
-        nameShadow.shadowOffset = NSSize(width: 0, height: -1 * scale)
+        nameShadow.shadowBlurRadius = 4 * scale * ribbonShadowScale
+        nameShadow.shadowOffset = NSSize(width: 0, height: -1 * scale * ribbonShadowScale)
         nameShadow.set()
-        let namePill = NSBezierPath(roundedRect: nameRect, xRadius: nameHeight / 2, yRadius: nameHeight / 2)
-        tone.background.withAlphaComponent(0.97).setFill()
-        namePill.fill()
+        NSGraphicsContext.current?.cgContext.beginTransparencyLayer(auxiliaryInfo: nil)
+        nameColors.background.setFill()
+        NSBezierPath(roundedRect: nameRect, xRadius: nameHeight / 2, yRadius: nameHeight / 2).fill()
+        catEarPath(on: nameRect).fill()
+        NSGraphicsContext.current?.cgContext.endTransparencyLayer()
         NSGraphicsContext.restoreGraphicsState()
-        NSColor.white.withAlphaComponent(0.85).setStroke()
-        namePill.lineWidth = chromeStrokeWidth(scale)
-        namePill.stroke()
 
         if attentionCount > 0 {
             drawAttentionBadge(ribbon: ribbonRect, scale: scale)
@@ -1425,18 +1519,13 @@ final class RettoView: NSView {
             badgeFrame = .zero
         }
 
-        let nameSize = name.size(withAttributes: nameAttributes)
-        // 손글씨는 글자 위쪽 여백이 넓게 잡혀 있어 가운데 정렬만 하면 위가 더 비어 보인다. 2pt 올려 맞춘다.
-        // 기본 서체에는 그 여백이 없다. 같은 보정을 하면 반대로 글자가 위로 떠 버린다.
-        let nameNudge = typeface == .handwriting ? 2 * scale : 0
         name.draw(
             in: NSRect(
                 x: nameRect.minX + namePadding,
-                y: nameRect.midY - nameSize.height / 2 + nameNudge,
+                y: nameRect.midY - nameSize.height / 2,
                 width: nameRect.width - namePadding * 2,
                 height: nameSize.height
-            ),
-            withAttributes: nameAttributes
+            )
         )
         // 나머지 공간은 전부 멘트에 준다. 펼치면 아래로 더 자라고 그만큼 더 읽힌다.
         let messageAttributes = messageAttributes(scale: scale, textDelta: textDelta)
@@ -1501,11 +1590,31 @@ final class RettoView: NSView {
 
     }
 
-    /// 이름표에 들어갈 이름: 이 멘트가 나온 섹션. 자르기는 폭으로만 한다.
-    private func sectionLabel() -> String {
-        let title = (liveTitle ?? payload?.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !title.isEmpty else { return payload?.project ?? "Claude Code" }
-        return title
+    /// 브랜치는 그리기마다 읽지 않고 10초 동안 다시 쓴다.
+    private var branchCache: [String: (branch: String?, at: Date)] = [:]
+    private func cachedBranch(_ cwd: String) -> String? {
+        if let hit = branchCache[cwd], Date().timeIntervalSince(hit.at) < 10 { return hit.branch }
+        let branch = gitBranchName(at: cwd)
+        branchCache[cwd] = (branch, Date())
+        return branch
+    }
+
+    /// 이름표 알약 위 귀 두 개. 귀 하나는 알약 높이의 54% 정사각형 안에 들고, 위로 23% 솟는다.
+    private func catEarPath(on rect: NSRect) -> NSBezierPath {
+        let side = rect.height * 14 / 26
+        let rise = rect.height * 6 / 26
+        let inset = rect.height * 5 / 26
+        let path = NSBezierPath()
+        for left in [rect.minX + inset, rect.maxX - inset - side] {
+            let top = rect.maxY + rise
+            let bottom = top - side
+            func point(_ x: CGFloat, _ y: CGFloat) -> NSPoint { NSPoint(x: left + x / 14 * side, y: top - y / 14 * side) }
+            path.move(to: NSPoint(x: left, y: bottom))
+            path.curve(to: point(7, 0), controlPoint1: point(1, 6), controlPoint2: point(4, 0))
+            path.curve(to: point(14, 14), controlPoint1: point(10, 0), controlPoint2: point(13, 6))
+            path.close()
+        }
+        return path
     }
 
     /// 말풍선 본문 글자 속성. 그리기와 "펼칠 필요가 있나" 판정이 같은 값을 봐야 한다.

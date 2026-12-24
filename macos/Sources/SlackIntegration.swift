@@ -237,7 +237,7 @@ struct SlackNotice {
         let hiddenBody = messageCount > 1 ? "Slack에 새 메시지 \(messageCount)개가 도착했어요" : "Slack에 새 메시지가 도착했어요"
         let body = preferences.preview ? "@" + sender + " " + String(content.prefix(3000)) : hiddenBody
         let object: [String: Any] = ["state": "waving", "source": "slack", "sessionId": sessionID ?? id,
-            "projectName": "Slack", "sessionTitle": title, "lastAssistantMessage": body,
+            "projectName": "Slack", "sessionTitle": title, "senderName": sender, "lastAssistantMessage": body,
             "updatedAtMs": (Double(timestamp) ?? 0) * 1000, "attention": true]
         guard let data = try? JSONSerialization.data(withJSONObject: object) else { return nil }
         return try? JSONDecoder().decode(StatePayload.self, from: data)

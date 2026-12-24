@@ -153,6 +153,8 @@ struct StatePayload: Decodable, Equatable {
     /// 훅 없이 찾은 Orca 의 Codex 스레드. Orca 는 자기가 띄운 Codex 의 훅을 끄므로 롤아웃 첫 줄의
     /// originator 로 판정한다. 파일에는 쓰지 않고 화면 상태에서만 쓴다.
     var orcaHosted: Bool? = nil
+    /// Slack 알림이면 보낸 사람 이름. 미니챗 이름표에 쓴다.
+    var senderName: String? = nil
     /// 훅이 그대로 적어 둔 `CLAUDE_CODE_ENTRYPOINT`.
     var entrypoint: String? = nil
 
@@ -756,6 +758,8 @@ final class CodexTranscriptStatusReader {
 
     private var cache: [String: CachedStatus] = [:]
     private let lifecycleIndex = CodexLifecycleIndex()
+    func flush() { lifecycleIndex.flush() }
+    func stopSaving() { lifecycleIndex.stopSaving() }
     private(set) var unreadablePaths: Set<String> = []
     private var trackedPaths: Set<String> = []
     var connectionIssue: String? {
@@ -833,6 +837,11 @@ final class CodexLifecycleIndex {
     private let scanQueue = DispatchQueue(label: "retto.codex-lifecycle.scan", qos: .utility, autoreleaseFrequency: .workItem)
     private var entries: [String: Entry]
     private var pending: Set<String> = []
+    private static let saveDelay: TimeInterval = 5
+    /// 인코딩과 파일 쓰기는 따로 돌림. stateQueue 에서 하면 상태를 묻는 메인 스레드가 그동안 멈춤.
+    private let saveQueue = DispatchQueue(label: "retto.codex-lifecycle.save", qos: .utility, autoreleaseFrequency: .workItem)
+    private var saveScheduled = false
+    private var savingStopped = false
 
     init() {
         let stored = (try? Data(contentsOf: storeURL))
@@ -860,7 +869,7 @@ final class CodexLifecycleIndex {
             self.stateQueue.sync {
                 self.entries[path] = Entry(size: size, modifiedAtMs: modifiedAtMs, status: scanned)
                 self.pending.remove(path)
-                self.save()
+                self.scheduleSave()
             }
         }
     }
@@ -885,12 +894,36 @@ final class CodexLifecycleIndex {
         return previous.merged(with: codexTranscriptStatus(from: handle, skippingFirstLine: offset > 0))
     }
 
-    private func save() {
+    /// 색인 전체(2.5MB)를 다시 쓰는 일이라 바뀔 때마다 하지 않고 5초 동안의 변경을 모아 한 번에 씀.
+    /// 그 사이 앱이 꺼져도 잃는 것은 없음. 다음 실행 때 지난 위치부터 롤아웃을 다시 읽음.
+    /// stateQueue 안에서만 부름.
+    private func scheduleSave() {
+        guard !saveScheduled, !savingStopped else { return }
+        saveScheduled = true
+        saveQueue.asyncAfter(deadline: .now() + Self.saveDelay) { [weak self] in self?.saveIfNeeded() }
+    }
+
+    private func saveIfNeeded() {
+        let snapshot = stateQueue.sync { () -> [String: Entry]? in
+            guard saveScheduled else { return nil }
+            saveScheduled = false
+            return entries
+        }
+        guard let snapshot else { return }
         let directory = storeURL.deletingLastPathComponent()
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        guard let data = try? JSONEncoder().encode(Store(entries: entries)) else { return }
+        guard let data = try? JSONEncoder().encode(Store(entries: snapshot)) else { return }
         try? data.write(to: storeURL, options: .atomic)
     }
+
+    /// 제거할 때 부름. 예약된 저장이 지운 폴더를 다시 만들지 않게, 쓰던 것만 끝내고 더는 쓰지 않음.
+    func stopSaving() {
+        stateQueue.sync { savingStopped = true; saveScheduled = false }
+        saveQueue.sync {}
+    }
+
+    /// 앱을 끄기 전에 모아 둔 변경을 씀.
+    func flush() { saveQueue.sync { saveIfNeeded() } }
 }
 
 /// 훅이 꺼져 있어도 Codex가 남긴 최근 롤아웃에서 task를 찾는다. 훅은 권한 대기·도구 실패처럼
@@ -913,13 +946,23 @@ final class CodexRolloutDiscovery {
         let transcript: CodexTranscriptStatus?
     }
     private var parsed: [String: ParsedRollout] = [:]
+    private var listed: (paths: [String], at: Date)?
+
+    /// 폴더 목록은 2초 동안 다시 씀. 화면을 갱신할 때마다(초당 몇 번) 지난 기록 폴더까지 전부 훑어 메인 스레드를 썼음.
+    /// 이미 아는 파일의 새 내용은 파일 시각으로 매번 확인하므로 늦어지지 않음.
+    private func rolloutPaths(now: Date) throws -> [String] {
+        if let listed, (0..<2).contains(now.timeIntervalSince(listed.at)) { return listed.paths }
+        let paths = try FileManager.default.subpathsOfDirectory(atPath: sessionsURL.path).filter { $0.hasSuffix(".jsonl") }
+        listed = (paths, now)
+        return paths
+    }
 
     /// `extraTitles` 는 Codex 색인에 제목이 없는 스레드의 제목이다(Orca 채팅). 색인 제목이 있으면 그쪽이 먼저다.
     func recentTasks(now: Date = Date(), extraTitles: [String: String] = [:]) -> [StatePayload] {
         let knownTitles = codexDiscoveryTitles(index: titles.allTitles(), extra: extraTitles)
         var tasks: [String: StatePayload] = [:]
         let paths: [String]
-        do { paths = try FileManager.default.subpathsOfDirectory(atPath: sessionsURL.path) }
+        do { paths = try rolloutPaths(now: now) }
         catch {
             diagnostic = "\(sessionsURL.path): \(error.localizedDescription)"
             connectionIssue = "Codex 작업 목록 읽기 실패"
@@ -1104,4 +1147,52 @@ private final class CodexTranscriptRecords: Sequence, IteratorProtocol {
 func codexDiscoveryTitles(index: [String: String], extra: [String: String]) -> [String: String] {
     guard !extra.isEmpty else { return index }
     return extra.merging(index.filter { !$0.value.isEmpty }) { _, indexTitle in indexTitle }
+}
+
+// MARK: - 미니챗 이름표
+
+/// 미니챗 이름표의 앱 이름과 세부 정보. 세부 정보는 브랜치, 폴더 이름 또는 Slack 보낸 사람.
+func petTagLabel(_ payload: StatePayload?, branch: (String) -> String?) -> (app: String, detail: String) {
+    guard let payload else { return ("Claude Code", "") }
+    if payload.source == "slack" {
+        let sender = (payload.senderName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return ("Slack", sender)
+    }
+    let codex = payload.source == "codex" || payload.client == "codex"
+    let app: String
+    if payload.isOrca { app = "Orca" }
+    else if payload.client == "vscode" { app = "VS Code" }
+    else if payload.client == "claude" { app = "Claude" }
+    else { app = codex ? "Codex" : "Claude Code" }
+    guard let cwd = payload.cwd?.trimmingCharacters(in: .whitespacesAndNewlines), !cwd.isEmpty else { return (app, "") }
+    let place = branch(cwd) ?? URL(fileURLWithPath: cwd).lastPathComponent
+    return (app, place)
+}
+
+/// 폴더가 속한 git 브랜치. 위로 올라가며 .git 을 찾고 HEAD 만 읽는다(git 을 실행하지 않음).
+/// worktree 의 .git 파일(gitdir: ...)도 따라간다. 브랜치가 아닌 커밋에 있으면 커밋 앞 7자.
+func gitBranchName(at cwd: String) -> String? {
+    let fm = FileManager.default
+    var folder = URL(fileURLWithPath: cwd).standardizedFileURL
+    for _ in 0..<24 {
+        let dotGit = folder.appendingPathComponent(".git")
+        var isDirectory: ObjCBool = false
+        if fm.fileExists(atPath: dotGit.path, isDirectory: &isDirectory) {
+            var gitDir = dotGit
+            if !isDirectory.boolValue {
+                guard let text = try? String(contentsOf: dotGit, encoding: .utf8),
+                      let line = text.split(separator: "\n").first, line.hasPrefix("gitdir:") else { return nil }
+                let path = line.dropFirst("gitdir:".count).trimmingCharacters(in: .whitespaces)
+                gitDir = path.hasPrefix("/") ? URL(fileURLWithPath: path) : folder.appendingPathComponent(path)
+            }
+            guard let head = try? String(contentsOf: gitDir.appendingPathComponent("HEAD"), encoding: .utf8)
+                .trimmingCharacters(in: .whitespacesAndNewlines), !head.isEmpty else { return nil }
+            if head.hasPrefix("ref: refs/heads/") { return String(head.dropFirst("ref: refs/heads/".count)) }
+            return head.hasPrefix("ref:") ? nil : String(head.prefix(7))
+        }
+        let parent = folder.deletingLastPathComponent()
+        if parent.path == folder.path { break }
+        folder = parent
+    }
+    return nil
 }

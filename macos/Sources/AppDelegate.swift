@@ -23,6 +23,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var setupWindow: SetupWindow?
     private let slack = SlackIntegration(readProbe: SlackReadProbe.fromArguments(CommandLine.arguments))
     private var slackSettings: SlackSettingsWindow?
+    private var assistantWindow: AssistantWindow?
+    /// 대화 창 톱니바퀴 메뉴에 복사해 넣을 발바닥 메뉴 묶음(표시, 동작).
+    private var assistantSettingsSources: [NSMenuItem] = []
     private var slackMenuItem: NSMenuItem?
     /// 켤 때 스스로 정리한 것. 설정 창이 이걸 그대로 보여준다.
     private var tidyNotes: [String] = []
@@ -71,6 +74,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let orcaCodexOriginReader = OrcaCodexOriginReader()
     private let orcaChatStatusReader = OrcaChatStatusReader()
     private let orcaCodexThreadIndex = OrcaCodexThreadIndex()
+    private let orcaReadReceiptReader = OrcaReadReceiptReader()
     private let orcaNavigator = OrcaNavigator()
     private let taskStatusDiagnostics = TaskStatusDiagnostics()
     /// 세션이 없을 때 쓰는 빈 껍데기. 상태·이름·멘트는 넘겨 주는 값으로 덮는다.
@@ -284,6 +288,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         petView.onExpansionChanged = { [weak self] expanded in
             self?.applyRibbonExpansion(expanded)
         }
+        petView.onOpenChat = { [weak self] in self?.showAssistant() }
         panel.contentView = petView
         panel.orderFrontRegardless()
     }
@@ -339,6 +344,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let aboutItem = NSMenuItem(title: Retto.englishName + " · " + Retto.koreanName + " 정보", action: #selector(showAbout), keyEquivalent: "")
         aboutItem.target = self
         menu.addItem(aboutItem)
+        // 레토를 더블클릭해도 열린다. 메뉴에도 두어야 더블클릭을 모르는 사람도 찾는다.
+        let chatItem = NSMenuItem(title: "레토와 대화…", action: #selector(showAssistant), keyEquivalent: "")
+        chatItem.target = self
+        menu.addItem(chatItem)
         menu.addItem(.separator())
 
         let displayItem = NSMenuItem(title: "표시", action: nil, keyEquivalent: "")
@@ -489,6 +498,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         menu.addItem(displayItem)
         behaviorItem.submenu = behaviorMenu
         menu.addItem(behaviorItem)
+        assistantSettingsSources = [displayItem, behaviorItem]
 
         // 여기부터 손볼 일 묶음. 평소에는 누를 일이 없는 항목들이다.
         menu.addItem(.separator())
@@ -540,6 +550,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         case .disabled: suffix = ""
         }
         slackMenuItem?.title = "Slack 설정" + suffix + "…"
+    }
+
+    @objc private func showAssistant() {
+        if assistantWindow == nil {
+            let window = AssistantWindow()
+            // 대화 창 톱니바퀴에 발바닥 메뉴의 표시(스킨, 크기, 서체, 위치), 동작, Slack 설정을 넣는다.
+            // 원본 항목을 넘김. 설정 페이지는 메뉴에 넣지 않고 읽기와 동작 부르기에만 씀.
+            window.rettoSettingsItems = { [weak self] in
+                guard let self else { return [] }
+                let items = self.assistantSettingsSources + [self.slackMenuItem].compactMap { $0 }
+                return items
+            }
+            assistantWindow = window
+        }
+        assistantWindow?.show()
     }
 
     @objc private func showSlackSettings() {
@@ -664,10 +689,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             .map(\.payload)
         // 턴 도중·대기 중이거나 막 끝난 Orca 의 Codex 채팅만 Orca 에 묻는다(orcaChatNeedsWatching).
         let watchNowMs = Date().timeIntervalSince1970 * 1000
-        orcaChatStatusReader.track(Set(sessions.filter {
+        orcaChatStatusReader.track(Dictionary(sessions.filter {
             !$0.isClosed && $0.orcaHosted == true && orcaChatNeedsWatching(state: $0.petState,
                 lastActivityMs: max($0.updatedAtMs ?? 0, transcriptModifiedAtMs(path: $0.transcriptPath) ?? 0), nowMs: watchNowMs)
-        }.map(\.navigationSessionId)))
+        }.map { ($0.navigationSessionId, OrcaWatchedChat(transcriptPath: $0.transcriptPath ?? "",
+            unfinished: ![.idle, .waving, .failed].contains($0.petState))) }, uniquingKeysWith: { first, _ in first }))
         let openSessions = sessions.filter { !$0.isClosed }
         let attentionSessions = openSessions.filter { self.needsAttention($0) }
         if let pinnedSessionId,
@@ -1572,6 +1598,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 recordSeenFromAccess(payload)
             }
         }
+        // Orca 에서 직접 열어 본 채팅은 Orca 의 확인 기록으로 읽음 처리함. 창 제목 권한이 없어도 됨.
+        let unreadOrca = sessions.filter { $0.isOrca && [.waving, .failed].contains($0.petState) && needsAttention($0) }
+        if !unreadOrca.isEmpty {
+            orcaReadReceiptReader.refresh()
+            for payload in unreadOrca where orcaConfirmsRead(orcaReadReceiptReader.receipts, payload: payload) {
+                recordSeenFromAccess(payload)
+            }
+        }
         let now = ProcessInfo.processInfo.systemUptime * 1000
         guard !slack.notices.isEmpty || sessions.contains(where: { $0.petState != .waiting && needsAttention($0) }),
               let front = NSWorkspace.shared.frontmostApplication,
@@ -1776,6 +1810,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         isUninstalling = true
         stateMonitor?.stop()
         taskStatusDiagnostics.stop()
+        codexTranscriptStatusReader.stopSaving()
         panel.setFrameAutosaveName("")
 
         // 훅 등록·상태 파일·자동 실행. 실제 작업은 `--uninstall` 과 같은 코드를 쓴다.
@@ -1823,11 +1858,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         UserDefaults.standard.synchronize()
     }
 
+    /// 레토와 대화 옆 보기에 저장 안 한 글이 있으면 끄기 전에 물음.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let window = assistantWindow, window.hasUnsavedFiles else { return .terminateNow }
+        window.askBeforeQuit { ok in NSApp.reply(toApplicationShouldTerminate: ok) }
+        return .terminateLater
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         codexLiveStatusReader.stop()
         orcaChatStatusReader.stop()
+        codexTranscriptStatusReader.flush()
+        assistantWindow?.killTools()
         clearDefaultsIfUninstalling()
     }
 
-    @objc private func quit() { NSApp.terminate(nil) }
+    @objc private func quit() {
+        if assistantWindow?.isAskingToQuit() == true { return }
+        if let assistantWindow { assistantWindow.requestQuit() } else { NSApp.terminate(nil) }
+    }
 }

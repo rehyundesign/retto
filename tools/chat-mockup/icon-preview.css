@@ -1,0 +1,123 @@
+#win {
+  --icon-ink: #5A483C;
+  --icon-paper: #FFFBEA;
+  --icon-edge: inset 0 0 0 2px rgba(255, 255, 248, .45);
+  --icon-rim: rgba(112, 83, 48, .24);
+  --icon-lilac: #BDAEE2;
+}
+
+#win :is(#set, #sk, #tog):not(:active)::before {
+  box-shadow: var(--icon-edge), 0 2px 0 var(--rim);
+}
+
+#win #set::before { background: #F7CE85; }
+#win #tog::before { background: #97CEC2; }
+
+#win #set circle {
+  fill: var(--icon-paper);
+}
+
+#win :is(#set, #tog) svg.i,
+#win.shut #new svg.i {
+  stroke: var(--icon-ink);
+  stroke-width: 3;
+}
+
+#win.shut #new::before {
+  inset: 0 auto auto 50%;
+  height: 100%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  transform: translateX(-50%);
+}
+
+#win #sk svg,
+#win .lhd [data-l="find"] svg {
+  visibility: hidden;
+}
+
+#win .lhd :is([data-l="find"], [data-l="opt"]),
+#win .lft button {
+  position: relative;
+  isolation: isolate;
+  color: var(--icon-ink);
+  background: none;
+}
+
+#win .lhd :is([data-l="find"], [data-l="opt"])::before,
+#win .lft button::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: 50%;
+  background-color: #F3E4BF;
+  box-shadow: var(--icon-edge), 0 2px 0 var(--icon-rim);
+  pointer-events: none;
+}
+
+#win #sk::before,
+#win .lhd [data-l="find"]::before {
+  background: var(--search-art) center / 76% no-repeat var(--icon-lilac);
+}
+
+#win .lhd :is([data-l="find"], [data-l="opt"]):hover::before,
+#win .lft button:hover::before {
+  filter: brightness(1.04);
+}
+
+#win .let .t {
+  position: relative;
+  border-radius: 50%;
+  box-shadow: 0 2px 0 var(--icon-rim);
+}
+
+#win .let .t::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: var(--icon-edge);
+  pointer-events: none;
+}
+
+#win .let .t svg > :not(:first-child) {
+  transform-box: view-box;
+  transform-origin: center;
+  transform: scale(.88);
+}
+
+#win .askc:has(:is([data-ask="yes"], [data-do="yes"])) {
+  background: #FFFAEF;
+  box-shadow: 0 4px 14px rgba(86, 65, 43, .13);
+}
+
+#win .askc :is([data-ask="yes"], [data-do="yes"]) {
+  color: #FFFBEA;
+  background-color: #315C43;
+  box-shadow: none;
+}
+
+#win .askc :is([data-ask="always"], [data-do="always"]) {
+  color: #514739;
+  background-color: #EFE9DA;
+  box-shadow: none;
+}
+
+#win .askc:has(:is([data-ask="yes"], [data-do="yes"])) :is([data-ask="no"], [data-do="no"]) {
+  color: #853F37;
+  background: transparent;
+  box-shadow: none;
+}
+
+#win .askc :is([data-ask="yes"], [data-do="yes"]):hover:not(:disabled) {
+  background-color: #264A35;
+}
+
+#win .askc :is([data-ask="always"], [data-do="always"]):hover:not(:disabled) {
+  background-color: #E7DDC9;
+}
+
+#win .askc:has(:is([data-ask="yes"], [data-do="yes"])) :is([data-ask="no"], [data-do="no"]):hover:not(:disabled) {
+  background-color: #F5E4DE;
+}

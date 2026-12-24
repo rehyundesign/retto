@@ -789,3 +789,14 @@ test('records Orca chat and terminal identifiers only for Orca-launched sessions
   assert.equal(sessions['codex:thread-orca'].orcaSessionId, 'codex_9908c202');
   assert.equal(sessions.bad.orcaSessionId, '');
 });
+
+test('does not record conversations started from the Retto chat window', async () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'retto-hook-assistant-'));
+  const hookPath = path.join(directory, 'hook.cjs');
+  fs.copyFileSync(path.join(__dirname, '..', 'hook.cjs'), hookPath);
+  await invoke(hookPath, { hook_event_name: 'UserPromptSubmit', session_id: 'assistant', prompt: '레토 창에서 보낸 말' }, 'running', { RETTO_ASSISTANT: '1' });
+  assert.equal(fs.existsSync(path.join(directory, 'sessions.json')), false);
+  await invoke(hookPath, { hook_event_name: 'UserPromptSubmit', session_id: 'normal', prompt: '보통 세션의 말' }, 'running');
+  const registry = JSON.parse(fs.readFileSync(path.join(directory, 'sessions.json'), 'utf8'));
+  assert.deepEqual(Object.keys(registry.sessions), ['normal']);
+});
