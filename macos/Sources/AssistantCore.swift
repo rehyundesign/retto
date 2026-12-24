@@ -72,6 +72,8 @@ struct AssistantEntry: Codable, Equatable {
     var rewind: Bool? = nil
     /// 되감기. 기록 파일의 이 번째 줄부터 이 표시까지를 감춤. 줄은 지우지 않음.
     var rewindTo: Int? = nil
+    /// 파일을 되돌린 줄: 되돌리기 직전 모습(되돌리기 취소용).
+    var undo: AssistantCheckpoint? = nil
 }
 
 struct AssistantConversation: Codable, Equatable {
@@ -112,8 +114,10 @@ struct AssistantConversation: Codable, Equatable {
     var forkedFrom: String? = nil
     /// 첫 말을 보낼 때 이 Claude 세션을 복사해 이어 감(원래 세션은 그대로).
     var forkSession: String? = nil
-    /// 첫 말을 보낼 때 앞 대화 글을 붙여 AI 에게 알림(되감기, 중간에서 갈라 나가기, Codex).
+    /// 첫 말을 보낼 때 앞 대화 글을 붙여 AI 에게 알림(되감기, 중간에서 갈라 나가기, Codex, 엔진 바꾸기).
     var carry: Bool? = nil
+    /// 이 대화의 작업 방식(edit, plan, read). 비면 설정 "작업 방식".
+    var mode: String? = nil
 }
 
 /// 화면에 보이는 줄의 번호. 다시 받기와 되감기로 감춘 줄은 뺌(화면의 chat() 과 같은 규칙).
@@ -717,6 +721,8 @@ let assistantReadOnlyCommands = ["gh pr view", "gh pr list", "gh pr diff", "gh p
 /// 설정에서 바꾸는 지시문 부분. 기본값은 예전 지시문과 같음.
 struct AssistantInstructionOptions {
     var readOnly = false
+    /// 계획 먼저: 읽기만 하면서 계획을 답으로 씀.
+    var plan = false
     var memory = true
     var picks = true
     var custom = ""
@@ -750,6 +756,9 @@ func assistantInstructions(owner: String, repos: [AssistantRepo], memoryPath: St
     // 화면 누르기와 맥 설정 화면 조작은 아래 문구로만 막음.
     if options.readOnly {
         text += "\n\n읽기만 하기\n- 지금은 읽기만 하는 설정이야. 파일을 고치거나 작업 폴더, 커밋을 만들거나 앱을 지우거나 `retto-run` 을 쓰거나 앱 설치, Dock, 맥 설정을 바꾸지 말고, 브라우저는 읽기만 하고, 고칠 내용은 말로 설명해."
+    }
+    if options.plan {
+        text += "\n- luxia 가 \"계획 먼저\"를 골랐어. 관련 파일을 충분히 읽은 뒤 계획을 답으로 써. 무엇을 어떤 순서로 바꿀지, 바꿀 파일, 확인할 방법, luxia 가 정할 것을 적어. 계획 도구(ExitPlanMode)는 쓰지 말고 답 글로만 써. luxia 가 \"이 계획대로 하기\"를 누르면 고칠 수 있게 바뀌어."
     }
     if let pickedRepo {
         text += "\n\n이 대화의 레포\n- " + assistantPickedRepoNote(pickedRepo)
@@ -2431,12 +2440,14 @@ func runAssistantSelfTest() -> Int32 {
         }()
 
 
+    let notesOK = assistantNotesSelfTest(temp: temp)
+    let pullOK = assistantPullRequestSelfTest()
     let trashOK = assistantTrashSelfTest(temp: temp)
         && assistantInstructions(owner: "o", repos: [], memoryPath: "/m").contains("retto-trash-app")
     let askOK = assistantExecutable("git", searchPath: assistantSearchPath(inherited: nil)).map { assistantAskSelfTest(temp: temp, git: $0) && assistantOwnGitSelfTest(temp: temp, git: $0) } ?? false
 
-    let ok = askOK && trashOK && skillOK && branchOK && worktreeOK && claudeOK && codexOK && slugOK && discoveryOK && environmentOK && storeOK && launchOK && guardOK && guardPathOK && extrasOK && pickOK && settingsOK
-    print("{\"assistantAskOK\":\(askOK),\"assistantTrashOK\":\(trashOK),\"assistantSettingsOK\":\(settingsOK),\"assistantPickOK\":\(pickOK),\"assistantSkillOK\":\(skillOK),\"assistantBranchOK\":\(branchOK),\"assistantWorktreeOK\":\(worktreeOK),\"assistantExtrasOK\":\(extrasOK),\"assistantGuardOK\":\(guardOK),\"assistantGuardPathOK\":\(guardPathOK),\"assistantClaudeParseOK\":\(claudeOK),\"assistantCodexParseOK\":\(codexOK),\"assistantSlugOK\":\(slugOK),\"assistantDiscoveryOK\":\(discoveryOK),\"assistantEnvironmentOK\":\(environmentOK),\"assistantStoreOK\":\(storeOK),\"assistantLaunchOK\":\(launchOK),\"ok\":\(ok)}")
+    let ok = askOK && trashOK && notesOK && pullOK && skillOK && branchOK && worktreeOK && claudeOK && codexOK && slugOK && discoveryOK && environmentOK && storeOK && launchOK && guardOK && guardPathOK && extrasOK && pickOK && settingsOK
+    print("{\"assistantAskOK\":\(askOK),\"assistantNotesOK\":\(notesOK),\"assistantPullOK\":\(pullOK),\"assistantTrashOK\":\(trashOK),\"assistantSettingsOK\":\(settingsOK),\"assistantPickOK\":\(pickOK),\"assistantSkillOK\":\(skillOK),\"assistantBranchOK\":\(branchOK),\"assistantWorktreeOK\":\(worktreeOK),\"assistantExtrasOK\":\(extrasOK),\"assistantGuardOK\":\(guardOK),\"assistantGuardPathOK\":\(guardPathOK),\"assistantClaudeParseOK\":\(claudeOK),\"assistantCodexParseOK\":\(codexOK),\"assistantSlugOK\":\(slugOK),\"assistantDiscoveryOK\":\(discoveryOK),\"assistantEnvironmentOK\":\(environmentOK),\"assistantStoreOK\":\(storeOK),\"assistantLaunchOK\":\(launchOK),\"ok\":\(ok)}")
     return ok ? 0 : 1
 }
 

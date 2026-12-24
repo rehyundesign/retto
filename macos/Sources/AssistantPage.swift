@@ -29,7 +29,7 @@ private func assistantIconsJSON() -> String {
 func assistantPageHTML() -> String {
     #"""
 <!doctype html><html lang="ko"><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src data:; img-src data:; frame-src https:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src data:; img-src data:">
 <title>레토와 대화</title>
 <style>
 \#(assistantJuaFontFace())
@@ -690,10 +690,11 @@ a.flink{color:inherit;text-decoration:underline;text-decoration-color:#B9A27C;te
 .win #list .rowb.on,.win #list .rowb.on:hover,.win #list .rowb:active{background:#F6DD9A;border:0}
 .win:not(.shut) #new::before{box-shadow:none}
 .win .lhd :is([data-l="find"],[data-l="opt"])::before,.win .lft button::before,.win #set::before,.win #sk::before,.win #tog::before{box-shadow:none}
+\#(assistantWorkbenchCSS)
 </style>
 <div class="win" id="win" data-t="낮">
- <aside class="side"><div class="pad clay"><div class="sign pickr" role="button" tabindex="0" aria-haspopup="menu" aria-label="레포 고르기, 지금 전체"><b>Retto-Terminal</b></div>
-  <button class="new toy clay" id="new" title="새 대화 (⌘N)" aria-label="새 대화"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>새 대화</span></button>
+ <aside class="side"><button class="ico toy clay" style="--c:#F3E4BF" id="tog" aria-label="대화 목록 여닫기" title="대화 목록 여닫기"><svg class="i" viewBox="0 0 24 24"><path d="M5 6h14M5 12h9M5 18h12"/></svg></button><div class="pad clay"><div class="sign pickr" role="button" tabindex="0" aria-haspopup="menu" aria-label="레포 고르기, 지금 전체"><b>Retto-Terminal</b></div>
+  <div class="mrow"><button class="new toy clay" id="new" title="새 대화 (⌘N)" aria-label="새 대화"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>새 대화</span></button><button class="mfind" id="mfind" aria-label="대화 찾기" title="대화 찾기 (⌘K)"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M15.700 15.700L20 20"/></svg></button></div>
   <div class="lhd" id="lhd"></div>
   <nav id="list" aria-label="대화 목록"></nav><p class="none" id="none" hidden>찾는 대화가 없어요</p>
   <div class="find" id="fd" hidden><input id="q" type="search" placeholder="대화 제목으로 찾기" aria-label="대화 찾기"></div>
@@ -704,11 +705,12 @@ a.flink{color:inherit;text-decoration:underline;text-decoration-color:#B9A27C;te
   
   <div class="isle-spot" aria-hidden="true"></div>
   <div class="sea" aria-hidden="true"><i></i></div><div class="light"></div>
-  <div class="bar"><button class="ico toy clay" style="--c:#F3E4BF" id="tog" aria-label="대화 목록 여닫기" title="대화 목록 여닫기"><svg class="i" viewBox="0 0 24 24"><path d="M5 6h14M5 12h9M5 18h12"/></svg></button><h1 id="ttl" class="vh">새 대화</h1><nav class="ctabs" id="ctabs" aria-label="열린 대화"></nav><button class="ctadd" id="ctadd" aria-label="새 대화" title="새 대화 (⌘N)"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button><div class="tools" role="toolbar" aria-label="작업 도구"><button data-tool="split" aria-label="다른 대화 나란히 보기" title="다른 대화 나란히 보기 (⌘D)"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="7.500" height="14" rx="2.200"/><rect x="13.500" y="5" width="7.500" height="14" rx="2.200"/></svg></button><button data-tool="files" aria-label="파일 목록" title="파일 목록 (⌘⇧E)"><svg viewBox="0 0 24 24"><path d="M3.500 6.500a2 2 0 0 1 2-2h3.500l2 2h7.500a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><path d="M8 11h8M8 14.500h5"/></svg></button><button data-tool="quick" aria-label="파일 빨리 열기" title="파일 빨리 열기 (⌘P)"><svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><circle cx="11.500" cy="14" r="2.500"/><path d="M13.300 15.800L15.500 18"/></svg></button><button data-tool="find" aria-label="파일 안 글 찾기" title="파일 안 글 찾기 (⌘⇧F)"><svg viewBox="0 0 24 24"><circle cx="10.500" cy="10.500" r="6"/><path d="M15 15l5 5M8 9h5M8 12h3"/></svg></button><button data-tool="git" aria-label="바뀐 파일과 커밋" title="바뀐 파일과 커밋 (⌘⇧G)"><svg viewBox="0 0 24 24"><circle cx="7" cy="6" r="2.300"/><circle cx="7" cy="18" r="2.300"/><circle cx="17" cy="9" r="2.300"/><path d="M7 8.300v7.400M17 11.300c0 3-4 3.200-8.300 5.400"/></svg></button><button data-tool="term" aria-label="터미널" title="터미널 (⌃`)"><svg viewBox="0 0 24 24"><rect x="3" y="4.500" width="18" height="15" rx="3"/><path d="M7.500 10l3 2.500-3 2.500M13 15.500h4"/></svg></button></div></div>
+  <div class="bar"><h1 id="ttl" class="vh">새 대화</h1><nav class="ctabs" id="ctabs" aria-label="열린 대화"></nav><button class="ctadd" id="ctadd" aria-label="새 대화" title="새 대화 (⌘N)"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button><button class="ctadd" id="splitb" data-tool="split" aria-label="다른 대화 나란히 보기" title="다른 대화 나란히 보기 (⌘D)"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="7.500" height="14" rx="2.200"/><rect x="13.500" y="5" width="7.500" height="14" rx="2.200"/></svg></button></div>
   <div class="log" id="log"><div class="col" id="col" aria-live="polite"></div></div>
   <button class="toy clay" id="latest" hidden>최신 메시지로</button>
  </section>
  <div class="setp" id="setp" hidden></div>
+ <nav class="rail" id="rail" aria-label="작업 도구"><button data-tool="files" aria-label="파일 목록" title="파일 목록 (⌘⇧E)"><svg viewBox="0 0 24 24"><path d="M3.500 6.500a2 2 0 0 1 2-2h3.500l2 2h7.500a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><path d="M8 11h8M8 14.500h5"/></svg></button><button data-tool="find" aria-label="찾기" title="찾기 (⌘⇧F)"><svg viewBox="0 0 24 24"><circle cx="10.500" cy="10.500" r="6"/><path d="M15 15l5 5M8 9h5M8 12h3"/></svg></button><button data-tool="git" aria-label="바뀐 파일과 커밋" title="바뀐 파일과 커밋 (⌘⇧G)"><svg viewBox="0 0 24 24"><circle cx="7" cy="6" r="2.300"/><circle cx="7" cy="18" r="2.300"/><circle cx="17" cy="9" r="2.300"/><path d="M7 8.300v7.400M17 11.300c0 3-4 3.200-8.300 5.400"/></svg><u id="gitn" hidden></u></button><s></s><button data-tool="term" aria-label="터미널" title="터미널 (⌃`)"><svg viewBox="0 0 24 24"><rect x="3" y="4.500" width="18" height="15" rx="3"/><path d="M7.500 10l3 2.500-3 2.500M13 15.500h4"/></svg></button></nav>
  <section class="pane" id="pane" aria-label="옆 보기" hidden></section>
  <div class="hov" id="hov" role="menu" hidden></div>
  <div class="dlg" id="dlg" hidden></div>
@@ -780,7 +782,7 @@ function wsRows(cs){const m=new Map(),loose=[];cs.forEach(c=>{if(c.ws&&c.br){if(
 function drawList(fx){if(renaming){listLater=true;return}const box=$('list');box.classList.toggle('drop',fx==='drop');
  if(LN.only&&!S.items.some(c=>inScope(c)&&needs(c)))LN.only=false;
  const {out,hid}=groups(),n=S.items.filter(c=>inScope(c)&&needs(c)).length;
- $('lhd').innerHTML=(n?`<button class="need" data-l="need" aria-pressed="${LN.only}" title="오류, 안 읽은 답만 보기">확인 필요 ${n}</button>`:'<span>대화</span>')+`<button data-l="find" aria-label="대화 찾기" title="대화 찾기 (⌘K)">${svgi('<circle cx="11" cy="11" r="6"/><path d="M15.700 15.700L20 20"/>')}</button><button data-l="opt" aria-label="목록 옵션" title="묶기, 정렬, 줄 모양">${svgi('<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3.500"/>')}</button>`;
+ $('lhd').innerHTML=(n?`<button class="need" data-l="need" aria-pressed="${LN.only}" title="오류, 안 읽은 답만 보기">확인 필요 ${n}</button>`:'<span>대화</span>')+`<button data-l="opt" aria-label="목록 옵션" title="묶기, 정렬, 줄 모양">${svgi('<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3.500"/>')}</button>`;
  // 팻말: 고른 레포 이름. 다른 레포에 확인할 대화가 있으면 주황 점.
  const sign=document.querySelector('.sign');sign.querySelector('b').textContent=S.scope==null?'Retto-Terminal':S.scope===''?'레포 없음':S.scope;
  const other=S.scope!=null&&S.items.some(c=>!inScope(c)&&needs(c));sign.classList.toggle('other',other);sign.title='레포 고르기 (전체로: ⌘⇧0)';sign.setAttribute('aria-label','레포 고르기, 지금 '+(S.scope==null?'전체':S.scope===''?'레포 없음':S.scope)+(other?', 다른 레포에 확인할 대화 있음':''));
@@ -821,13 +823,16 @@ function need(){const v=S.items.filter(needs).map(c=>c.id);if(!v.length)return;c
 let palAt=0,palIt=[],palRes={q:'',items:[]},palT=0,PM='';
 /* mode 'file': 파일 빨리 열기. 목록은 앱이 보낸 작업 폴더(없으면 내 레포) 파일 */
 function pal(open,mode){$('pal').hidden=!open;if(open){PM=mode||'';$('palq').value='';$('palq').placeholder=PM==='file'?'파일 이름으로 찾기':'대화 제목, 대화 글, 명령 찾기';$('pal').setAttribute('aria-label',PM==='file'?'파일 빨리 열기':'대화와 명령 찾기');palAt=0;if(PM==='file'){if(FILEL.k!==pk()||Date.now()-FILEL.at>20000){FILEL={k:pk(),items:null,at:Date.now()};post('files')}}else palRes={q:'',items:S.items.map(c=>({id:c.id,t:c.t}))};drawPal();$('palq').focus()}}
+/* 주소처럼 쓴 글이면 완전한 주소로 */
+function webAddr(t){t=t.trim();if(!t||/\s/.test(t))return '';if(/^https?:\/\/[^/]+/i.test(t))return t;if(/^(localhost|\d+\.\d+\.\d+\.\d+)(:\d+)?(\/|$)/i.test(t))return 'http://'+t;return /^[a-z0-9-]+(\.[a-z0-9-]+)*\.(com|net|org|io|dev|app|kr|co|ai|me|page|site)(:\d+)?(\/|$)/i.test(t)?'https://'+t:''}
 function fuzzy(items,q){q=q.toLowerCase();const out=[];for(const it of items){const r=it[1].toLowerCase(),b=r.slice(r.lastIndexOf('/')+1);let s;if(!q)s=3;else if(b.startsWith(q))s=0;else if(b.includes(q))s=1;else if(r.includes(q))s=2;else{let j=0;for(const ch of r){if(ch===q[j])j++;if(j===q.length)break}if(j<q.length)continue;s=3}out.push([s,r.length,it]);if(!q&&out.length>=60)break}return out.sort((a,b)=>a[0]-b[0]||a[1]-b[1]).slice(0,60).map(x=>x[2])}
 function drawFilePal(){const q=$('palq').value.trim();if(!FILEL.items){palIt=[];$('pall').innerHTML='<p>파일 목록을 불러오는 중이에요</p>';return}
  const hits=fuzzy(FILEL.items,q);palIt=hits.map(h=>()=>openSide(h[0]));palAt=Math.max(0,Math.min(palAt,palIt.length-1));
  $('pall').innerHTML=hits.length?hits.map((h,n)=>{const i=h[1].lastIndexOf('/');return `<button data-p="${n}"${n===palAt?' class="on"':''}><span>${esc(h[1].slice(i+1))}<small>${esc(h[1].slice(0,i))}</small></span></button>`}).join(''):'<p>맞는 파일이 없어요</p>';
  const on=$('pall').querySelector('.on');if(on)on.scrollIntoView({block:'nearest'})}
-function drawPal(){if(PM==='file')return drawFilePal();const q=$('palq').value.trim().toLowerCase(),cmd=[['새 대화','⌘ N','new'],['파일 빨리 열기','⌘ P','tool:quick'],['파일 안 글 찾기','⌘ ⇧ F','tool:find'],['바뀐 파일과 커밋','⌘ ⇧ G','tool:git'],['터미널','⌃ `','tool:term'],['다른 대화 나란히 보기','⌘ D','tool:split'],['대화 안에서 찾기','⌘ F','find:chat'],['이 대화를 마크다운으로 복사','','copyMarkdown'],['설정 열기','⌘ ,','settings'],['대화 목록 접기, 펴기','⌘ B','fold'],...(C&&!C.home?[['이 대화 이름 바꾸기','','rename'],['이 대화 고정, 고정 풀기','','pin']]:[])].filter(x=>!q||x[0].includes(q));
- const cs=palRes.items;palIt=[...cs.map(c=>()=>post('select',{id:c.id,all:true})),...cmd.map(x=>()=>x[2].startsWith('tool:')?setTimeout(()=>tool(x[2].slice(5)),0):x[2]==='find:chat'?setTimeout(()=>findBar(true),0):post('cmd',{c:x[2]}))];palAt=Math.max(0,Math.min(palAt,palIt.length-1));let n=0;
+function drawPal(){if(PM==='file')return drawFilePal();const q=$('palq').value.trim().toLowerCase(),cmd=[['새 대화','⌘ N','new'],['파일 빨리 열기','⌘ P','tool:quick'],['파일 안 글 찾기','⌘ ⇧ F','tool:find'],['바뀐 파일과 커밋','⌘ ⇧ G','tool:git'],['터미널','⌃ `','tool:term'],['다른 대화 나란히 보기','⌘ D','tool:split'],['웹 화면에서 고칠 곳 찍기','','tool:pick'],['대화 안에서 찾기','⌘ F','find:chat'],['이 대화를 마크다운으로 복사','','copyMarkdown'],['설정 열기','⌘ ,','settings'],['대화 목록 접기, 펴기','⌘ B','fold'],...(C&&!C.home?[['이 대화 이름 바꾸기','','rename'],['이 대화 고정, 고정 풀기','','pin']]:[])].filter(x=>!q||x[0].includes(q));
+ const at=webAddr($('palq').value);if(at)cmd.unshift(['웹 화면 열기: '+at,'','url:'+at]);if(notesOf().length&&(!q||'메모 모두 보내기'.includes(q)))cmd.push(['메모 모두 보내기','','notes']);
+ const cs=palRes.items;palIt=[...cs.map(c=>()=>post('select',{id:c.id,all:true})),...cmd.map(x=>()=>x[2].startsWith('tool:')?setTimeout(()=>tool(x[2].slice(5)),0):x[2].startsWith('url:')?setTimeout(()=>openSide(x[2].slice(4)),0):x[2]==='notes'?sendAllNotes():x[2]==='find:chat'?setTimeout(()=>findBar(true),0):post('cmd',{c:x[2]}))];palAt=Math.max(0,Math.min(palAt,palIt.length-1));let n=0;
  const rowp=(t,sub,key)=>`<button data-p="${n}"${n++===palAt?' class="on"':''}><span>${esc(t)}${sub?`<small>${esc(sub)}</small>`:''}</span>${key?`<kbd>${esc(key)}</kbd>`:''}</button>`;
  $('pall').innerHTML=(cs.length?'<p>대화</p>'+cs.map(c=>rowp(c.t,c.sub||'')).join(''):'')+(cmd.length?'<p>명령</p>'+cmd.map(x=>rowp(x[0],'',x[1])).join(''):'')+(!cs.length&&!cmd.length?'<p>맞는 게 없어요</p>':'');
  const on=$('pall').querySelector('.on');if(on)on.scrollIntoView({block:'nearest'})}
@@ -853,7 +858,7 @@ function bubble(e,i,o){const d=document.createElement('div');d.className='msg '+
 function editLast(m){if(!m)return;const b=m.querySelector('.bub');const back=!!m.querySelector('[data-back]');const raw=b.dataset.raw||b.innerText;b.dataset.raw=raw;m.classList.add('editing');
  b.innerHTML=`<textarea class="redo" aria-label="고쳐서 다시 보낼 말">${esc(raw)}</textarea><div class="redob"><button class="sbtn" data-cancel>그만두기</button><button class="sbtn on" data-resend>다시 보내기</button></div><small class="redon">${back?'여기로 되감아요. 뒤 대화는 감춰지고 새로 이어 가요.':'뒤의 답은 새 답으로 바뀌어요.'} 이미 고친 파일은 그대로 남아요.</small>`;
  const x=b.querySelector('textarea'),fit=()=>{x.style.height='auto';x.style.height=x.scrollHeight+'px'};x.oninput=fit;fit();x.focus();x.setSelectionRange(x.value.length,x.value.length);
- x.onkeydown=e=>{if(e.isComposing||e.keyCode===229)return;if(e.key==='Escape'){e.preventDefault();e.stopPropagation();chat(C)}else if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();if(x.value.trim())post('redo',{text:x.value,n:+m.dataset.n})}}}
+ x.onkeydown=e=>{if(e.isComposing||e.keyCode===229)return;if(e.key==='Escape'){e.preventDefault();e.stopPropagation();chat(C)}else if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();resend(m)}};post('cpInfo',{n:+m.dataset.n})}
 // 한 턴에서 바뀐 파일. 작업 줄 "파일 고치기: a, b", "파일 쓰기: a" 에서 경로를 모음.
 function changed(files){if(!files.size)return null;const d=document.createElement('div');d.className='chg';
  d.innerHTML=`<p>바뀐 파일 ${files.size}개</p>`+[...files].map(([f,c])=>{const name=f.split('/').pop(),dir=f.includes('/')?f.slice(0,f.lastIndexOf('/')):'',x=LINKS[f];
@@ -877,7 +882,7 @@ function chat(d){
  if(renaming&&renameTitle&&(!C||C.id!==d.id)){renaming=null;renameTitle=false;if(listLater){listLater=false;setTimeout(drawList)}}
  const same=C&&C.id===d.id;
  if(!same){openG=new Set();shutG=new Set();openT=new Set();follow=true;shown=0;hadLive=false}
- const switched=!C||C.id!==d.id;C=d;$('ttl').textContent=d.title;if(!d.home&&!TABS.includes(d.id))TABS.push(d.id);drawTabs();if(switched){SIDE={};sideTold='';staleFiles();setTimeout(drawPane)}
+ const switched=!C||C.id!==d.id;C=d;loadNotes(d);$('ttl').textContent=d.title;if(!d.home&&!TABS.includes(d.id))TABS.push(d.id);drawTabs();if(switched){SIDE={};sideTold='';NEDIT=null;staleFiles();setTimeout(()=>{drawPane();if(!GIT[pk()]||!GIT[pk()].repos)post('git')})}
  win.classList.toggle('home',!!d.home);
  const keep=log.scrollTop,prev=same?count:Infinity;count=d.entries.length;col.innerHTML='';RAW={};
  if(d.home){col.innerHTML=home(d);hadLive=false;return end()}
@@ -898,12 +903,12 @@ function chat(d){
   else if(e.r==='ai'){const isNow=i===nowIdx;const b=bubble(e,i,{now:isNow,old:old||(isNow&&hadLive),done:isNow&&!d.running&&hadLive,
     retry:isNow&&!d.running,tag:!isNow?'':liveOnEntry?L.state:stopped?'멈췄어요':'완료',cls:isNow&&liveOnEntry?'go':isNow&&stopped?'no':''});if(isNow&&liveOnEntry)b.id='live';col.append(b)}
   else if(e.r==='err'&&stopped&&i>U&&nowIdx<0)stopErrors.push(e.x);
-  else col.append(line(e.x,e.r==='err'?'err':'note',old))});
+  else{const l=line(e.x,e.r==='err'?'err':'note',old);if(e.undo&&!d.running&&!E.slice(i+1).some(x=>x.undo))l.insertAdjacentHTML('beforeend',`<button class="lundo" data-undo-files="${e.n}">파일 되돌리기 취소</button>`);col.append(l)}});
  flushGroup();if(!d.running)flushFiles();
  if(stopErrors.length)col.append(bubble({r:'ai',x:stopErrors.join('\n\n'),at:''},'stop',{now:true,old:hadLive,tag:'멈췄어요',cls:'no'}));
  if(d.running&&!liveOnEntry){const b=document.createElement('div');b.className='msg ai now live'+(hadLive?' old':'');b.id='live';b.innerHTML='<div class="bub clay">'+tag(L.state,'go')+'<div class="body"></div></div>';col.append(b);paintLive()}
  hadLive=!!d.running;
- if(!d.running&&!stopped&&nowIdx>=0&&d.picks&&d.picks.length){const p=document.createElement('div');p.className='picks';d.picks.forEach(t=>{const b=document.createElement('button');b.className='toy clay';b.dataset.q=t;b.textContent=t;p.append(b)});col.append(p)}
+ if(!d.running&&!stopped&&nowIdx>=0&&(d.plan||(d.picks&&d.picks.length))){const p=document.createElement('div');p.className='picks';if(d.plan)p.innerHTML='<button class="toy clay plango" data-plan>이 계획대로 하기</button>';(d.picks||[]).forEach(t=>{const b=document.createElement('button');b.className='toy clay';b.dataset.q=t;b.textContent=t;p.append(b)});col.append(p)}
  // 허락 카드. 새 카드는 놓치지 않게 맨 아래로 내린다.
  if(d.running&&d.ask){const a=d.ask,b=document.createElement('div');b.className='askc';b.setAttribute('role','group');b.setAttribute('aria-label','허락 필요');
   b.innerHTML=`<h3>${esc(a.title)}</h3>${a.details.length?`<pre>${esc(a.details.join('\n'))}</pre>`:''}<p>실행할 명령</p><pre>${esc(a.cmd)}</pre>${a.why?`<p>레토가 적은 까닭: ${esc(a.why)}</p>`:''}${a.always?`<p>"계속 허용"은 이 대화에서 ${esc(a.always)}에만 적용돼요.</p>`:''}<div><button class="yes" data-ask="yes">허용</button>${a.always?'<button data-ask="always">이 대화에서 계속 허용</button>':''}<button data-ask="no">거절</button></div>`;
@@ -938,7 +943,10 @@ col.addEventListener('click',e=>{const t=e.target,lv=$('live');
  if(t.closest('[data-retry]')){post('redo');return}
  if(t.closest('[data-edit]')){editLast(t.closest('.msg'));return}
  if(t.closest('[data-cancel]')){chat(C);return}
- if(t.closest('[data-resend]')){const x=t.closest('.msg').querySelector('textarea');if(x&&x.value.trim())post('redo',{text:x.value,n:+t.closest('.msg').dataset.n});return}
+ if(t.closest('[data-resend]')){resend(t.closest('.msg'));return}
+ if(t.closest('.cpf'))return;
+ if(t.closest('[data-plan]')){post('planGo');return}
+ const uf=t.closest('[data-undo-files]');if(uf){uf.disabled=true;setTimeout(()=>{uf.disabled=false},2000);post('undoFiles',{n:+uf.dataset.undoFiles});return}
  const fk=t.closest('[data-fork]');if(fk){post('fork',{n:+fk.dataset.fork});return}
  const cp=t.closest('[data-copy]');if(cp){post('copy',{text:cp.closest('.code').querySelector('code').textContent});flash(cp);return}
  const ca=t.closest('[data-all]');if(ca){post('copy',{text:RAW[ca.dataset.all]||''});flash(ca);return}
@@ -947,7 +955,7 @@ col.addEventListener('click',e=>{const t=e.target,lv=$('live');
 function flash(b){b.innerHTML=DONE;b.title='복사했어요';setTimeout(()=>{b.innerHTML=COPY;b.title='복사'},1300)}
 document.addEventListener('contextmenu',e=>{if(!String(getSelection()))e.preventDefault()});
 $('new').onclick=()=>post('new');$('tog').onclick=()=>post('toggle');$('set').onclick=()=>{const r=$('set').getBoundingClientRect();post('cmd',{c:'setmenu',r:[r.left,r.bottom]})};
-$('sk').onclick=()=>pal(true);
+$('sk').onclick=()=>pal(true);$('mfind').onclick=()=>pal(true);$('splitb').onclick=()=>tool('split',true);
 $('list').onkeydown=e=>{const d={ArrowDown:1,ArrowUp:-1}[e.key];if(!d)return;e.preventDefault();const b=[...document.querySelectorAll('.rowb')],n=b[b.indexOf(document.activeElement)+d];if(n)n.focus()};
 // 설정 페이지. 항목과 값은 앱이 보내고, 바꾸면 id 와 값만 돌려보냄.
 const XICON='<svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>';
@@ -986,7 +994,7 @@ $('setp').addEventListener('click',e=>{const t=e.target;if(t.closest('#setx')){p
  const sw=t.closest('[data-sw]');if(sw){const on=!sw.classList.contains('on');sw.classList.toggle('on',on);sw.setAttribute('aria-checked',on);post('set',{id:sw.dataset.sw,v:on?'on':'off'});return}
  const a=t.closest('[data-act]');if(a)post('set',{id:a.dataset.act})});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('setp').hidden){if(e.target.id==='setq'&&SETQ){SETQ='';e.target.value='';filterSettings();return}e.preventDefault();post('setclose')}});
-function prefs(p){P=p;win.classList.toggle('notime',!p.timestamps);const r=document.documentElement.style;r.setProperty('--colw',(p.width||700)+'px');r.setProperty('--txt',p.size||1)}
+function prefs(p){P=p;useLayout(p.layout);win.classList.toggle('notime',!p.timestamps);const r=document.documentElement.style;r.setProperty('--colw',(p.width||700)+'px');r.setProperty('--txt',p.size||1)}
 $('ttl').ondblclick=()=>{if(C&&!C.home)post('rename')};$('ttl').title='두 번 누르면 이름 바꾸기';
 // 파일과 링크. 클릭은 옆 보기, ⌘클릭은 시스템 브라우저, 올리면 여는 방법. 목업 board.html "파일과 링크"와 같은 규칙.
 const TOOLN={'retto:files':'파일','retto:term':'터미널','retto:git':'변경','retto:find':'찾기','retto:split':'나란히'},isTool=k=>/^retto:/.test(k);
@@ -1009,8 +1017,8 @@ function staleFiles(){for(const k in FILES)if(!dirty(k)&&!SAVING.has(k)){if(BUF[
 /* 나란히 보는 대화의 글(대화 id 마다) */
 let SIDE={};
 let split=.54,pview='view';// split: 목록 뒤 남는 폭에서 옆 보기가 차지하는 몫
-const pk=()=>C&&!C.home?C.id:'new',paneOf=()=>PANES[pk()]||(PANES[pk()]={tabs:[],on:null});
-function openSide(k){if(chatOf(k)&&chatOf(k)===pk()){post('focusInput');return}const q=paneOf();if(!q.tabs.includes(k))q.tabs.push(k);q.on=k;pview='view';if(isTool(k))toolOpened(k);else if(!isWeb(k)&&!FILES[k])post('open',{p:k});drawPane()}
+const pk=()=>C&&!C.home?C.id:'new',paneOf=()=>PANES[pk()]||(PANES[pk()]={tabs:[],on:null,side:null,low:false,front:'main'});
+function openSide(k){if(chatOf(k)&&chatOf(k)===pk()){post('focusInput');return}const q=paneOf(),ar=areaOf(k);if(ar==='low')q.low=true;else if(ar==='side'){q.side=k;q.front='side'}else{if(!q.tabs.includes(k))q.tabs.push(k);q.on=k;q.front='main';pview='view'}if(isTool(k))toolOpened(k);else if(!isWeb(k)&&!FILES[k])post('open',{p:k});drawPane()}
 /* 줄로 바로 가기: 원본(고치기) 보기로 열고 그 줄을 가운데로 */
 const GOTO={};
 /* 닫은 탭. ⌘⇧T 로 다시 엶. k 가 있으면 대화 c 의 옆 보기 탭, 없으면 대화 탭 */
@@ -1020,17 +1028,17 @@ const FOLDED={};
 function openAt(k,n){GOTO[k]=n;openSide(k);pview='edit';drawPane()}
 function gotoLine(k,n){const o=$('pbody');if(!o)return;const x=o.querySelector('.ped textarea');if(x){const L=x.value.split('\n');let off=0;for(let i=0;i<Math.min(n-1,L.length);i++)off+=L[i].length+1;x.focus();x.setSelectionRange(off,off+(L[n-1]||'').length);o.scrollTop=Math.max(0,(n-1)*21-o.clientHeight/3);return}
  const row=o.querySelectorAll('.pcode>div')[n-1];if(row){row.classList.add('hit');row.scrollIntoView({block:'center'})}}
-function closeTab(k,q=paneOf(),c=pk()){delete BUF[k];CLASH.delete(k);delete BACKUP[k];tellDirty();const i=q.tabs.indexOf(k);if(i<0)return;CLOSED.push({c,k});sideDrop(k);q.tabs.splice(i,1);if(q.on===k)q.on=q.tabs[Math.min(i,q.tabs.length-1)]||null;drawPane()}
+function closeTab(k,q=paneOf(),c=pk()){delete BUF[k];CLASH.delete(k);delete BACKUP[k];tellDirty();const i=q.tabs.indexOf(k);if(i<0)return;CLOSED.push({c,k});sideDrop(k);webDrop(q,k);q.tabs.splice(i,1);if(q.on===k)q.on=q.tabs[Math.min(i,q.tabs.length-1)]||null;drawPane()}
 function normText(d){if(d&&d.text!=null){const crlf=(d.text.match(/\r\n/g)||[]).length,lf=(d.text.match(/\n/g)||[]).length;d.crlf=crlf>0&&crlf===lf;if(crlf&&!d.crlf)d.edit=false;if(d.crlf)d.text=d.text.replace(/\r\n/g,'\n')}return d}
 function paneFile(d){FILES[d.p]=normText(d);if(paneOf().on===d.p)drawPane()}
 // 문서 미리보기: 문단 안에서 줄만 바꾼 곳은 이어 붙임(목록, 제목, 인용, 표, 코드 블록은 그대로).
 function softWrap(t){const out=[];let fence=false;const plain=x=>x.trim()&&!/^\s*(#|[-*+] |\d+\. |>|\||```|    )/.test(x);
  String(t).split('\n').forEach(x=>{if(/^```/.test(x.trim()))fence=!fence;const last=out[out.length-1];if(!fence&&plain(x)&&last!=null&&plain(last)&&!/```/.test(last))out[out.length-1]=last+' '+x.trim();else out.push(x)});return out.join('\n')}
 function codeLines(t){return '<div class="pcode">'+String(t).split('\n').map((x,i)=>`<div><i>${i+1}</i><span>${esc(x)||' '}</span></div>`).join('')+'</div>'}
-function layoutPane(){const p=$('pane'),q=paneOf();if(!q.tabs.length){PMAX=false;p.hidden=true;win.classList.remove('paned','pover');win.style.removeProperty('--pw');post('pane',{w:0});return}
+function layoutPane(){const p=$('pane'),q=paneOf();drawTray();if(!someOpen(q)){PMAX=false;p.hidden=true;syncWeb();win.classList.remove('paned','pover');win.style.removeProperty('--pw');railState();post('pane',{w:0,r:RAIL});return}
  // 목업과 같은 식(pt): 목록 뒤 남는 폭이 540 보다 좁으면 대화를 덮고, 아니면 옆 보기는 남는 폭의 split(기본 54%), 대화는 260 이상.
- const side=document.querySelector('.side').getBoundingClientRect().width,room=(innerWidth-side)*.75,over=room<540||PMAX,pw=over?room:Math.max(240,Math.min(room-260,room*split)),w=Math.round(pw/.75);
- p.hidden=false;win.classList.add('paned');win.classList.toggle('pover',over);win.style.setProperty('--pw',w+'px');win.style.setProperty('--pl',side+'px');post('pane',{w:over?-1:w})}
+ const side=document.querySelector('.side').getBoundingClientRect().width,room=(innerWidth-side-RAIL)*.75,over=room<570||PMAX,pw=over?room:Math.max(240,Math.min(room-330,room*(SPLIT0&&q.on&&q.side?.66:split))),w=Math.round(pw/.75);
+ p.hidden=false;win.classList.add('paned');win.classList.toggle('pover',over);win.style.setProperty('--pw',w+'px');win.style.setProperty('--pl',side+'px');placeAreas(w);syncWeb();post('pane',{w:over?-1:w,r:RAIL})}
 /* 옆 보기 전체 보기: 대화 자리를 다 덮음(터미널을 크게 쓸 때). 다시 누르면 나란히 */
 let PMAX=false;
 // 옆에서 바로 고치기. BUF 는 저장 안 한 글, CLASH 는 고치는 사이 레토가 바꾼 파일, BACKUP 은 "레토 것으로 바꾸기" 전 내 글.
@@ -1071,7 +1079,7 @@ function fileChanged(d){const k=d.p,f=FILES[k];if(!f)return;const mine=dirty(k);
  FILES[k]=normText(Object.assign({},d));if(mine){FILES[k].more=CLASH.has(k);CLASH.add(k)}else delete BUF[k];if(paneOf().on===k){if(mine&&pview!=='cmp')paneState();else drawPane()}}
 function undoMine(k){const b=BACKUP[k];if(!b)return;const t=BUF[k];BUF[k]=b.t;CLASH[b.c?'add':'delete'](k);if(t!==undefined&&t!==FILES[k].text)BACKUP[k]={t,c:CLASH.has(k)};else delete BACKUP[k];pview='edit';tellDirty();drawPane()}
 // 고치는 중에는 글칸을 다시 그리지 않고 표시만 바꿈.
-function paneState(){const q=paneOf(),k=q.on;if(!k||!$('pstat'))return;const d=dirty(k),e=canEdit(k),f=FILES[k]||{};
+function paneState(){const q=paneOf(),k=q.on;if(!k||isWeb(k)||!$('pstat'))return;const d=dirty(k),e=canEdit(k),f=FILES[k]||{};
  $('pstat').innerHTML=(k in BACKUP&&e?'<button class="und" data-undo title="레토 것으로 바꾸기 전에 내가 쓴 글">내 글 되돌리기</button>':'')+(SAVING.has(k)?'<span role="status">저장하는 중</span>':d?'<em>저장 안 됨</em><button data-save title="저장 (⌘S)">저장</button>':savedAt===k?'<span role="status">저장했어요</span>':!e&&f.text!=null&&!isWeb(k)?'<span class="ro" title="이 대화의 작업 폴더 밖 파일이거나 첨부한 사본이라 읽기만 할 수 있어요">읽기만</span>':'');
  document.querySelectorAll('.ptab').forEach((t,i)=>{const on=dirty(q.tabs[i]),x=t.querySelector('.dirt');if(on&&!x)t.insertAdjacentHTML('afterbegin','<i class="dirt" title="저장 안 됨"></i>');else if(!on&&x)x.remove()});
  const b=$('pban'),c=CLASH.has(k)&&d;b.hidden=!c;b.innerHTML=c?`<b>${f.more?'레토가 이 파일을 한 번 더 바꿨어요.':'고치는 사이에 레토가 이 파일을 바꿨어요.'}</b> 내가 쓴 글은 아직 저장하지 않았고 그대로 있어요.<div><button data-cl="see">비교해 보기</button><button data-cl="mine">내 것으로 덮어쓰기</button><button data-cl="ai">레토 것으로 바꾸기</button></div>`:''}
@@ -1081,30 +1089,32 @@ function editor(o,k){const w=document.createElement('div');w.className='ped';w.i
  const fit=()=>{const n=x.value.split('\n').length;g.textContent=Array.from({length:n},(_,i)=>i+1).join('\n');x.style.height=n*21+40+'px'};x.setAttribute('aria-label',baseName(k)+' 고치기');x.value=BUF[k]??FILES[k].text;fit();o.append(w);
  x.oninput=()=>{BUF[k]=x.value;if(!dirty(k)){delete BUF[k];CLASH.delete(k)}savedAt=null;fit();paneState();tellDirty();if(FB.ta===x)fbKeep()};
  x.onkeydown=e=>{if(e.isComposing||e.keyCode===229)return;if(e.key==='Tab'&&!e.shiftKey&&!e.ctrlKey){e.preventDefault();x.setRangeText('  ',x.selectionStart,x.selectionEnd,'end');x.oninput()}else if(e.key==='Escape'){e.stopPropagation();$('pbody').focus()}};return x}
-const tabsHtml=(q,k)=>`<div class="psplit" id="psplit" role="separator" aria-label="대화와 옆 보기 사이 폭" tabindex="0"></div><div class="ptabs"><div class="ptl" role="tablist">${q.tabs.map((t,i)=>`<div class="ptab${t===k?' on':''}"><button role="tab" aria-selected="${t===k}" data-tab="${i}" title="${esc(t)}">${esc(baseName(t))}</button><button class="pb" data-tx="${i}" aria-label="${esc(baseName(t))} 닫기">${PIC.x}</button></div>`).join('')}</div><button class="pb" data-pmax aria-pressed="${PMAX}" aria-label="${PMAX?'나란히 보기로':'전체 보기'}" title="${PMAX?'나란히 보기로':'전체 보기'}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${PMAX?'<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>':'<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>'}</svg></button><button class="pb" data-pclose aria-label="옆 보기 닫기" title="옆 보기 닫기">${PIC.side}</button></div>`;
-function bindSplit(){const g=$('psplit');g.onpointerdown=e=>{e.preventDefault();g.setPointerCapture(e.pointerId);g.onpointermove=v=>{const side=document.querySelector('.side').getBoundingClientRect().width,avail=innerWidth-side;split=Math.max(.3,Math.min(.75,(innerWidth-v.clientX)/avail));layoutPane()};g.onpointerup=()=>{g.onpointermove=null}};
- g.onkeydown=e=>{const d={ArrowLeft:.03,ArrowRight:-.03}[e.key];if(d){e.preventDefault();split=Math.max(.3,Math.min(.75,split+d));layoutPane()}}}
-function drawPane(){const q=paneOf(),k=q.on,p=$('pane');if(FB.scope==='pane'){FB.hits=[];FB.at=-1;FB.ta=null}layoutPane();document.querySelectorAll('.bar .tools [data-tool]').forEach(b=>b.classList.toggle('on',k==='retto:'+b.dataset.tool||(b.dataset.tool==='split'&&!!chatOf(k))));tellSide(q);if(!k){p.innerHTML='';return}
- if(isTool(k)){p.innerHTML=tabsHtml(q,k)+'<div class="pbody" id="pbody"></div>';drawTool(k);bindSplit();return}
+const tabsHtml=(q,k)=>`<div class="ptabs"><div class="ptl" role="tablist">${q.tabs.map((t,i)=>`<div class="ptab${t===k?' on':''}"><button role="tab" aria-selected="${t===k}" data-tab="${i}" title="${esc(t)}">${esc(baseName(t))}</button><button class="pb" data-tx="${i}" aria-label="${esc(baseName(t))} 닫기">${PIC.x}</button></div>`).join('')}</div><button class="pb" data-pmax aria-pressed="${PMAX}" aria-label="${PMAX?'나란히 보기로':'전체 보기'}" title="${PMAX?'나란히 보기로':'전체 보기'}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${PMAX?'<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>':'<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>'}</svg></button><button class="pb" data-pclose aria-label="문서와 웹 탭 모두 닫기" title="문서와 웹 탭 모두 닫기">${PIC.side}</button></div>`;
+function bindSplit(){const g=$('psplit');g.onpointerdown=e=>{e.preventDefault();g.setPointerCapture(e.pointerId);g.onpointermove=v=>{const side=document.querySelector('.side').getBoundingClientRect().width,avail=innerWidth-side-RAIL;split=Math.max(.3,Math.min(.75,(innerWidth-RAIL-v.clientX)/avail));SPLIT0=false;layoutPane()};g.onpointerup=()=>{g.onpointermove=null;saveLayout()}};
+ g.onkeydown=e=>{const d={ArrowLeft:.03,ArrowRight:-.03}[e.key];if(d){e.preventDefault();split=Math.max(.3,Math.min(.75,split+d));SPLIT0=false;layoutPane();saveLayout()}}}
+function drawPane(){const q=paneOf(),k=q.on,p=$('pmain');if(FB.scope==='pane'){FB.hits=[];FB.at=-1;FB.ta=null}layoutPane();railState();tellSide(q);drawAside();drawLow();if(!k){p.innerHTML='';syncWeb();return}
+ if(isTool(k)){p.innerHTML=tabsHtml(q,k)+'<div class="pbody" id="pbody"></div>';drawTool(k);syncWeb();return}
  if(OLD.delete(k))post('open',{p:k,q:true});
  const f=FILES[k]||{},ext=isWeb(k)?'':(f.ext||k.split('.').pop().toLowerCase()),ed=canEdit(k),two=(ext==='md'||ext==='html'||ext==='htm')&&f.text!=null,dif=f.diff;
  const vs=[...(two?[['view','미리보기'],['edit',ed?'고치기':'원본']]:f.text!=null&&dif?[['edit',ed?'고치기':'파일']]:[]),...(dif?[['diff','바뀐 점']]:[])];
  const mode=pview==='cmp'&&dirty(k)?'cmp':vs.some(x=>x[0]===pview)?pview:two?'view':'edit',txt=ed?BUF[k]??f.text:f.text,path=isWeb(k)?k:f.dir?f.dir+'/'+f.n:k;
- p.innerHTML=tabsHtml(q,k)+`
- <div class="pbar"><span class="ppath" title="${esc(path)}">${esc(path)}</span><span class="pstat" id="pstat"></span>${vs.length?`<span class="pview" role="group" aria-label="보는 방법">${vs.map(([v,t])=>`<button data-pv="${v}" aria-pressed="${v===mode}">${t}</button>`).join('')}</span>`:''}<button class="pb" data-pway="web" aria-label="시스템 브라우저에서 열기" title="시스템 브라우저에서 열기">${PIC.web}</button>${isWeb(k)?'':`<button class="pb" data-pway="dir" aria-label="Finder에서 열기" title="Finder에서 열기">${PIC.dir}</button>`}</div><div class="pban" id="pban" role="alert" hidden></div><div class="pbody" id="pbody" tabindex="0"></div>`;
+ p.innerHTML=tabsHtml(q,k)+(isWeb(k)?webBar(k):`
+ <div class="pbar"><span class="ppath" title="${esc(path)}">${esc(path)}</span><span class="pstat" id="pstat"></span>${vs.length?`<span class="pview" role="group" aria-label="보는 방법">${vs.map(([v,t])=>`<button data-pv="${v}" aria-pressed="${v===mode}">${t}</button>`).join('')}</span>`:''}${mode==='view'&&isPage(k)?pickBtn():''}<button class="pb" data-pway="web" aria-label="시스템 브라우저에서 열기" title="시스템 브라우저에서 열기">${PIC.web}</button>${isWeb(k)?'':`<button class="pb" data-pway="dir" aria-label="Finder에서 열기" title="Finder에서 열기">${PIC.dir}</button>`}</div>`)+`<div class="whint" id="whint" role="status"></div><div class="npick" id="npick" hidden></div><div class="pban" id="pban" role="alert" hidden></div><div class="pbody" id="pbody" tabindex="0"></div>`;
  const o=$('pbody');
- if(isWeb(k)){const i=document.createElement('iframe');i.setAttribute('sandbox','allow-scripts allow-same-origin allow-forms');i.setAttribute('referrerpolicy','no-referrer');i.title=baseName(k);i.src=k;o.append(i);o.insertAdjacentHTML('beforeend','<p class="pnote">안 보이면 위 지구본으로 시스템 브라우저에서 열어 주세요. 이 사이트가 다른 앱 안에서 열리는 걸 막았을 수 있어요.</p>')}
+ if(isWeb(k)||(mode==='view'&&isPage(k)))webHole(o,k);
  else if(!FILES[k])o.innerHTML='<div class="pempty"><b>여는 중</b></div>';
  else if(mode==='cmp')o.innerHTML='<div class="pcode"><h4>빨간 줄은 내 글에만, 초록 줄은 레토 글에만 있어요</h4>'+compare(BUF[k]||'',f.text).map(([c,x])=>`<div class="${c}"><i>${c==='new'?'+':c?'-':''}</i><span>${esc(x)||' '}</span></div>`).join('')+'</div>';
- else if(mode==='diff')o.innerHTML='<div class="pcode">'+dif.split('\n').filter(x=>!/^(diff --git|index |--- |\+\+\+ )/.test(x)).map(x=>`<div class="${x[0]==='+'?'new':x[0]==='-'?'gone':x.startsWith('@@')?'hunk':''}"><i>${/[+-]/.test(x[0])?x[0]:''}</i><span>${esc(x.startsWith('@@')?x:x.slice(1))||' '}</span></div>`).join('')+'</div>';
+ else if(mode==='diff')drawDiff(o,k,dif);
  else if(f.img){const i=new Image();i.src=f.img;i.alt=f.n;o.append(i)}
  else if(f.big||f.bin)o.innerHTML=`<div class="pempty"><b>${f.big?'커서 여기서는 볼 수 없는 파일이에요':'여기서는 볼 수 없는 파일이에요'}</b>이 파일을 다루는 앱에서 열어 주세요.<br><button data-pway="app">기본 앱으로 열기</button></div>`;
  else if((ext==='html'||ext==='htm')&&mode==='view'){const i=document.createElement('iframe');i.setAttribute('sandbox','');i.title=f.n+' 미리보기';i.srcdoc=txt;o.append(i)}
  else if(ext==='md'&&mode==='view'){o.innerHTML='<div class="pmd bub">'+md(softWrap(txt))+'</div>';if(ed)o.firstChild.ondblclick=()=>{pview='edit';drawPane()}}
  else if(ed)editor(o,k);
  else o.innerHTML=codeLines(f.text);
- paneState();bindSplit();
+ paneState();syncWeb();
  if(GOTO[k]&&f.text!=null){const n=GOTO[k];delete GOTO[k];requestAnimationFrame(()=>gotoLine(k,n))}}
+\#(assistantWorkbenchJS)
+bindSplit();
 /* 도구 탭. 상태는 대화마다(pk) 따로. 앱은 같은 열쇠(k)로 답함 */
 const TERM={},GIT={},FIND={};let FILEL={k:null,items:[],at:0};
 const termOf=k=>TERM[k]||(TERM[k]={cwd:'',tasks:[],draft:'',note:''});
@@ -1115,12 +1125,12 @@ const findOf=k=>FIND[k]||(FIND[k]={q:'',items:null,more:false,busy:false});
 /* ⌘F 찾기. 마지막으로 누른 곳이 옆 보기면 옆 보기(열린 파일, 터미널 출력)에서, 아니면 대화 글에서 찾음(대소문자 무시).
    고치는 중인 파일은 글 상자 안 위치를 골라 두고, 닫으면 그 자리로 커서를 옮김 */
 let FB={hits:[],at:-1,scope:'chat',ta:null},ZONE='chat';
-const zoneOf=t=>t&&t.closest?(t.closest('#pane')?'pane':t.closest('.main')?'chat':ZONE):ZONE;
+const zoneOf=t=>t&&t.closest?(t.closest('#plow')?'low':t.closest('#pside')?'side':t.closest('#pane')?'pane':t.closest('.main')?'chat':ZONE):ZONE;
 document.addEventListener('focusin',e=>{ZONE=zoneOf(e.target)},true);
 document.addEventListener('mousedown',e=>{ZONE=zoneOf(e.target)},true);
-function fbRoot(){return FB.scope==='pane'?$('pbody'):log}
+function fbRoot(){return FB.scope==='pane'?$('pbody'):FB.scope==='side'?$('sbody'):FB.scope==='low'?$('lbody'):log}
 function fbClear(){if(FB.term){FB.term.search.clearDecorations();FB.term=null}document.querySelectorAll('mark.fhl').forEach(m=>{const p=m.parentNode;m.replaceWith(document.createTextNode(m.textContent));if(p)p.normalize()});FB.hits=[];FB.at=-1;FB.ta=null}
-function fbMark(q){fbClear();const root=fbRoot();if(!q||!root)return;if(FB.scope==='pane'&&paneOf().on==='retto:term'){FB.term=SH[pk()]||null;return}const lq=q.toLowerCase(),ta=FB.scope==='pane'&&root.querySelector('.ped textarea');
+function fbMark(q){fbClear();const root=fbRoot();if(!q||!root)return;if(FB.scope==='low'){FB.term=SH[pk()]||null;return}const lq=q.toLowerCase(),ta=FB.scope==='pane'&&root.querySelector('.ped textarea');
  if(ta){FB.ta=ta;const v=ta.value.toLowerCase();let i=v.indexOf(lq);while(i>=0&&FB.hits.length<2000){FB.hits.push(i);i=v.indexOf(lq,i+lq.length)}return}
  const w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT,{acceptNode:n=>n.parentElement.closest('script,style,.fbar,svg,.pcode i')?NodeFilter.FILTER_REJECT:NodeFilter.FILTER_ACCEPT}),nodes=[];while(w.nextNode())nodes.push(w.currentNode);
  for(const n of nodes){if(FB.hits.length>=500)break;let t=n.nodeValue,i=t.toLowerCase().indexOf(lq);if(i<0)continue;const frag=document.createDocumentFragment();let last=0;while(i>=0&&FB.hits.length<500){frag.append(t.slice(last,i));const m=document.createElement('mark');m.className='fhl';m.textContent=t.slice(i,i+q.length);frag.append(m);FB.hits.push(m);last=i+q.length;i=t.toLowerCase().indexOf(lq,last)}frag.append(t.slice(last));n.replaceWith(frag)}}
@@ -1129,17 +1139,22 @@ function fbGo(d){if(FB.term){const q=$('fbq').value,o={decorations:{matchBackgro
  if(FB.ta){FB.at=(FB.at+d+n)%n;const x=FB.ta,off=FB.hits[FB.at],len=$('fbq').value.length,line=x.value.slice(0,off).split('\n').length,o=$('pbody');x.setSelectionRange(off,off+len);if(o)o.scrollTop=Math.max(0,(line-1)*21-o.clientHeight/3);$('fbn').textContent=`${FB.at+1}/${n}, ${line}줄`;return}
  if(FB.at>=0)FB.hits[FB.at].classList.remove('cur');FB.at=(FB.at+d+n)%n;const m=FB.hits[FB.at];m.classList.add('cur');const det=m.closest('details');if(det&&!det.open)det.open=true;m.scrollIntoView({block:'center'});$('fbn').textContent=`${FB.at+1}/${n}`}
 /* 옆 보기가 다시 그려진 뒤(터미널 출력 등) 같은 말로 다시 표시. 자리는 옮기지 않음 */
-function fbKeep(){if(FB.scope!=='pane'||!$('fbq')||FB.term)return;const at=FB.at;fbMark($('fbq').value);const n=FB.hits.length;if(!n){$('fbn').textContent='없어요';return}FB.at=Math.min(Math.max(at,0),n-1);if(FB.ta){$('fbn').textContent=`${FB.at+1}/${n}`;return}FB.hits[FB.at].classList.add('cur');$('fbn').textContent=`${FB.at+1}/${n}`}
+function fbKeep(){if(FB.scope==='chat'||!$('fbq')||FB.term)return;const at=FB.at;fbMark($('fbq').value);const n=FB.hits.length;if(!n){$('fbn').textContent='없어요';return}FB.at=Math.min(Math.max(at,0),n-1);if(FB.ta){$('fbn').textContent=`${FB.at+1}/${n}`;return}FB.hits[FB.at].classList.add('cur');$('fbn').textContent=`${FB.at+1}/${n}`}
 function findBar(open,scope){let b=$('fbar');if(!open){const ta=FB.ta,at=FB.at;if(b)b.remove();fbClear();if(ta&&at>=0&&document.contains(ta))ta.focus();return}
- const sc=scope||(ZONE==='pane'&&!$('pane').hidden&&paneOf().on&&$('pbody')?'pane':'chat');if(b&&FB.scope!==sc){b.remove();fbClear();b=null}FB.scope=sc;
- if(!b){const word=sc==='pane'?(chatOf(paneOf().on)?'옆 대화에서 찾기':paneOf().on==='retto:term'?'터미널 출력에서 찾기':'이 파일 안에서 찾기'):'대화 안에서 찾기';b=document.createElement('form');b.id='fbar';b.className='fbar';b.innerHTML=`<input id="fbq" autocomplete="off" spellcheck="false" aria-label="${word}" placeholder="${word}"><span id="fbn" aria-live="polite"></span><button type="button" data-fb="-1" aria-label="이전 찾은 곳">위</button><button type="button" data-fb="1" aria-label="다음 찾은 곳">아래</button><button type="button" data-fb="x" aria-label="찾기 닫기">닫기</button>`;if(sc==='pane'){b.classList.add('inpane');$('pbody').before(b)}else document.querySelector('.main').append(b);
+ const sc=scope||($('pane').hidden?'chat':ZONE==='low'&&$('lbody')?'low':ZONE==='side'&&$('sbody')?'side':ZONE==='pane'&&paneOf().on&&$('pbody')?'pane':'chat');if(b&&FB.scope!==sc){b.remove();fbClear();b=null}FB.scope=sc;
+ if(!b){const word=sc==='low'?'터미널 출력에서 찾기':sc==='side'?'이 목록에서 찾기':sc==='pane'?(chatOf(paneOf().on)?'옆 대화에서 찾기':'이 파일 안에서 찾기'):'대화 안에서 찾기';b=document.createElement('form');b.id='fbar';b.className='fbar';b.innerHTML=`<input id="fbq" autocomplete="off" spellcheck="false" aria-label="${word}" placeholder="${word}"><span id="fbn" aria-live="polite"></span><button type="button" data-fb="-1" aria-label="이전 찾은 곳">위</button><button type="button" data-fb="1" aria-label="다음 찾은 곳">아래</button><button type="button" data-fb="x" aria-label="찾기 닫기">닫기</button>`;if(sc!=='chat'){b.classList.add('inpane');fbRoot().before(b)}else document.querySelector('.main').append(b);
  b.onsubmit=e=>{e.preventDefault();fbGo(1)};$('fbq').onkeydown=e=>{if(e.isComposing||e.keyCode===229)return;if(e.key==='Enter'&&e.shiftKey){e.preventDefault();fbGo(-1)}else if(e.key==='Escape'){e.preventDefault();e.stopPropagation();findBar(false)}};$('fbq').oninput=()=>{fbMark($('fbq').value);fbGo(1)};
  b.onclick=e=>{const x=e.target.closest('[data-fb]');if(!x)return;if(x.dataset.fb==='x')findBar(false);else fbGo(+x.dataset.fb)}}
  $('fbq').focus();$('fbq').select()}
-function tool(name){if(name==='quick'){pal(true,'file');return}const k='retto:'+name,q=paneOf();if(q.on===k&&!$('pane').hidden){const i=name==='find'?$('fqi'):name==='term'?(SH[pk()]||{}).term:null;if(i)i.focus();return}openSide(k)}
-function toolOpened(k){if(k==='retto:term')post('termInfo');else if(k==='retto:git')post('git');else if(k==='retto:files'){needFiles(pk(),true);if(!gitOf(pk()).repos)post('git')}}
+function tool(name,click){if(name==='quick'){pal(true,'file');return}if(name==='pick'){const k=paneOf().on;if(k&&$('whole'))post('webPick',{on:true});else askDlg('찍을 웹 화면이 없어요','웹 주소나 html 파일을 옆 보기로 연 다음 다시 눌러 주세요. ⌘K 에 localhost:3000 같은 주소를 쓰면 열려요.',[['확인','go']]);return}
+ const k='retto:'+name,q=paneOf(),ar=areaOf(k),open=ar==='low'?q.low:ar==='side'?q.side===k:q.on===k;
+ if(open&&!$('pane').hidden){if(ar==='side'&&$('pside').hidden){q.front='side';drawPane();return}
+  // 단추를 다시 누르거나, 거기 있을 때 같은 단축키를 누르면 접음.
+  if(ar!=='main'&&(click||ZONE===ar)){closeArea(ar);if(!someOpen(q)||!click)post('focusInput');return}
+  const i=name==='find'?$('fqi'):name==='term'?(SH[pk()]||{}).term:ar==='side'?$('sbody').querySelector('button,input,textarea'):null;if(i)i.focus();ZONE=ar==='main'?'pane':ar;return}openSide(k);if(ar!=='main')ZONE=ar}
+function toolOpened(k){if(k==='retto:term')post('termInfo');else if(k==='retto:git'){post('git');prAsk()}else if(k==='retto:files'){needFiles(pk(),true);if(!gitOf(pk()).repos)post('git')}}
 const shortPath=p=>{const s=String(p||'').split('/').filter(Boolean);return s.length>2?s.slice(-2).join('/'):p};
-function drawTool(k){const o=$('pbody'),c=pk();o.className='pbody tool';
+function drawTool(k){const o=areaOf(k)==='low'?$('lbody'):areaOf(k)==='side'?$('sbody'):$('pbody'),c=pk();o.className='pbody tool';
  if(k==='retto:term'){o.innerHTML='<div id="thead"></div><div class="tterm" id="tterm"></div>';termHead(c);showShell(c)}
  else if(k==='retto:git')drawGit(c);else if(k==='retto:files')drawFiles(c);
  else if(k==='retto:split')drawSplit(c);else if(chatOf(k))drawSide(chatOf(k))
@@ -1151,8 +1166,8 @@ function termHead(c){const h=$('thead');if(!h||pk()!==c)return;const t=termOf(c)
  h.innerHTML=`<div class="tbar"><span class="grow" title="${esc(t.cwd)}">${esc(shortPath(t.cwd)||'터미널')}</span><button data-tt="clear">지우기</button><button data-tt="app">터미널 앱</button></div>${t.tasks&&t.tasks.length?`<div class="tchips" role="group" aria-label="자주 쓰는 명령. 누르면 터미널에 넣어요">${t.tasks.map((x,i)=>`<button type="button" data-tk="${i}" title="${esc(x.c)}">${esc(x.l)}</button>`).join('')}</div>`:''}${t.note?`<div class="tnote" role="status">${esc(t.note)}</div>`:''}`}
 function termNote(c,text){const t=termOf(c);t.note=text;termHead(c);clearTimeout(t.noteT);t.noteT=setTimeout(()=>{t.note='';termHead(c)},4000)}
 function newShell(c){const s={k:c,live:false,el:document.createElement('div')};s.el.style.height='100%';
- s.term=new Terminal({allowProposedApi:true,fontFamily:'ui-monospace,SFMono-Regular,Menlo,"Apple SD Gothic Neo",monospace',fontSize:16,lineHeight:1.2,cursorBlink:true,scrollback:10000,minimumContrastRatio:4.5,macOptionClickForcesSelection:true,theme:TCOL,linkHandler:{activate:(e,u)=>openTermLink(u)}});
- s.fit=new FitAddon.FitAddon();s.search=new SearchAddon.SearchAddon();s.term.loadAddon(s.fit);s.term.loadAddon(s.search);s.term.loadAddon(new WebLinksAddon.WebLinksAddon((e,u)=>openTermLink(u)));
+ s.term=new Terminal({allowProposedApi:true,fontFamily:'ui-monospace,SFMono-Regular,Menlo,"Apple SD Gothic Neo",monospace',fontSize:16,lineHeight:1.2,cursorBlink:true,scrollback:10000,minimumContrastRatio:4.5,macOptionClickForcesSelection:true,theme:TCOL,linkHandler:{activate:(e,u)=>openTermLink(u,e)}});
+ s.fit=new FitAddon.FitAddon();s.search=new SearchAddon.SearchAddon();s.term.loadAddon(s.fit);s.term.loadAddon(s.search);s.term.loadAddon(new WebLinksAddon.WebLinksAddon((e,u)=>openTermLink(u,e)));
  s.search.onDidChangeResults(d=>{if(FB.term===s&&$('fbn'))$('fbn').textContent=d.resultCount?(d.resultIndex<0?'':(d.resultIndex+1)+'/')+d.resultCount:'없어요'});
  // ⌘ 가 붙은 키는 앱 메뉴 단축키라 셸로 보내지 않음.
  s.term.attachCustomKeyEventHandler(e=>!e.metaKey);
@@ -1161,7 +1176,7 @@ function newShell(c){const s={k:c,live:false,el:document.createElement('div')};s
  return s}
 /* cd 한 뒤 위 폴더 이름과 명령 단추를 맞춤 */
 function askInfo(s){clearTimeout(s.infoT);s.infoT=setTimeout(()=>{if(pk()===s.k)post('termInfo')},500)}
-function openTermLink(u){if(/^https?:\/\//i.test(u))post('link',{url:u})}
+function openTermLink(u,e){if(!/^https?:\/\//i.test(u))return;/^https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])/i.test(u)&&!(e&&e.metaKey)?openSide(u.replace('0.0.0.0','localhost')):post('link',{url:u})}
 function startShell(s){s.live=true;s.asked=s.k;s.ended=false;s.told=false;post('termOpen',{k:s.k,c:s.term.cols,r:s.term.rows})}
 let termSee=null;
 function showShell(c){const box=$('tterm');if(!box)return;
@@ -1170,40 +1185,40 @@ function showShell(c){const box=$('tterm');if(!box)return;
  const fit=()=>{if(document.contains(s.el)&&s.el.clientWidth>40&&s.el.clientHeight>20)s.fit.fit()};fit();
  if(termSee)termSee.disconnect();termSee=new ResizeObserver(()=>requestAnimationFrame(fit));termSee.observe(box);
  if(!s.live&&!s.ended)startShell(s);typeDraft(s);setTimeout(()=>{if(document.contains(s.el))s.term.focus()},0)}
-function termReady(ok){termLib=ok===false?2:3;if(ok===false){termNote(pk(),'터미널 화면을 불러오지 못했어요. "터미널 앱"으로 열어 주세요.');return}if(paneOf().on==='retto:term'&&!$('pane').hidden)showShell(pk())}
+function termReady(ok){termLib=ok===false?2:3;if(ok===false){termNote(pk(),'터미널 화면을 불러오지 못했어요. "터미널 앱"으로 열어 주세요.');return}if(paneOf().low&&!$('pane').hidden)showShell(pk())}
 /* 명령 단추와 "push 명령 넣기": 셸이 첫 글(프롬프트)을 낸 뒤에 넣음. 실행은 직접 Enter */
 function typeDraft(s){const t=termOf(s.k);if(!t.draft||!s.live||!s.told)return;const d=t.draft;t.draft='';post('termType',{k:s.k,d})}
 /* 여는 사이 대화가 바뀌어 앱이 버린 요청. 그 대화가 보이면 곧 다시 열고, 아니면 다음에 볼 때 엶 */
-function termRefused(d){Object.values(SH).forEach(s=>{if(s.asked!==d.k||!s.live)return;s.live=false;s.asked='';setTimeout(()=>{if(!s.live&&pk()===s.k&&paneOf().on==='retto:term'&&!$('pane').hidden)showShell(s.k)},150)})}
+function termRefused(d){Object.values(SH).forEach(s=>{if(s.asked!==d.k||!s.live)return;s.live=false;s.asked='';setTimeout(()=>{if(!s.live&&pk()===s.k&&paneOf().low&&!$('pane').hidden)showShell(s.k)},150)})}
 function termBusy(d){termNote(d.k,'지금 도는 명령이 끝난 다음에 넣을 수 있어요.')}
 function termOut(d){const s=SH[d.k],n=Math.floor(d.b.length*3/4);if(!s){post('termDrew',{k:d.k,n});return}
  s.asked=''; const b=Uint8Array.from(atob(d.b),x=>x.charCodeAt(0));s.term.write(b,()=>post('termDrew',{k:s.k,n:b.length}));
  if(!s.told){clearTimeout(s.tellT);s.tellT=setTimeout(()=>{s.told=true;typeDraft(s)},300)}}
 function termEnd(d){const s=SH[d.k];if(!s)return;s.live=false;s.ended=true;s.term.write(d.code<0?'\r\n터미널을 열지 못했어요. Enter 를 누르면 다시 해요.\r\n':`\r\n(끝났어요${d.code?', 코드 '+d.code:''}. Enter 를 누르면 새로 열어요)\r\n`)}
-function termGone(d){const s=SH[d.k];if(s){s.term.dispose();s.el.remove();delete SH[d.k]}delete TERM[d.k];if(pk()===d.k&&paneOf().on==='retto:term'&&!$('pane').hidden)drawTool('retto:term')}
-function toolRekey(d){[TERM,SH,GIT,FIND,PANES,FOLDED].forEach(m=>{if(m[d.from]&&!m[d.to]){m[d.to]=m[d.from];delete m[d.from]}});CLOSED.forEach(x=>{if(x.c===d.from)x.c=d.to});if(SH[d.to])SH[d.to].k=d.to}
+function termGone(d){const s=SH[d.k];if(s){s.term.dispose();s.el.remove();delete SH[d.k]}delete TERM[d.k];if(pk()===d.k&&paneOf().low&&!$('pane').hidden)drawTool('retto:term')}
+function toolRekey(d){[TERM,SH,GIT,FIND,PANES,FOLDED,NOTES].forEach(m=>{if(m[d.from]&&!m[d.to]){m[d.to]=m[d.from];delete m[d.from]}});['pside','plow'].forEach(i=>{const x=$(i).dataset;if(x.k)x.k=x.k.replace(d.from,d.to)});if((NOTES[d.to]||[]).length)post('notes',{k:d.to,v:NOTES[d.to]});CLOSED.forEach(x=>{if(x.c===d.from)x.c=d.to});if(SH[d.to])SH[d.to].k=d.to}
 function termInfo(d){const t=termOf(d.k);t.cwd=d.cwd;t.tasks=d.tasks||[];termHead(d.k)}
 const GS=s=>s==='??'?['새','s-new']:/D/.test(s)?['지움','s-del']:/R/.test(s)?['이름','']:/A/.test(s)?['추가','s-new']:['고침',''];
-function drawGit(c){const o=$('pbody'),g=gitOf(c);if(!g.repos&&!g.asked){g.asked=true;post('git')}
+function drawGit(c){const o=$('sbody'),g=gitOf(c);if(!g.repos&&!g.asked){g.asked=true;post('git')}
  const head=`<div class="tbar"><span class="grow">이 대화 작업 폴더의 바뀐 파일과 커밋</span><button data-gt="refresh">새로고침</button></div>`+(g.note?`<div class="tnote${g.note.ok?'':' bad'}">${esc(g.note.t)}</div>`:'');
  if(!g.repos){o.innerHTML=head+'<div class="pempty"><b>불러오는 중</b></div>';return}
  if(!g.repos.length){o.innerHTML=head+'<div class="pempty"><b>이 대화에는 작업 폴더가 없어요</b>레토가 레포를 고치기 시작하면 바뀐 파일이 여기에 보여요. 터미널 탭에서 직접 명령을 실행할 수도 있어요.</div>';return}
  o.innerHTML=head+'<div class="tscroll">'+g.repos.map((r,ri)=>r.err?`<section class="grepo"><header><b>${esc(r.name)}</b></header><div class="tnote bad">${esc(r.err)}</div></section>`:`<section class="grepo"><header><b>${esc(r.name)}</b><small title="${esc(r.root)}">${esc(r.br)}${r.base?` (기본 ${esc(r.base)})`:''}</small></header>`+
-  (r.files.length?r.files.map((f,fi)=>{const [lab,cls]=GS(f.s),gone=/D/.test(f.s);return `<div class="gfile"><input type="checkbox" class="gk" data-gk="${ri}:${fi}" aria-label="${esc(f.r)} 커밋에 담기"${gSkip(g,r.root).has(f.r)?'':' checked'}><span class="gs ${cls}">${lab}</span><button class="gn" data-gf="${ri}:${fi}"${gone?' disabled':''} title="${esc(f.r)}">${esc(f.r)}</button>${f.a?`<em>+${f.a}</em>`:''}${f.d?`<i>-${f.d}</i>`:''}<button class="gu" data-gu="${ri}:${fi}">되돌리기</button></div>`}).join(''):'<p class="gnone">커밋 안 된 변경이 없어요</p>')+
+  (r.files.length?r.files.map((f,fi)=>{const [lab,cls]=GS(f.s),gone=/D/.test(f.s);return `<div class="gfile" data-st="${cls}"><input type="checkbox" class="gk" data-gk="${ri}:${fi}" aria-label="${esc(f.r)} 커밋에 담기"${gSkip(g,r.root).has(f.r)?'':' checked'}><span class="gs ${cls}">${lab}</span><button class="gn" data-gf="${ri}:${fi}"${gone?' disabled':''} title="${esc(f.r)}">${esc(f.r)}</button>${f.a?`<em>+${f.a}</em>`:''}${f.d?`<i>-${f.d}</i>`:''}<button class="gu" data-gu="${ri}:${fi}">되돌리기</button></div>`}).join(''):'<p class="gnone">커밋 안 된 변경이 없어요</p>')+
   `<div class="gcm"><textarea data-gm="${ri}" aria-label="${esc(r.name)} 커밋 메시지" placeholder="커밋 메시지">${esc(g.msg[r.root]||'')}</textarea>${(()=>{const n=gPick(g,r).length;return `<button data-gc="${ri}"${n?'':' disabled'}>${n===r.files.length?'모두 커밋':`고른 ${n}개 커밋`}</button>`})()}</div>`+
-  (r.commits.length?`<h4>기본 브랜치보다 앞선 커밋 ${r.commits.length}개</h4>`+r.commits.map(x=>`<div class="gci"><code>${esc(x.h)}</code><span title="${esc(x.t)}">${esc(x.t)}</span><small>${esc(x.w)}</small></div>`).join('')+`<button class="gpush" data-gp="${ri}">push 명령을 터미널에 넣기</button>`:'')+'</section>').join('')+'</div>';
+  (r.commits.length?`<h4>기본 브랜치보다 앞선 커밋 ${r.commits.length}개</h4>`+r.commits.map(x=>`<div class="gci"><code>${esc(x.h)}</code><span title="${esc(x.t)}">${esc(x.t)}</span><small>${esc(x.w)}</small></div>`).join('')+`<button class="gpush" data-gp="${ri}">push 명령을 터미널에 넣기</button>`:'')+`<div class="prb" data-root="${esc(r.root)}">${prHtml(PRS[r.root])}</div>`+'</section>').join('')+'</div>';
  o.querySelectorAll('[data-gm]').forEach(x=>{x.oninput=()=>{g.msg[g.repos[+x.dataset.gm].root]=x.value};x.onkeydown=e=>{if(e.metaKey&&e.key==='Enter'){e.preventDefault();o.querySelector(`[data-gc="${x.dataset.gm}"]`).click()}}})}
-function gitInfo(d){const g=gitOf(d.k);g.repos=d.repos;g.asked=false;if(pk()===d.k&&paneOf().on==='retto:git'){drawGit(d.k);fbKeep()}if(pk()===d.k&&paneOf().on==='retto:files'&&!$('pane').hidden){const sc=$('pbody').querySelector('.ftree'),top=sc?sc.scrollTop:0;drawFiles(d.k);const s2=$('pbody').querySelector('.ftree');if(s2)s2.scrollTop=top;fbKeep()}}
-function gitDone(d){const g=gitOf(d.k);g.note={ok:d.ok,t:(d.ok?'커밋했어요\n':'커밋하지 못했어요\n')+d.t};if(d.ok)g.repos&&g.repos.forEach(r=>{delete g.msg[r.root]});if(pk()===d.k&&paneOf().on==='retto:git'){drawGit(d.k);fbKeep()}}
+function gitInfo(d){setTimeout(railState);const g=gitOf(d.k),first=!g.repos;g.repos=d.repos;g.asked=false;if(first||g.pr){g.pr=false;setTimeout(prAsk)}if(pk()===d.k&&paneOf().side==='retto:git'){drawGit(d.k);fbKeep()}if(pk()===d.k&&paneOf().side==='retto:files'&&!$('pane').hidden){const sc=$('sbody').querySelector('.ftree'),top=sc?sc.scrollTop:0;drawFiles(d.k);const s2=$('sbody').querySelector('.ftree');if(s2)s2.scrollTop=top;fbKeep()}}
+function gitDone(d){const g=gitOf(d.k);g.note={ok:d.ok,t:(d.ok?'커밋했어요\n':'커밋하지 못했어요\n')+d.t};if(d.ok)g.repos&&g.repos.forEach(r=>{delete g.msg[r.root]});if(pk()===d.k&&paneOf().side==='retto:git'){drawGit(d.k);fbKeep()}}
 function hl(t,q){if(!q)return esc(t);const i=t.toLowerCase().indexOf(q.toLowerCase());return i<0?esc(t):esc(t.slice(0,i))+'<mark>'+esc(t.slice(i,i+q.length))+'</mark>'+esc(t.slice(i+q.length))}
-function drawFind(c){const o=$('pbody'),f=findOf(c);
+function drawFind(c){const o=$('sbody'),f=findOf(c);
  let body;if(f.busy)body='<div class="pempty"><b>찾는 중</b></div>';else if(!f.items)body='<div class="pempty"><b>파일 안 글 찾기</b>이 대화 작업 폴더에서 찾아요. 작업 폴더가 없으면 내 레포 전체에서 찾아요.</div>';else if(!f.items.length)body='<div class="pempty"><b>맞는 곳이 없어요</b></div>';
  else{const by={};f.items.forEach((x,i)=>{(by[x.r]=by[x.r]||[]).push(i)});body='<div class="tscroll">'+(f.more?'<p class="gnone" style="margin:8px 16px">결과가 많아 앞 300개만 보여요</p>':'')+Object.keys(by).map(r=>`<div class="fgrp"><h5 title="${esc(r)}">${esc(r)}</h5>${by[r].map(i=>{const x=f.items[i];return `<button class="fhit" data-fi="${i}"><i>${x.n}</i><span>${hl(x.t,f.q)}</span></button>`}).join('')}</div>`).join('')+'</div>'}
- o.innerHTML=`<form class="fq" id="fq"><input id="fqi" autocomplete="off" spellcheck="false" aria-label="찾을 글" placeholder="찾을 글을 쓰고 Enter" value="${esc(f.q)}"></form>`+body;
+ o.innerHTML=`<form class="fq" id="fq"><input id="fqi" autocomplete="off" spellcheck="false" aria-label="찾을 글" placeholder="찾을 글을 쓰고 Enter" value="${esc(f.q)}"></form><button class="fquick" data-quick>파일 이름으로 찾기<kbd>⌘P</kbd></button>`+body;
  $('fq').onsubmit=e=>{e.preventDefault();const q=$('fqi').value;if(!q.trim())return;f.q=q;f.busy=true;post('grep',{q});drawFind(c);setTimeout(()=>{const i=$('fqi');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length)}},0)};
  setTimeout(()=>{const i=$('fqi');if(i&&!f.items)i.focus()},0)}
-function found(d){const f=findOf(d.k);if(d.q!==f.q)return;f.busy=false;f.items=d.items;f.more=d.more;if(pk()===d.k&&paneOf().on==='retto:find')drawFind(d.k)}
-function fileList(d){FILEL={k:d.k,items:d.items,at:Date.now()};if(!$('pal').hidden&&PM==='file')drawPal();if(pk()===d.k&&paneOf().on==='retto:files'&&!$('pane').hidden){drawFiles(d.k);fbKeep()}}
+function found(d){const f=findOf(d.k);if(d.q!==f.q)return;f.busy=false;f.items=d.items;f.more=d.more;if(pk()===d.k&&paneOf().side==='retto:find')drawFind(d.k)}
+function fileList(d){FILEL={k:d.k,items:d.items,at:Date.now()};if(!$('pal').hidden&&PM==='file')drawPal();if(pk()===d.k&&paneOf().side==='retto:files'&&!$('pane').hidden){drawFiles(d.k);fbKeep()}}
 /* 파일 탭: 이 대화 작업 폴더(없으면 내 레포)의 파일을 폴더째 접고 펴서 봄. 바뀐 파일은 색으로 표시 */
 const FTREE={};
 function filesOf(c){return FTREE[c]||(FTREE[c]={open:new Set()})}
@@ -1211,7 +1226,7 @@ function needFiles(c,force){if(force||FILEL.k!==c||(FILEL.items&&Date.now()-FILE
 function fileTree(){if(FILEL.tree)return FILEL.tree;const T=new Map(),dir=p=>T.get(p)||(T.set(p,{d:new Set(),f:[]}),T.get(p));dir('');
  for(const [abs,label] of FILEL.items||[]){const parts=label.split('/');let at='';for(let i=0;i<parts.length-1;i++){const next=at?at+'/'+parts[i]:parts[i];dir(at).d.add(next);dir(next);at=next}dir(at).f.push([parts[parts.length-1],abs])}
  FILEL.tree=T;return T}
-function drawFiles(c){const o=$('pbody'),F=filesOf(c);if(!FILEL.items||FILEL.k!==c)needFiles(c);
+function drawFiles(c){const o=$('sbody'),F=filesOf(c);if(!FILEL.items||FILEL.k!==c)needFiles(c);
  const head=`<div class="tbar"><span class="grow">이 대화 작업 폴더의 파일. 없으면 내 레포</span><button data-fx="fold">모두 접기</button><button data-fx="refresh">새로고침</button></div>`;
  if(FILEL.k!==c||!FILEL.items){o.innerHTML=head+'<div class="pempty"><b>불러오는 중</b></div>';return}
  if(!FILEL.items.length){o.innerHTML=head+'<div class="pempty"><b>보여 줄 파일이 없어요</b>설정에서 개인 레포를 찾거나 대화에서 레포를 정해 주세요.</div>';return}
@@ -1225,28 +1240,28 @@ function drawFiles(c){const o=$('pbody'),F=filesOf(c);if(!FILEL.items||FILEL.k!=
 $('pane').addEventListener('click',e=>{const t=e.target,c=pk();
  const tk=t.closest('[data-tk]');if(tk){const T=termOf(c),x=(T.tasks||[])[+tk.dataset.tk],s=SH[c];if(x&&s){T.draft=x.c;typeDraft(s);s.term.focus()}return}
  const tt=t.closest('[data-tt]');if(tt){const w=tt.dataset.tt;if(w==='clear'){if(SH[c]){SH[c].term.clear();SH[c].term.focus()}}else if(w==='app')post('cmd',{c:'openTerminalApp'});return}
- const fd=t.closest('[data-fd]');if(fd){const F=filesOf(c),d=fd.dataset.fd,sc=$('pbody').querySelector('.ftree'),top=sc?sc.scrollTop:0;F.open.has(d)?F.open.delete(d):F.open.add(d);drawFiles(c);const s2=$('pbody').querySelector('.ftree');if(s2)s2.scrollTop=top;const b=[...$('pbody').querySelectorAll('[data-fd]')].find(x=>x.dataset.fd===d);if(b)b.focus();return}
+ const fd=t.closest('[data-fd]');if(fd){const F=filesOf(c),d=fd.dataset.fd,sc=$('sbody').querySelector('.ftree'),top=sc?sc.scrollTop:0;F.open.has(d)?F.open.delete(d):F.open.add(d);drawFiles(c);const s2=$('sbody').querySelector('.ftree');if(s2)s2.scrollTop=top;const b=[...$('sbody').querySelectorAll('[data-fd]')].find(x=>x.dataset.fd===d);if(b)b.focus();return}
  const fo=t.closest('[data-fo]');if(fo){openSide(fo.dataset.fo);return}
  const fx=t.closest('[data-fx]');if(fx){if(fx.dataset.fx==='fold')filesOf(c).open.clear();else{needFiles(c,true);post('git')}drawFiles(c);return}
- const gt=t.closest('[data-gt]');if(gt){gitOf(c).note=null;post('git');return}
+ const gt=t.closest('[data-gt]');if(gt){gitOf(c).note=null;post('git');(gitOf(c).repos||[]).forEach(r=>{if(!r.err)post('pr',{root:r.root,force:true})});return}
  const gf=t.closest('[data-gf]');if(gf){const [ri,fi]=gf.dataset.gf.split(':').map(Number),f=gitOf(c).repos[ri].files[fi];openSide(f.p);pview='diff';drawPane();return}
  const gu=t.closest('[data-gu]');if(gu){const [ri,fi]=gu.dataset.gu.split(':').map(Number),r=gitOf(c).repos[ri],f=r.files[fi];post('gitDiscard',{root:r.root,r:f.r,o:f.o||''});return}
- const gk=t.closest('[data-gk]');if(gk){const [ri,fi]=gk.dataset.gk.split(':').map(Number),g=gitOf(c),r=g.repos[ri],set=gSkip(g,r.root);gk.checked?set.delete(r.files[fi].r):set.add(r.files[fi].r);drawGit(c);const b=$('pbody').querySelector(`[data-gk="${gk.dataset.gk}"]`);if(b)b.focus();return}
- const gc=t.closest('[data-gc]');if(gc){const g=gitOf(c),r=g.repos[+gc.dataset.gc],m=(g.msg[r.root]||'').trim();if(!m){const x=$('pbody').querySelector(`[data-gm="${gc.dataset.gc}"]`);if(x){x.focus();x.placeholder='커밋 메시지를 먼저 써 주세요'}return}const pick=gPick(g,r);if(!pick.length)return;g.note={ok:true,t:'커밋하는 중이에요'};post('gitCommit',pick.length===r.files.length?{root:r.root,msg:m}:{root:r.root,msg:m,paths:pick.flatMap(f=>f.o?[f.r,f.o]:[f.r])});drawGit(c);return}
+ const gk=t.closest('[data-gk]');if(gk){const [ri,fi]=gk.dataset.gk.split(':').map(Number),g=gitOf(c),r=g.repos[ri],set=gSkip(g,r.root);gk.checked?set.delete(r.files[fi].r):set.add(r.files[fi].r);drawGit(c);const b=$('sbody').querySelector(`[data-gk="${gk.dataset.gk}"]`);if(b)b.focus();return}
+ const gc=t.closest('[data-gc]');if(gc){const g=gitOf(c),r=g.repos[+gc.dataset.gc],m=(g.msg[r.root]||'').trim();if(!m){const x=$('sbody').querySelector(`[data-gm="${gc.dataset.gc}"]`);if(x){x.focus();x.placeholder='커밋 메시지를 먼저 써 주세요'}return}const pick=gPick(g,r);if(!pick.length)return;g.note={ok:true,t:'커밋하는 중이에요'};post('gitCommit',pick.length===r.files.length?{root:r.root,msg:m}:{root:r.root,msg:m,paths:pick.flatMap(f=>f.o?[f.r,f.o]:[f.r])});drawGit(c);return}
  const gp=t.closest('[data-gp]');if(gp){const r=gitOf(c).repos[+gp.dataset.gp],T=termOf(c);T.draft=`git -C '${r.root.replace(/'/g,"'\\''")}' push -u origin '${r.br.replace(/'/g,"'\\''")}'`;openSide('retto:term');return}
  const fh=t.closest('[data-fi]');if(fh){const x=findOf(c).items[+fh.dataset.fi];if(x)openAt(x.p,x.n)}});
-document.querySelector('.bar .tools').addEventListener('click',e=>{const b=e.target.closest('[data-tool]');if(b)tool(b.dataset.tool)});
+$('rail').addEventListener('click',e=>{const b=e.target.closest('[data-tool]');if(b)tool(b.dataset.tool,true)});
 document.addEventListener('keydown',e=>{if(!e.metaKey||e.altKey||e.ctrlKey||!$('dlg').hidden)return;const k=e.key.toLowerCase();if(!e.shiftKey&&k==='p'){e.preventDefault();tool('quick')}else if(e.shiftKey&&k==='f'){e.preventDefault();tool('find')}else if(e.shiftKey&&k==='g'){e.preventDefault();tool('git')}});
 // ⌘S 저장
 document.addEventListener('keydown',e=>{if(e.metaKey&&!e.shiftKey&&e.key.toLowerCase()==='s'&&!$('pane').hidden&&$('dlg').hidden){const k=paneOf().on;if(k&&canEdit(k)){e.preventDefault();save(k,false)}}});
-$('pane').addEventListener('click',async e=>{const t=e.target,q=paneOf();const tab=t.closest('[data-tab]');if(tab){q.on=q.tabs[+tab.dataset.tab];pview='view';if(isTool(q.on))toolOpened(q.on);drawPane();return}
+$('pane').addEventListener('click',async e=>{const t=e.target,q=paneOf();const tab=t.closest('[data-tab]');if(tab){q.front='main';q.on=q.tabs[+tab.dataset.tab];pview='view';if(isTool(q.on))toolOpened(q.on);drawPane();return}
  const x=t.closest('[data-tx]');if(x){const k=q.tabs[+x.dataset.tx],c=pk();if(await askClose(k))closeTab(k,q,c);return}
  if(t.closest('[data-pmax]')){PMAX=!PMAX;drawPane();return}
- if(t.closest('[data-pclose]')){const c=pk();for(const k of [...q.tabs]){if(!await askClose(k))return}shutPane(q,c);return}
+ if(t.closest('[data-pclose]')){const c=pk();for(const k of [...q.tabs]){if(!await askClose(k))return}shutTabs(q,c);drawPane();return}
  if(t.closest('[data-save]')){save(q.on,false);return}if(t.closest('[data-undo]')){undoMine(q.on);return}
  const cl=t.closest('[data-cl]');if(cl){const k=q.on,w=cl.dataset.cl;if(w==='see'){pview='cmp';drawPane()}else if(w==='mine'){const ok=await askDlg('레토가 바꾼 내용을 덮어쓸까요?','고치는 사이에 레토가 이 파일을 바꿨어요. 저장하면 레토가 바꾼 내용은 사라져요.',[['내 것으로 덮어쓰기','lose'],['취소','']],true);if(ok===0)save(k,true)}else if(w==='ai'){BACKUP[k]={t:BUF[k],c:true};delete BUF[k];CLASH.delete(k);pview='edit';tellDirty();drawPane()}return}
  const v=t.closest('[data-pv]');if(v){pview=v.dataset.pv;drawPane();return}const w=t.closest('[data-pway]');if(w&&q.on){if(isWeb(q.on))post('link',{url:q.on});else post('way',{p:q.on,w:w.dataset.pway})}});
-window.addEventListener('resize',()=>{if(paneOf().tabs.length)layoutPane()});
+window.addEventListener('resize',()=>{if(someOpen(paneOf())){const was=ONE;layoutPane();if(was!==ONE)drawPane();else{const o=$('pbody');if(o)o.style.setProperty('--nw',o.clientWidth+'px')}}});
 /* 아이콘 단추 이름표. 웹 화면에서는 title 말풍선이 잘 안 떠서, 올려 두면 레토 모양 이름표를 띄움.
    글자가 보이는 단추는 건너뜀. title 은 떠 있는 동안 data-tip 으로 옮겨 기본 말풍선과 겹치지 않게 함 */
 const tipEl=document.createElement('div');tipEl.className='tip';tipEl.setAttribute('role','tooltip');tipEl.hidden=true;document.body.append(tipEl);
@@ -1256,7 +1271,7 @@ function tipHide(){clearTimeout(tipTimer);tipTimer=0;tipEl.hidden=true;if(tipFor
 document.addEventListener('mouseover',e=>{const b=e.target.closest&&e.target.closest('button,[role=button],a.ico,[data-tip],[title]');if(b===tipFor)return;tipHide();if(!b||b.closest('.tip'))return;
  const shown=[...b.childNodes].some(n=>n.nodeType===3&&n.textContent.trim())||[...b.children].some(c=>c.tagName!=='svg'&&c.tagName!=='I'&&!c.classList.contains('stx')&&c.textContent.trim()&&getComputedStyle(c).visibility!=='hidden'&&getComputedStyle(c).display!=='none');
  const t=tipText(b);if(!t||(shown&&!b.matches('[data-tip],[title]')))return;if(shown&&t===b.textContent.trim())return;
- if(b.title){b.dataset.tip=b.title;b.removeAttribute('title')}tipFor=b;tipTimer=setTimeout(()=>{if(tipFor!==b||!document.contains(b))return;tipEl.textContent=t;tipEl.hidden=false;const r=b.getBoundingClientRect(),w=tipEl.offsetWidth,h=tipEl.offsetHeight;let x=Math.max(6,Math.min(innerWidth-w-6,r.left+r.width/2-w/2)),y=r.bottom+8;if(y+h>innerHeight-6)y=r.top-h-8;tipEl.style.left=x+'px';tipEl.style.top=y+'px'},450)},true);
+ if(b.title){b.dataset.tip=b.title;b.removeAttribute('title')}tipFor=b;tipTimer=setTimeout(()=>{if(tipFor!==b||!document.contains(b))return;tipEl.textContent=t;tipEl.hidden=false;const r=b.getBoundingClientRect(),w=tipEl.offsetWidth,h=tipEl.offsetHeight;let x=Math.max(6,Math.min(innerWidth-w-6,r.left+r.width/2-w/2)),y=r.bottom+8,wh=$('whole')?$('whole').getBoundingClientRect():null;if(y+h>innerHeight-6||(wh&&webTold!=='-'&&y+h>wh.top&&y<wh.bottom&&x+w>wh.left&&x<wh.right))y=r.top-h-8;tipEl.style.left=x+'px';tipEl.style.top=y+'px'},450)},true);
 document.addEventListener('mouseout',e=>{if(tipFor&&(!e.relatedTarget||!tipFor.contains(e.relatedTarget)))tipHide()},true);
 ['mousedown','keydown','scroll','blur'].forEach(k=>window.addEventListener(k,tipHide,true));
 /* 위 탭 줄: Orca 처럼 연 대화가 탭으로 남고, 탭마다 상태 아이콘과 닫기. 새 대화 화면이면 "새 대화" 탭이 잠깐 생김 */
@@ -1277,13 +1292,17 @@ $('ctadd').onclick=()=>post('cmd',{c:'new'});
 // ⌃Tab 은 글칸이 먼저 받아 메뉴까지 안 갈 수 있어 여기서도 처리함.
 document.addEventListener('keydown',e=>{if(e.key==='Tab'&&e.ctrlKey&&!e.metaKey&&!e.altKey){e.preventDefault();e.stopPropagation();key({n:e.shiftKey?'prev':'next',typing:false})}},true);
 /* 단축키(메뉴에서 옴). 옆 보기를 만지는 중이면 옆 보기 탭, 입력칸이나 대화면 위 대화 탭에 적용 */
-function shutPane(q,c){q.tabs.forEach(k=>{CLOSED.push({c,k});sideDrop(k)});q.tabs=[];q.on=null;drawPane()}
-function showTab(q,k){q.on=k;pview='view';if(isTool(k))toolOpened(k);drawPane()}
-async function key({n,typing}){if(!$('dlg').hidden)return;const q=paneOf(),c=pk(),inPane=!typing&&ZONE==='pane'&&!!q.on,ct=TABS;
+function shutTabs(q,c){q.tabs.forEach(k=>{CLOSED.push({c,k});sideDrop(k);webDrop(q,k)});q.tabs=[];q.on=null}
+function shutPane(q,c){if(q.side)CLOSED.push({c,k:q.side});if(q.low)CLOSED.push({c,k:'retto:term'});q.side=null;q.low=false;shutTabs(q,c);drawPane()}
+function showTab(q,k){q.on=k;q.front='main';pview='view';if(isTool(k))toolOpened(k);drawPane()}
+async function key({n,typing,web}){if(!$('dlg').hidden)return;if(web)ZONE='pane';const q=paneOf(),c=pk(),inPane=!typing&&ZONE==='pane'&&!!q.on,ct=TABS;
  // 이름을 쓰는 중이면 쓴 이름을 저장하고 나서 처리함.
  const nm=renaming&&document.querySelector('.nmin');if(nm)nm.dispatchEvent(new Event('blur'));
  if(n==='close'){if(!$('pal').hidden){pal(false);post('focusInput');return}if(!$('setp').hidden){post('setclose');return}
+  // 터미널이나 작업 도구를 만지는 중이면 그것부터 닫음.
+  if(!typing&&(ZONE==='low'||ZONE==='side')&&closeArea(ZONE)){if(!someOpen(q))post('focusInput');return}
   if(q.on){const k=q.on;if(dirty(k))post('focusPage');if(!await askClose(k))return;closeTab(k,q,c);if(!q.on)post('focusInput');return}
+  if(closeArea('side')||closeArea('low')){post('focusInput');return}
   if(C&&C.home&&ct.length){post('select',{id:ct[ct.length-1],all:true});return}
   // 막 닫은 탭에서 옆 탭으로 넘어가는 중이면 창까지 닫지 않음.
   if(C&&!C.home&&ct.length&&!ct.includes(C.id))return;
@@ -1292,14 +1311,14 @@ async function key({n,typing}){if(!$('dlg').hidden)return;const q=paneOf(),c=pk(
  if(!$('setp').hidden)return;
  if(n==='closeAll'){for(const k of [...q.tabs]){if(dirty(k))post('focusPage');if(!await askClose(k))return}shutPane(q,c);post('focusInput');return}
  if(n==='reopen'){for(let i=CLOSED.length-1;i>=0;i--){const x=CLOSED[i];if(x.k&&x.c!==c)continue;CLOSED.splice(i,1);if(x.k){openSide(x.k);return}if(S.items.some(y=>y.id===x.c)){post('select',{id:x.c,all:true});return}}return}
- if(n==='side'){if(q.on){const old=FOLDED[c]?FOLDED[c].tabs.filter(k=>!q.tabs.includes(k)):[];FOLDED[c]={tabs:[...old,...q.tabs],on:q.on};q.tabs=[];q.on=null;drawPane();post('focusInput')}else if(FOLDED[c]){const f=FOLDED[c];delete FOLDED[c];q.tabs=f.tabs;showTab(q,f.on)}else tool('files');return}
+ if(n==='side'){if(someOpen(q)){const f=FOLDED[c]||{tabs:[]},old=f.tabs.filter(k=>!q.tabs.includes(k));FOLDED[c]={tabs:[...old,...q.tabs],on:q.on||f.on||null,side:q.side,low:q.low,front:q.front,w:Object.assign({},f.w,q.w)};q.tabs=[];q.on=null;q.side=null;q.low=false;drawPane();post('focusInput')}else if(FOLDED[c]){const f=FOLDED[c];delete FOLDED[c];Object.assign(q,f);if(q.side)toolOpened(q.side);drawPane()}else tool('files');return}
  if(n==='next'||n==='prev'){const d=n==='next'?1:-1,l=inPane?q.tabs:ct,i=l.indexOf(inPane?q.on:c);if(l.length>1||(l.length&&i<0)){const k=l[i<0?(d>0?0:l.length-1):(i+d+l.length)%l.length];inPane?showTab(q,k):post('select',{id:k,all:true})}else if(!l.length)step(d);return}
  if(n.startsWith('tab')){const k=(inPane?q.tabs:ct)[+n.slice(3)-1];if(k)inPane?showTab(q,k):post('select',{id:k,all:true});return}
  if(n==='term'){post('focusPage');tool('term');return}
  if(n==='split'){post('focusPage');openSide('retto:split');return}
- if(n==='focusSide'){if(q.on){post('focusPage');focusSide(q.on)}return}
+ if(n==='focusSide'){const k=$('pmain').hidden?q.side||(q.low?'retto:term':null):q.on;if(k){post('focusPage');focusSide(k)}return}
  if(n==='focusMain'){ZONE='chat';post('focusInput');return}
- if(n==='rename'){if(C&&!C.home)post('cmd',{c:'rename'});return}
+ if(n==='rename'){if(web&&q.on&&isWeb(q.on)){post('webGo',{w:wid(q,q.on),v:'reload'});return}if(C&&!C.home)post('cmd',{c:'rename'});return}
  if(n==='save'){if(q.on&&canEdit(q.on))save(q.on,false);return}
  if(n==='findNext'){if($('fbar'))fbGo(1);else{post('focusPage');findBar(true)}}}
 // ⌘Enter: 대화 화면을 누른 뒤에도 입력칸 글을 바로 보냄(답하는 중이면 멈추고 바로). 옆 보기 편집기와 확인 창은 뺌.
@@ -1314,7 +1333,7 @@ document.addEventListener('keydown',e=>{if(e.key!=='Escape'||e.defaultPrevented|
 function sideDrop(k){const id=chatOf(k);if(id){delete SIDE[id];post('sideDrop',{id})}}
 let sideTold='';
 function tellSide(q){const on=q.on&&!$('pane').hidden?chatOf(q.on):'',all=q.tabs.map(chatOf).filter(Boolean),m=pk()+'|'+on+'|'+all.join();if(m===sideTold)return;sideTold=m;post('sideChat',{on,all})}
-function focusSide(k){const o=$('pbody'),s=SH[pk()];if(k==='retto:term'&&s){s.term.focus();return}const x=o&&o.querySelector('textarea,input,button');if(x)x.focus();else if(o){o.tabIndex=-1;o.focus()}ZONE='pane'}
+function focusSide(k){const ar=areaOf(k),o=ar==='side'?$('sbody'):$('pbody'),s=SH[pk()];if(ar==='low'){if(s)s.term.focus();ZONE='low';return}const x=o&&o.querySelector('textarea,input,button');if(x)x.focus();else if(o){o.tabIndex=-1;o.focus()}ZONE=ar==='side'?'side':'pane'}
 function drawSplit(c){const o=$('pbody'),open=paneOf().tabs.map(chatOf);o.innerHTML=`<div class="splitl"><h3>나란히 볼 대화</h3><button class="newc" data-sn>새 대화</button>${S.items.filter(x=>x.id!==c&&!open.includes(x.id)).map(x=>`<button data-so="${esc(x.id)}" title="${esc(x.t)}">${esc(x.t)}</button>`).join('')}</div>`;setTimeout(()=>{const b=o.querySelector('.newc');if(b&&paneOf().on==='retto:split'&&$('pal').hidden)b.focus()},0)}
 function openChatSide(id){const q=paneOf(),k='retto:chat:'+id,i=q.tabs.indexOf('retto:split');if(i>=0)q.tabs.splice(i,1);openSide(k);setTimeout(()=>{if(paneOf().on===k){post('focusPage');focusSide(k)}},0)}
 // 쓰던 글은 화면이 가장 새것. 앱이 보낸 초안은 처음 열 때만 씀.
@@ -1361,7 +1380,7 @@ $('pane').addEventListener('click',e=>{const t=e.target,so=t.closest('[data-so]'
  if(t.closest('.tb'))return;const tl=t.closest('.tl.can');if(tl){const i=tl.dataset.tool;openT.has(i)?openT.delete(i):openT.add(i);drawSide(id)}});
 /* 자체 검사용: 지금 대화의 터미널 */
 const term=()=>(SH[pk()]||{}).term;
-window.R={key,term,sideChat,sideLive,sideGone,list,chat,settings,prefs,findBar,toolRekey,toolStale:id=>{if(pk()!==id)return;const q=paneOf();if(q.on==='retto:git'&&!$('pane').hidden)post('git');else{const g=GIT[id];if(g)g.repos=null}},tool,termReady,termRefused,termOut,termEnd,termGone,termBusy,termInfo,gitInfo,gitDone,found,fileList,openAt,ask:d=>{askDlg(d.title,d.text,d.btns,false,d.hole||[],d.form).then(r=>post('answer',d.form?{id:d.id,n:r.n,v:r.v}:{id:d.id,n:r}))},paneFile,openSide,editPane:extra=>{const k=paneOf().on;if(!k||!canEdit(k))return 'no';pview='edit';if(extra)BUF[k]=(FILES[k].text||'')+extra;tellDirty();drawPane();return 'ok'},saveResult,fileChanged,saveAll:()=>{let blocked=false;Object.keys(BUF).filter(dirty).forEach(k=>{if(!save(k,false))blocked=true});if(blocked)post('saveBlocked')},dropUnsaved:()=>{Object.keys(BUF).forEach(k=>delete BUF[k]);CLASH.clear()},find:()=>pal(true),pal,palres:d=>{if($('pal').hidden||d.q!==$('palq').value)return;palRes=d;palAt=0;drawPal()},rename,nth,step,need,nums:b=>win.classList.toggle('num',!!b),side:w=>win.style.setProperty('--sw',w+'px'),bottom:()=>{follow=true;end()},live,time:t=>{win.dataset.t=t},shut:b=>{win.classList.toggle('shut',!!b);if(paneOf().tabs.length)setTimeout(layoutPane,480);drawList('drop')},dock:h=>document.documentElement.style.setProperty('--dock',h+'px')};
+window.R={webInfo,picked,notesSent,prInfo,cpInfo,filesRestored,where:()=>{const q=paneOf();return{tabs:q.tabs,on:q.on,side:q.side,low:q.low,notes:notesOf().length,shown:['pmain','pside','plow'].filter(i=>!$(i).hidden)}},key,term,sideChat,sideLive,sideGone,list,chat,settings,prefs,findBar,toolRekey,toolStale:id=>{if(pk()!==id)return;const q=paneOf();gitOf(id).pr=true;if(q.side==='retto:git'&&!$('pane').hidden)post('git');else{const g=GIT[id];if(g)g.repos=null;post('git')}},tool,termReady,termRefused,termOut,termEnd,termGone,termBusy,termInfo,gitInfo,gitDone,found,fileList,openAt,ask:d=>{askDlg(d.title,d.text,d.btns,false,d.hole||[],d.form).then(r=>post('answer',d.form?{id:d.id,n:r.n,v:r.v}:{id:d.id,n:r}))},paneFile,openSide,editPane:extra=>{const k=paneOf().on;if(!k||!canEdit(k))return 'no';pview='edit';if(extra)BUF[k]=(FILES[k].text||'')+extra;tellDirty();drawPane();return 'ok'},saveResult,fileChanged,saveAll:()=>{let blocked=false;Object.keys(BUF).filter(dirty).forEach(k=>{if(!save(k,false))blocked=true});if(blocked)post('saveBlocked')},dropUnsaved:()=>{Object.keys(BUF).forEach(k=>delete BUF[k]);CLASH.clear()},find:()=>pal(true),pal,palres:d=>{if($('pal').hidden||d.q!==$('palq').value)return;palRes=d;palAt=0;drawPal()},rename,nth,step,need,nums:b=>win.classList.toggle('num',!!b),side:w=>win.style.setProperty('--sw',w+'px'),bottom:()=>{follow=true;end()},live,time:t=>{win.dataset.t=t},shut:b=>{win.classList.toggle('shut',!!b);if(someOpen(paneOf()))setTimeout(layoutPane,480);drawList('drop')},dock:h=>document.documentElement.style.setProperty('--dock',h+'px')};
 post('ready');
 })();
 </script></html>
