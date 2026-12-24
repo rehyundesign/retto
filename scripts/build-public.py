@@ -29,6 +29,12 @@ def run(args, **kwargs):
     return result.stdout
 
 
+def sign_local(app, bundle_id):
+    # 기본 ad hoc 서명은 빌드마다 신원이 바뀌어 macOS 폴더 접근 허용이 풀림. 이 맥에서만 쓰는 앱은 번들 ID로 고정함.
+    run(['codesign', '--force', '--deep', '--sign', '-',
+         f'-r=designated => identifier "{bundle_id}"', app])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--app-only', action='store_true')
@@ -71,7 +77,7 @@ def main():
          '-module-cache-path', work / 'module-cache', '-target', 'arm64-apple-macos13.0',
          '-framework', 'AppKit', '-framework', 'ServiceManagement',
          *sorted((ROOT / 'macos/Sources').glob('*.swift')), '-o', binary])
-    run(['codesign', '--force', '--deep', '--sign', '-', app])
+    sign_local(app, info['CFBundleIdentifier'])
     run(['codesign', '--verify', '--deep', '--strict', app])
 
     def check(flag):
@@ -90,7 +96,11 @@ def main():
     if not args.app_only:
         stage = work / f'Retto {VERSION}'
         stage.mkdir()
-        shutil.copytree(app, stage / 'Retto.app')
+        public = stage / 'Retto.app'
+        shutil.copytree(app, public)
+        # 배포본은 다른 앱이 허용을 물려받지 못하게 기본 ad hoc 서명으로 되돌림.
+        run(['codesign', '--force', '--deep', '--sign', '-', public])
+        run(['codesign', '--verify', '--deep', '--strict', public])
         (stage / 'Applications').symlink_to('/Applications')
         (stage / '먼저-읽어주세요.txt').write_text(
             (ROOT / 'scripts/beta-readme.txt').read_text().replace('__VERSION__', VERSION))
@@ -117,7 +127,7 @@ def main():
             old = destination / 'Contents/Resources' / name
             if old.exists():
                 shutil.copy2(old, local / 'Contents/Resources' / name)
-        run(['codesign', '--force', '--deep', '--sign', '-', local])
+        sign_local(local, info['CFBundleIdentifier'])
         run(['codesign', '--verify', '--deep', '--strict', local])
         known = {str(destination / 'Contents/MacOS/Retto'),
                  str(ROOT / 'macos/build/Retto.app/Contents/MacOS/Retto')}
