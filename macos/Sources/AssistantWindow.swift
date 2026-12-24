@@ -93,6 +93,12 @@ enum AssistantPrefs {
         set { assistantDefaults.set(String(newValue.prefix(4000)), forKey: "assistantPref.instructions") }
     }
     /// 레포를 더 찾을 폴더(절대 경로).
+    /// "레포 추가"로 직접 고른 레포 폴더.
+    static var addedRepos: [String] {
+        get { assistantDefaults.stringArray(forKey: "assistantPref.addedRepos") ?? [] }
+        set { assistantDefaults.set(newValue, forKey: "assistantPref.addedRepos") }
+    }
+
     static var repoRoots: [String] {
         get { assistantDefaults.stringArray(forKey: "assistantPref.repoRoots") ?? [] }
         set { assistantDefaults.set(newValue, forKey: "assistantPref.repoRoots") }
@@ -1214,7 +1220,8 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         let roots = AssistantPrefs.repoRoots
         DispatchQueue.global(qos: .userInitiated).async {
             let login = currentGitHubLogin(searchPath: path)
-            let found = discoverPersonalRepos(owner: login, extraRoots: roots)
+            let mine = discoverPersonalRepos(owner: login, extraRoots: roots)
+            let found = mine + assistantAddedRepos(AssistantPrefs.addedRepos).filter { added in !mine.contains { $0.path == added.path } }
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 self.owner = login
@@ -1594,6 +1601,19 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
             case "usage": showUsage(spot: (message["r"] as? [NSNumber])?.map(\.doubleValue))
             case "dash": openRelayDashboard()
             case "closeWin": if !isAsking { window.performClose(nil) }
+            case "setmenu":
+                // 왼쪽 아래 설정 단추: 설정, 단축키와 도움말, 사용량.
+                let spot = (message["r"] as? [NSNumber])?.map(\.doubleValue)
+                let menu = NSMenu()
+                for (title, action) in [("설정", #selector(menuOpenSettings)), ("단축키와 도움말", #selector(menuOpenKeys)), ("사용량", #selector(menuOpenUsage))] {
+                    let item = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
+                    item.target = self
+                    item.representedObject = spot
+                }
+                let point = spot.flatMap { $0.count == 2 ? NSPoint(x: CGFloat($0[0]) * assistantScale, y: CGFloat($0[1]) * assistantScale + 4) : nil }
+                let local = point.map { web.isFlipped ? $0 : NSPoint(x: $0.x, y: web.bounds.height - $0.y) } ?? web.convert(window.mouseLocationOutsideOfEventStream, from: nil)
+                menu.popUp(positioning: nil, at: local, in: web)
+            case "addRepo": addRepo()
             case "sendNow":
                 // 대화 화면에서 누른 ⌘엔터: 입력칸 글을 보냄. 답하는 중이면 멈추고 바로.
                 guard !isAsking, !completion.isVisible else { return }
@@ -2043,7 +2063,43 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
             menu.addItem(.separator())
             add("레포 없음", "", none)
         }
+        do {
+            menu.addItem(.separator())
+            let item = menu.addItem(withTitle: "레포 추가…", action: #selector(addRepo), keyEquivalent: "")
+            item.target = self
+        }
         menu.popUp(positioning: nil, at: web.convert(window.mouseLocationOutsideOfEventStream, from: nil), in: web)
+    }
+
+    @objc private func menuOpenSettings() { openSettings() }
+    @objc private func menuOpenKeys() { receive(["a": "cmd", "c": "keys"]) }
+    @objc private func menuOpenUsage(_ sender: NSMenuItem) {
+        // 메뉴가 닫힌 뒤 띄워야 바깥 누르기로 바로 닫히지 않음.
+        let spot = sender.representedObject as? [Double]
+        DispatchQueue.main.async { [weak self] in self?.showUsage(spot: spot.map { [$0[0], $0[1] - 40] }) }
+    }
+
+    /// 레포 추가: 폴더를 골라 레포 목록에 넣음. 개인 레포가 아니어도 직접 고른 것은 고칠 수 있는 레포로 씀.
+    @objc private func addRepo() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = "추가"
+        panel.message = "레토에서 쓸 레포 폴더를 고르세요. git 레포여야 해요."
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard gitConfigURL(for: url) != nil else {
+            tell("git 레포가 아니에요", "\(url.path) 에서 git 레포를 찾지 못했어요. 레포 맨 위 폴더를 골라 주세요.")
+            return
+        }
+        if !AssistantPrefs.addedRepos.contains(url.path) { AssistantPrefs.addedRepos.append(url.path) }
+        // 새 대화에서 추가했으면 그 레포를 바로 고름.
+        if current == nil { draftRepoPath = url.path; draftWorkspace = nil }
+        loadContext(force: true) { [weak self] in
+            self?.updateChrome()
+            self?.pushList()
+            if self?.settingsOpen == true { self?.pushSettings() }
+        }
     }
 
     @objc private func setScope(_ sender: NSMenuItem) {
@@ -2953,6 +3009,8 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
             listRow("고칠 수 있는 레포", sub: "아래 폴더에서 두 단계 안쪽까지 찾은 내 레포", items: repoItems,
                     empty: contextFailed ? "GitHub 로그인을 확인하지 못해 찾지 못함" : contextLoaded ? "찾은 레포 없음" : "찾는 중", [("다시 찾기", "rescan")]),
             listRow("레포 찾는 폴더", items: rootItems, empty: "", [("폴더 더하기…", "rootAdd")]),
+            listRow("추가한 레포", items: AssistantPrefs.addedRepos.enumerated().map { ["t": $0.element.replacingOccurrences(of: home, with: "~"), "s": "직접 추가함", "x": "addedRemove:\($0.offset)"] },
+                    empty: "개인 레포가 아니어도 여기서 추가하면 레토가 고칠 수 있어요", [("레포 추가…", "addRepo")]),
             ["k": "text", "label": "브랜치 이름", "sub": "대화마다 따로 만듦. push 와 합치기는 직접",
              "text": "retto/<대화 제목>-<ID 4자>"],
             btnRow("작업 폴더 위치", text: store.root.appendingPathComponent("worktrees").path.replacingOccurrences(of: home, with: "~"),
@@ -3109,6 +3167,11 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
             panel.message = "레포를 찾을 폴더를 고르세요. 두 단계 안쪽까지 찾아요."
             guard panel.runModal() == .OK, let url = panel.url else { return }
             if !AssistantPrefs.repoRoots.contains(url.path) { AssistantPrefs.repoRoots.append(url.path) }
+            loadContext(force: true) { [weak self] in self?.pushSettings() }
+        case "addRepo": addRepo()
+        case "addedRemove":
+            guard let index = Int(arg), AssistantPrefs.addedRepos.indices.contains(index) else { return }
+            AssistantPrefs.addedRepos.remove(at: index)
             loadContext(force: true) { [weak self] in self?.pushSettings() }
         case "rootRemove":
             guard let index = Int(arg), AssistantPrefs.repoRoots.indices.contains(index) else { return }
@@ -3932,6 +3995,9 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
             menu.addItem(item)
         }
         menu.addItem(.separator())
+        let addItem = NSMenuItem(title: "레포 추가…", action: #selector(addRepo), keyEquivalent: "")
+        addItem.target = self
+        menu.addItem(addItem)
         let home = NSMenuItem(title: "레토 홈 폴더 열기", action: #selector(openCurrentFolder), keyEquivalent: "")
         home.target = self
         menu.addItem(home)

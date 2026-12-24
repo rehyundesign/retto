@@ -678,11 +678,13 @@ a.flink{color:inherit;text-decoration:underline;text-decoration-color:#B9A27C;te
 .wsadd svg{width:13px;height:13px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round}
 .wsl{margin-left:12px;padding-left:6px;border-left:1.5px solid #E5D8B8}
 
-/* 왼쪽 판: 청록 대신 연노랑 한 판. 목록 줄과 단추는 테두리 없이 색 대비로만 구분(2026-12-24 luxia 시안) */
-.win .side{background:#FFF6DF}
-/* 시간대 덮개(노을 주황, 밤 남색)는 연노랑 판에는 씌우지 않음 */
-.win[data-t] .side:before{background:none}
-.win .pad::before{box-shadow:none;background:#FFF6DF}
+/* 목록 제목은 보통 굵기. 왼쪽 아래는 설정 단추 하나(누르면 설정, 단축키와 도움말, 사용량) */
+.win #list .rowb .nm{font-weight:400}
+.win .base .lft{display:none}
+/* 밤에는 청록 위 묶음 이름을 밝게 */
+.win[data-t="밤"] .lhd>span,.win[data-t="밤"] #list .day,.win[data-t="밤"] .wsb,.win[data-t="밤"] .wsb svg,.win[data-t="밤"] .wsb em{color:#FFF6E3}
+/* 왼쪽 판: 청록 바탕과 발바닥 무늬 위에 크림색 판 없이 목록 줄을 바로 둠. 테두리 없이 색 대비로만 구분(2026-12-24 luxia) */
+.win .pad::before{box-shadow:none;background:transparent}
 .win #list .rowb{border:0;box-shadow:none;background:#FFFEFA}
 .win #list .rowb:hover{background:#FFFFFF}
 .win #list .rowb.on,.win #list .rowb.on:hover,.win #list .rowb:active{background:#F6DD9A;border:0}
@@ -944,7 +946,7 @@ col.addEventListener('click',e=>{const t=e.target,lv=$('live');
  const tl=t.closest('.tl.can');if(tl){const i=+tl.dataset.tool;openT.has(i)?openT.delete(i):openT.add(i);const f=follow;follow=false;chat(C);follow=f}});
 function flash(b){b.innerHTML=DONE;b.title='복사했어요';setTimeout(()=>{b.innerHTML=COPY;b.title='복사'},1300)}
 document.addEventListener('contextmenu',e=>{if(!String(getSelection()))e.preventDefault()});
-$('new').onclick=()=>post('new');$('tog').onclick=()=>post('toggle');$('set').onclick=()=>post('gear');
+$('new').onclick=()=>post('new');$('tog').onclick=()=>post('toggle');$('set').onclick=()=>{const r=$('set').getBoundingClientRect();post('cmd',{c:'setmenu',r:[r.left,r.bottom]})};
 $('sk').onclick=()=>pal(true);
 $('list').onkeydown=e=>{const d={ArrowDown:1,ArrowUp:-1}[e.key];if(!d)return;e.preventDefault();const b=[...document.querySelectorAll('.rowb')],n=b[b.indexOf(document.activeElement)+d];if(n)n.focus()};
 // 설정 페이지. 항목과 값은 앱이 보내고, 바꾸면 id 와 값만 돌려보냄.
