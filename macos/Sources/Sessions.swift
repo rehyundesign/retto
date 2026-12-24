@@ -759,6 +759,7 @@ final class CodexTranscriptStatusReader {
     private var cache: [String: CachedStatus] = [:]
     private let lifecycleIndex = CodexLifecycleIndex()
     func flush() { lifecycleIndex.flush() }
+    func stopSaving() { lifecycleIndex.stopSaving() }
     private(set) var unreadablePaths: Set<String> = []
     private var trackedPaths: Set<String> = []
     var connectionIssue: String? {
@@ -840,6 +841,7 @@ final class CodexLifecycleIndex {
     /// 인코딩과 파일 쓰기는 따로 돌림. stateQueue 에서 하면 상태를 묻는 메인 스레드가 그동안 멈춤.
     private let saveQueue = DispatchQueue(label: "retto.codex-lifecycle.save", qos: .utility, autoreleaseFrequency: .workItem)
     private var saveScheduled = false
+    private var savingStopped = false
 
     init() {
         let stored = (try? Data(contentsOf: storeURL))
@@ -896,7 +898,7 @@ final class CodexLifecycleIndex {
     /// 그 사이 앱이 꺼져도 잃는 것은 없음. 다음 실행 때 지난 위치부터 롤아웃을 다시 읽음.
     /// stateQueue 안에서만 부름.
     private func scheduleSave() {
-        guard !saveScheduled else { return }
+        guard !saveScheduled, !savingStopped else { return }
         saveScheduled = true
         saveQueue.asyncAfter(deadline: .now() + Self.saveDelay) { [weak self] in self?.saveIfNeeded() }
     }
@@ -912,6 +914,12 @@ final class CodexLifecycleIndex {
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         guard let data = try? JSONEncoder().encode(Store(entries: snapshot)) else { return }
         try? data.write(to: storeURL, options: .atomic)
+    }
+
+    /// 제거할 때 부름. 예약된 저장이 지운 폴더를 다시 만들지 않게, 쓰던 것만 끝내고 더는 쓰지 않음.
+    func stopSaving() {
+        stateQueue.sync { savingStopped = true; saveScheduled = false }
+        saveQueue.sync {}
     }
 
     /// 앱을 끄기 전에 모아 둔 변경을 씀.

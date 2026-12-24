@@ -43,7 +43,7 @@ def sign_local(app, bundle_id):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--app-only', action='store_true')
-    parser.add_argument('--keep-build', action='store_true', help='Keep isolated build directory (always retained).')
+    parser.add_argument('--keep-build', action='store_true', help='Keep the full build directory after --install.')
     parser.add_argument('--install', action='store_true')
     args = parser.parse_args()
     work = Path(tempfile.mkdtemp(prefix='retto-public-')).resolve()
@@ -155,6 +155,12 @@ def main():
                 os.replace(backup, destination)
             raise
         run(['open', '-a', destination])
+        if not args.keep_build:
+            # 임시 폴더의 앱도 macOS 앱 목록에 올라가 레토가 여러 개로 보임. 직전 설치본만 앱이 아닌 이름으로 남김.
+            shutil.rmtree(app)
+            shutil.rmtree(work / 'module-cache', ignore_errors=True)
+            if backup.exists():
+                os.replace(backup, work / 'Retto-before.bak')
     print(f'VERIFIED: {work}', flush=True)
 
 

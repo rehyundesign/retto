@@ -1810,6 +1810,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         isUninstalling = true
         stateMonitor?.stop()
         taskStatusDiagnostics.stop()
+        codexTranscriptStatusReader.stopSaving()
         panel.setFrameAutosaveName("")
 
         // 훅 등록·상태 파일·자동 실행. 실제 작업은 `--uninstall` 과 같은 코드를 쓴다.
