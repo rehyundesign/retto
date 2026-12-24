@@ -1101,13 +1101,12 @@ func codexDiscoveryTitles(index: [String: String], extra: [String: String]) -> [
 
 // MARK: - 미니챗 이름표
 
-/// 미니챗 이름표 글. Orca, VS Code 같은 앱 이름에 브랜치(모르면 폴더 이름)를 붙인다. Slack 은 보낸 사람 이름.
-/// 길이는 그리는 쪽이 폭에 맞춰 뒤를 줄인다. 앱 이름이 앞에 있어 줄여도 남는다.
-func petTagLabel(_ payload: StatePayload?, branch: (String) -> String?) -> String {
-    guard let payload else { return "Claude Code" }
+/// 미니챗 이름표의 앱 이름과 세부 정보. 세부 정보는 브랜치, 폴더 이름 또는 Slack 보낸 사람.
+func petTagLabel(_ payload: StatePayload?, branch: (String) -> String?) -> (app: String, detail: String) {
+    guard let payload else { return ("Claude Code", "") }
     if payload.source == "slack" {
         let sender = (payload.senderName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        return sender.isEmpty ? "Slack" : sender
+        return ("Slack", sender)
     }
     let codex = payload.source == "codex" || payload.client == "codex"
     let app: String
@@ -1115,9 +1114,9 @@ func petTagLabel(_ payload: StatePayload?, branch: (String) -> String?) -> Strin
     else if payload.client == "vscode" { app = "VS Code" }
     else if payload.client == "claude" { app = "Claude" }
     else { app = codex ? "Codex" : "Claude Code" }
-    guard let cwd = payload.cwd?.trimmingCharacters(in: .whitespacesAndNewlines), !cwd.isEmpty else { return app }
+    guard let cwd = payload.cwd?.trimmingCharacters(in: .whitespacesAndNewlines), !cwd.isEmpty else { return (app, "") }
     let place = branch(cwd) ?? URL(fileURLWithPath: cwd).lastPathComponent
-    return place.isEmpty ? app : "\(app), \(place)"
+    return (app, place)
 }
 
 /// 폴더가 속한 git 브랜치. 위로 올라가며 .git 을 찾고 HEAD 만 읽는다(git 을 실행하지 않음).

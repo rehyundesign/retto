@@ -82,6 +82,16 @@ func notificationTone(source: String?, state: PetState, fallback: StatusTone) ->
     return fallback
 }
 
+/// 가 시안의 색은 미니챗 이름표와 숫자 배지에 적용.
+func petNameTagColors(for tone: StatusTone) -> (background: NSColor, text: NSColor) {
+    switch tone.key {
+    case toneWorking.key: return (hexColor(0xA5C77F), hexColor(0x4E3B28))
+    case toneNeedsYou.key: return (hexColor(0xA9D5F5), hexColor(0x4E3B28))
+    case toneSlack.key: return (hexColor(0xCDB6E3), hexColor(0x4E3B28))
+    default: return (tone.background, tone.text)
+    }
+}
+
 struct Animation {
     let row: Int
     let frames: Int

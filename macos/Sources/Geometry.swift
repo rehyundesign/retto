@@ -225,9 +225,8 @@ func chromeTextDelta(for scale: CGFloat) -> CGFloat {
 /// 말풍선을 펼쳤을 때 본문에 더 주는 높이. 9.5pt 세 줄 + 여백.
 let ribbonBodyHeight: CGFloat = 44
 let ribbonExpandDelay: TimeInterval = 0.3
-/// 이름표 폭의 기준. 한글 이 글자 수만큼의 폭을 재서 상한으로 쓴다.
-/// 글자 수로 자르면 폭이 좁은 영문이 12자에서 억울하게 잘린다. 그래서 폭으로만 판단한다.
-let sectionLabelWidthSample = String(repeating: "가", count: 12)
+let nameTagSideInset: CGFloat = 18
+let nameTagBadgeGap: CGFloat = 16
 /// 이름표 높이 중 말풍선 안으로 들어가는 비율.
 let namePillOverlap: CGFloat = 0.45
 // 설정 키 접두사는 `RettoClaudePet` 그대로 둔다. 앱 이름은 Retto 로 바뀌었지만
@@ -240,9 +239,8 @@ let openTargetDefaultsKey = "RettoClaudePetOpenTarget"
 let typefaceDefaultsKey = "RettoClaudePetTypeface"
 let clickThroughNoticeDefaultsKey = "RettoClaudePetClickThroughNoticeSeen"
 let skinDefaultsKey = "RettoClaudePetSkin"
-// 배지 지름과 흰 테두리. 이름표 오른쪽 위 모서리에 살짝 겹쳐 앉는다.
-let attentionBadgeSide: CGFloat = 20
-/// 이름표와 배지가 같이 쓰는 흰 테두리 두께.
+// 말풍선 오른쪽 위에 놓이는 숫자 배지 지름.
+let attentionBadgeSide: CGFloat = 26
 func chromeStrokeWidth(_ scale: CGFloat) -> CGFloat { max(0.75, 1.1 * scale) }
 // 초소형은 35% 였는데 레토가 너무 작아 39% 로 올렸다. 말풍선 기준점(chromeScaleAnchor)은
 // 35% 에 그대로 두었으므로 다른 프리셋의 말풍선 크기는 변하지 않는다.
@@ -298,6 +296,12 @@ func attentionBadgeRect(ribbon: NSRect, scale: CGFloat) -> NSRect {
         width: side,
         height: side
     )
+}
+
+/// 배지가 없을 때도 같은 최대 폭을 사용해 이름표가 늘었다 줄었다 하지 않게 함.
+func petNameTagMaxWidth(ribbon: NSRect, scale: CGFloat) -> CGFloat {
+    let tagStart = ribbon.minX + nameTagSideInset * scale
+    return attentionBadgeRect(ribbon: ribbon, scale: scale).minX - tagStart - nameTagBadgeGap * scale
 }
 
 enum PetClickTarget {

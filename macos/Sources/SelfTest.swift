@@ -724,15 +724,17 @@ func runSelfTest() -> Int32 {
         && isSeen(updatedAtMs: 100, seenAtMs: 100)
         && !isSeen(updatedAtMs: 300, seenAtMs: 200)
         && !isSeen(updatedAtMs: 100, seenAtMs: nil)
-    // 이름표는 한글 12자 폭에서 접힌다. 폭이 좁은 영문은 12자를 넘어도 잘리지 않아야 한다.
-    let labelFont = NSFont(name: rettoHandwritingFontName, size: 16.5) ?? NSFont.boldSystemFont(ofSize: 16.5)
-    let labelAttributes: [NSAttributedString.Key: Any] = [.font: labelFont]
-    let labelBudgetWidth = (sectionLabelWidthSample as NSString).size(withAttributes: labelAttributes).width
-    func labelWidth(_ text: String) -> CGFloat { (text as NSString).size(withAttributes: labelAttributes).width }
-    let labelOK = sectionLabelWidthSample.count == 12
-        && labelWidth(sectionLabelWidthSample) <= labelBudgetWidth + 0.01
-        && labelWidth("session-title-abc") < labelBudgetWidth
-        && labelWidth("백오피스 조직별 화면 목업 다시 봐줘") > labelBudgetWidth
+    let labelOK = supportedScales.allSatisfy { scale in
+        let layout = petLayout(scale: scale)
+        let chromeScale = layout.chromeScale
+        let tagWidth = petNameTagMaxWidth(ribbon: layout.ribbonRect, scale: chromeScale)
+        let appFont = petFont(.system, size: 16.5 * chromeScale + layout.textDelta, bold: true)
+        let detailFont = petFont(.system, size: 15 * chromeScale + layout.textDelta)
+        let appWidth = ("VS Code" as NSString).size(withAttributes: [.font: appFont]).width
+        let detailWidth = ("\u{2002}fix/login-redirect" as NSString).size(withAttributes: [.font: detailFont]).width
+        return abs(tagWidth - (layout.ribbonRect.width - 74 * chromeScale)) < 0.01
+            && appWidth + detailWidth + 24 * chromeScale <= tagWidth
+    }
     // 세션 폴더 → 창 폴더 접기. 하위 폴더를 그대로 열면 새 창이 생기므로 조상으로 바꿔야 한다.
     let folderFixture = ["/a/planning", "/a/git-rehyundesign", "/a"]
     func deepestAncestor(_ path: String) -> String? {
@@ -861,11 +863,11 @@ func runSelfTest() -> Int32 {
     defer { try? FileManager.default.removeItem(at: branchRoot) }
     let petTagOK = gitBranchName(at: branchRoot.appendingPathComponent("repo/sub").path) == "rehyundesign/etc"
         && gitBranchName(at: branchRoot.appendingPathComponent("wt").path) == "retto/tag-test"
-        && petTagLabel(tagPayload(#"{"state":"working","client":"orca","cwd":"/x/etc"}"#)) { _ in "rehyundesign/etc" } == "Orca, rehyundesign/etc"
-        && petTagLabel(tagPayload(#"{"state":"working","client":"vscode","cwd":"/x/etc"}"#)) { _ in nil } == "VS Code, etc"
-        && petTagLabel(tagPayload(#"{"state":"waving","source":"slack","senderName":"민지"}"#)) { _ in nil } == "민지"
-        && petTagLabel(tagPayload(#"{"state":"waving","source":"slack"}"#)) { _ in nil } == "Slack"
-        && petTagLabel(tagPayload(#"{"state":"working","source":"codex"}"#)) { _ in nil } == "Codex"
+        && petTagLabel(tagPayload(#"{"state":"working","client":"orca","cwd":"/x/etc"}"#)) { _ in "rehyundesign/etc" } == ("Orca", "rehyundesign/etc")
+        && petTagLabel(tagPayload(#"{"state":"working","client":"vscode","cwd":"/x/etc"}"#)) { _ in nil } == ("VS Code", "etc")
+        && petTagLabel(tagPayload(#"{"state":"waving","source":"slack","senderName":" 민지 "}"#)) { _ in nil } == ("Slack", "민지")
+        && petTagLabel(tagPayload(#"{"state":"waving","source":"slack"}"#)) { _ in nil } == ("Slack", "")
+        && petTagLabel(tagPayload(#"{"state":"working","source":"codex"}"#)) { _ in nil } == ("Codex", "")
 
     let ok = petTagOK && sixFrameThinkingTimingOK && christmasOK && claudeRowOK && fallbackOK && cornerOK && lookingOK && sleepRowOK && displayOK && dozeOK && sleepOK && ancientOK && viewedOK && haloOK && assetOK && skinsOK && dragRunOK && behaviorsOK && statesOK && deepLinkOK && clientRoutingOK && codexMenuOK && integrationOK && setupOK && legacyOK && transcriptShapesOK && scalesOK && baselineOK && decoupledOK && fontOK && priorityOK && registryOK && titleOK && badgeLayoutOK && clickRoutingOK && gazeStatesOK && expandOK && lineBudgetOK && typefaceOK && textDeltaOK && independentChatOK && tonesOK && folderFoldOK && labelOK && doneStaysOK && bubbleShapeOK && seenOK && staleOK && personalV2LayoutOK && codexTitleRefreshOK && codexCompletionRefreshOK && codexStateReconciliationOK && rolloutDiscoveryPayloadOK && unnamedTitleOK && orcaOK && orcaChatStatusOK
     print("{\"ok\":\(ok),\"petTag\":\(petTagOK),\"asset\":\"\(Int(image.size.width))x\(Int(image.size.height))\",\"skins\":\(PetSkin.selectableCases.count),\"skinsOK\":\(skinsOK),\"christmasEffects\":\(christmasOK),\"dragRun\":\(dragRunOK),\"canJoinAllSpaces\":\(behaviorsOK),\"states\":\(animationCatalog.count),\"deepLink\":\(deepLinkOK),\"clientRouting\":\(clientRoutingOK),\"codexMenu\":\(codexMenuOK),\"integration\":\(integrationOK),\"setup\":\(setupOK),\"legacy\":\(legacyOK),\"transcriptShapes\":\(transcriptShapesOK),\"sizePresets\":\(supportedScales.count),\"baselineLayout\":\(baselineOK),\"scaleDecoupled\":\(decoupledOK),\"badgePlacement\":\(badgeLayoutOK),\"ribbonExpand\":\(expandOK),\"lineBudget\":\(lineBudgetOK),\"typefaces\":\(PetTypeface.allCases.count),\"typefaceOK\":\(typefaceOK),\"textDelta\":\(textDeltaOK),\"independentChat\":\(independentChatOK),\"tones\":\(tonesOK),\"folderFold\":\(folderFoldOK),\"doneStays\":\(doneStaysOK),\"bubbleShape\":\(bubbleShapeOK),\"seenRule\":\(seenOK),\"staleWorking\":\(staleOK),\"headroomClean\":\(haloOK),\"viewedElsewhere\":\(viewedOK),\"ancientNews\":\(ancientOK),\"sleeps\":\(sleepOK),\"sleepRow\":\(sleepRow),\"dozes\":\(dozeOK),\"displayState\":\(displayOK),\"seenByLooking\":\(lookingOK),\"corners\":\(cornerOK),\"appFallback\":\(fallbackOK),\"haloRows\":\(halo.rows),\"haloDeepest\":\(halo.deepest),\"haloFaint\":\(haloFaintPixels),\"claudeRow\":\(claudeRowOK),\"font\":\"\(rettoHandwritingFontName)\",\"fontLoaded\":\(fontOK),\"multiSession\":\(registryOK),\"sessionTitleFallback\":\(titleOK),\"prioritySelection\":\(priorityOK),\"badgeLayout\":\(badgeLayoutOK),\"clickRouting\":\(clickRoutingOK),\"sleepRowOK\":\(sleepRowOK),\"assetOK\":\(assetOK),\"statesOK\":\(statesOK),\"scales\":\(scalesOK),\"gazeStates\":\(gazeStatesOK),\"label\":\(labelOK),\"personalV2Layout\":\(personalV2LayoutOK),\"codexTitleRefresh\":\(codexTitleRefreshOK),\"codexCompletionRefresh\":\(codexCompletionRefreshOK),\"codexStateReconciliation\":\(codexStateReconciliationOK),\"rolloutDiscoveryPayload\":\(rolloutDiscoveryPayloadOK),\"sixFrameThinkingTiming\":\(sixFrameThinkingTimingOK),\"unnamedTitle\":\(unnamedTitleOK),\"orca\":\(orcaOK),\"orcaChatStatus\":\(orcaChatStatusOK)}")
@@ -877,9 +879,14 @@ func renderPreview(to path: String, skin: PetSkin = .classic, chatFonts: Bool = 
     registerRettoFont()
     guard let imageURL = Bundle.main.url(forResource: skin.resourceName, withExtension: "webp"),
           let spriteSheet = NSImage(contentsOf: imageURL) else { return 1 }
-    let scales: [CGFloat] = chatFonts ? [0.5, 0.5, 0.5, 0.5] : [0.39, 0.5, 0.65, 1.0, 1.4]
+    let scales: [CGFloat] = chatFonts ? [0.5, 0.5, 0.5, 0.5] : [0.39, 0.5, 0.65, 0.8, 1.0, 1.4]
     // 칸마다 다른 상태로 그려 색 넷이 한 장에서 비교되게 한다.
-    let previewStates = ["idle", "running", "waiting", "sleeping", "failed"]
+    let previewStates = ["idle", "running", "waiting", "waving", "sleeping", "failed"]
+    let nameTagFixtures = [
+        "running": ["client": "orca", "cwd": "/preview/layout-preview"],
+        "waiting": ["client": "vscode", "cwd": "/preview/fix-login-redirect"],
+        "waving": ["source": "slack", "senderName": "민지"]
+    ]
     // 배지 모서리 네 곳을 한 장에서 다 보이게 돌려 쓴다.
     let gap: CGFloat = 24
     // 마지막 칸은 말풍선을 펼친 모습으로 그린다.
@@ -913,11 +920,23 @@ func renderPreview(to path: String, skin: PetSkin = .classic, chatFonts: Bool = 
             view.chatFontSize = ChatFontSize.allCases[index]
             view.typeface = bandIndex == 0 ? .handwriting : .system
         }
-        let petState = chatFonts ? "waiting" : previewStates[min(index, previewStates.count - 1)]
+        let petState = chatFonts ? "waiting" : previewStates[index]
         let body = "그 파란 숫자의 정체를 코드에서 확인하고 맞췄어. Claude Code 확장이 세션 목록 뷰에 붙이는 배지고, 기준 상태는 waiting_input 이야. 권한 요청만이 아니라 턴이 끝나 답을 기다리는 상태까지 포함해."
-        let fixture = "{\"state\":\"\(petState)\",\"sessionId\":\"preview\",\"projectName\":\"platform-web-next\",\"displayTitle\":\"백오피스 조직별 화면 목업 다시 봐줘\",\"lastAssistantMessage\":\"\(body)\"}".data(using: .utf8)!
-        guard let payload = try? JSONDecoder().decode(StatePayload.self, from: fixture) else { continue }
-        view.apply(payload, sessionCount: 3, attentionCount: 2, attentionState: .waiting, isPinned: true)
+        var fixture = ["state": petState, "sessionId": "preview", "projectName": "platform-web-next",
+                       "displayTitle": "백오피스 조직별 화면 목업 다시 봐줘", "lastAssistantMessage": body]
+        if chatFonts {
+            fixture["client"] = "vscode"
+            fixture["cwd"] = "/preview/fix-login-redirect-when-session-is-restored"
+        } else if let nameTagFixture = nameTagFixtures[petState] {
+            fixture.merge(nameTagFixture) { _, preview in preview }
+        }
+        guard let data = try? JSONSerialization.data(withJSONObject: fixture),
+              let payload = try? JSONDecoder().decode(StatePayload.self, from: data) else { continue }
+        let inputCount = petState == "waiting" ? (chatFonts && index == 3 ? 120 : 2) : 0
+        let attentionCount = petState == "waving" ? 1 : inputCount
+        view.apply(payload, sessionCount: 3, attentionCount: attentionCount,
+                   attentionState: attentionCount > 0 ? payload.petState : nil, attentionSource: payload.source,
+                   inputCount: inputCount, isPinned: true)
         view.setExpandedForPreview(expandedFlags[index])
         view.settleAnimations()
         if skin == .christmas { view.setChristmasTimeForPreview(0.37) }

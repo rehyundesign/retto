@@ -1342,49 +1342,34 @@ final class RettoView: NSView {
         let alpha = badgeAppearProgress
 
         var rect = attentionBadgeRect(ribbon: ribbon, scale: scale)
-        if inputCount > 0 {
-            let width = 65 * scale
-            rect.origin.x -= width - rect.width
-            rect.size.width = width
-        }
         badgeFrame = rect.insetBy(dx: -2, dy: -2)
         rect = rect.insetBy(dx: rect.width * (1 - visualScale) / 2, dy: rect.height * (1 - visualScale) / 2)
 
-        let ringWidth = chromeStrokeWidth(scale)
-        let ring = NSBezierPath(roundedRect: rect.insetBy(dx: -ringWidth, dy: -ringWidth), xRadius: rect.height / 2, yRadius: rect.height / 2)
-        NSGraphicsContext.saveGraphicsState()
-        let shadow = NSShadow()
-        shadow.shadowColor = NSColor.black.withAlphaComponent(0.18 * alpha)
-        shadow.shadowBlurRadius = 4 * scale
-        shadow.shadowOffset = NSSize(width: 0, height: -1 * scale)
-        shadow.set()
-        NSColor.white.withAlphaComponent(0.96 * alpha).setFill()
-        ring.fill()
-        NSGraphicsContext.restoreGraphicsState()
-
-        let circle = NSBezierPath(roundedRect: rect, xRadius: rect.height / 2, yRadius: rect.height / 2)
+        let circle = NSBezierPath(ovalIn: rect)
         let badgeTone = notificationTone(source: attentionSource, state: attentionState ?? .waving,
                                          fallback: attentionState == .waiting ? toneNeedsYou : toneDone)
-        badgeTone.background.withAlphaComponent(0.97 * alpha).setFill()
+        let colors = petNameTagColors(for: badgeTone)
+        colors.background.withAlphaComponent(0.97 * alpha).setFill()
         circle.fill()
         if isBadgePressed {
             NSColor.black.withAlphaComponent(0.12 * alpha).setFill()
             circle.fill()
         }
 
-        let attributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont(name: "AvenirNext-DemiBold", size: 12 * scale * visualScale) ?? NSFont.boldSystemFont(ofSize: 12 * scale * visualScale),
-            .foregroundColor: badgeTone.text.withAlphaComponent(alpha)
-        ]
         let count = inputCount > 0 ? inputCount : attentionCount
-        let number = count > 99 ? "99+" : "\(count)"
-        let label = inputCount > 0 ? "입력 \(number)" : (count > 9 ? "9+" : number)
+        let label = count > 99 ? "99+" : "\(count)"
+        let fontSize = (count > 99 ? 10.5 : 12) * scale * visualScale
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: NSFont(name: "AvenirNext-DemiBold", size: fontSize) ?? NSFont.boldSystemFont(ofSize: fontSize),
+            .foregroundColor: colors.text.withAlphaComponent(alpha)
+        ]
         let size = label.size(withAttributes: attributes)
         label.draw(at: NSPoint(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2), withAttributes: attributes)
     }
 
     private func drawStatusRibbon(_ animation: Animation, layout: PetLayout) {
-        let tone = notificationTone(source: payload?.source, state: state, fallback: animation.tone)
+        let statusTone = notificationTone(source: payload?.source, state: state, fallback: animation.tone)
+        let nameColors = petNameTagColors(for: statusTone)
         let scale = layout.chromeScale
         let textDelta = layout.textDelta
         let ribbonRect = layout.ribbonRect
@@ -1405,28 +1390,36 @@ final class RettoView: NSView {
         ribbon.lineWidth = chromeStrokeWidth(scale) * 0.8
         ribbon.stroke()
 
-        // 동물의 숲 이름표. 말풍선 왼쪽 위 모서리에 반쯤 걸치고, 색이 지금 상태를 말한다.
+        // 이름표는 말풍선 왼쪽 위에서 상태를 색으로 표시.
         let nameStyle = NSMutableParagraphStyle()
         nameStyle.lineBreakMode = .byTruncatingTail
-        // 이름표 글자색은 배경 밝기로 정한다. 진행 중의 노란 주황 위에서는 흰 글자가 읽히지 않는다.
         let nameAttributes: [NSAttributedString.Key: Any] = [
-            // 이름표는 본문과 같은 글꼴, 크기만 1.5pt 작게.
             .font: petFont(typeface, size: 16.5 * scale + textDelta, bold: true),
-            .foregroundColor: tone.text,
+            .foregroundColor: nameColors.text,
             .paragraphStyle: nameStyle
         ]
         let namePadding = 12 * scale
         let nameHeight = 28 * scale
-        // 한글 12자 폭이 상한이다. 영문처럼 좁은 글자는 12자를 넘어도 이 폭까지는 다 보인다.
-        let labelBudget = (sectionLabelWidthSample as NSString).size(withAttributes: nameAttributes).width
-        // 오른쪽 배지와 부딧치지 않는 선까지만 허용한다.
-        let badgeGuard = ribbonRect.width - 14 * scale - ((inputCount > 0 ? 65 : attentionBadgeSide) + 14) * scale - 10 * scale
-        let nameTextBudget = min(labelBudget, max(40 * scale, badgeGuard - namePadding * 2))
-        let name = fittedSingleLine(sectionLabel(), maxWidth: nameTextBudget, attributes: nameAttributes)
-        let nameWidth = name.size(withAttributes: nameAttributes).width + namePadding * 2
+        let nameTextBudget = petNameTagMaxWidth(ribbon: ribbonRect, scale: scale) - namePadding * 2
+        let label = petTagLabel(payload) { [weak self] cwd in self?.cachedBranch(cwd) }
+        let appName = fittedSingleLine(label.app, maxWidth: nameTextBudget, attributes: nameAttributes)
+        let name = NSMutableAttributedString(string: appName as String, attributes: nameAttributes)
+        if !label.detail.isEmpty {
+            var detailAttributes = nameAttributes
+            detailAttributes[.font] = petFont(typeface, size: 15 * scale + textDelta)
+            let gap = "\u{2002}"
+            let detailBudget = nameTextBudget - name.size().width - (gap as NSString).size(withAttributes: detailAttributes).width
+            let ellipsisWidth = ("…" as NSString).size(withAttributes: detailAttributes).width
+            if detailBudget >= ellipsisWidth {
+                let detail = fittedSingleLine(label.detail, maxWidth: detailBudget, attributes: detailAttributes)
+                name.append(NSAttributedString(string: gap + (detail as String), attributes: detailAttributes))
+            }
+        }
+        let nameSize = name.size()
+        let nameWidth = nameSize.width + namePadding * 2
         // 말풍선 위로 솟되 아래쪽 절반 가까이가 말풍선 안으로 들어가 한 덩어리로 붙어 보이게 한다.
         let nameRect = NSRect(
-            x: ribbonRect.minX + 14 * scale,
+            x: ribbonRect.minX + nameTagSideInset * scale,
             y: ribbonRect.maxY - nameHeight * namePillOverlap,
             width: nameWidth,
             height: nameHeight
@@ -1440,7 +1433,7 @@ final class RettoView: NSView {
         nameShadow.shadowOffset = NSSize(width: 0, height: -1 * scale)
         nameShadow.set()
         NSGraphicsContext.current?.cgContext.beginTransparencyLayer(auxiliaryInfo: nil)
-        tone.background.withAlphaComponent(0.97).setFill()
+        nameColors.background.withAlphaComponent(0.97).setFill()
         NSBezierPath(roundedRect: nameRect, xRadius: nameHeight / 2, yRadius: nameHeight / 2).fill()
         catEarPath(on: nameRect).fill()
         NSGraphicsContext.current?.cgContext.endTransparencyLayer()
@@ -1452,7 +1445,6 @@ final class RettoView: NSView {
             badgeFrame = .zero
         }
 
-        let nameSize = name.size(withAttributes: nameAttributes)
         // 손글씨는 글자 위쪽 여백이 넓게 잡혀 있어 가운데 정렬만 하면 위가 더 비어 보인다. 2pt 올려 맞춘다.
         // 기본 서체에는 그 여백이 없다. 같은 보정을 하면 반대로 글자가 위로 떠 버린다.
         let nameNudge = typeface == .handwriting ? 2 * scale : 0
@@ -1462,8 +1454,7 @@ final class RettoView: NSView {
                 y: nameRect.midY - nameSize.height / 2 + nameNudge,
                 width: nameRect.width - namePadding * 2,
                 height: nameSize.height
-            ),
-            withAttributes: nameAttributes
+            )
         )
         // 나머지 공간은 전부 멘트에 준다. 펼치면 아래로 더 자라고 그만큼 더 읽힌다.
         let messageAttributes = messageAttributes(scale: scale, textDelta: textDelta)
@@ -1526,11 +1517,6 @@ final class RettoView: NSView {
             caret.fill()
         }
 
-    }
-
-    /// 이름표 글: 앱 이름과 브랜치(모르면 폴더 이름). Slack 은 보낸 사람.
-    private func sectionLabel() -> String {
-        petTagLabel(payload) { [weak self] cwd in self?.cachedBranch(cwd) }
     }
 
     /// 브랜치는 그리기마다 읽지 않고 10초 동안 다시 쓴다.
