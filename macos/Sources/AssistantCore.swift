@@ -25,6 +25,21 @@
 
 import AppKit
 import Foundation
+
+/// 대화 창 설정과 쓰다 만 글. 자체 검사는 완성된 앱으로도 돌아, 실제 설정을 덮지 않게 메모리에만 둠.
+let assistantDefaults: UserDefaults = CommandLine.arguments.contains { $0.hasPrefix("--self-test-assistant") }
+    ? AssistantMemoryDefaults() : .standard
+
+private final class AssistantMemoryDefaults: UserDefaults {
+    private var values: [String: Any] = [:]
+    override func object(forKey name: String) -> Any? { values[name] }
+    override func string(forKey name: String) -> String? { values[name] as? String }
+    override func stringArray(forKey name: String) -> [String]? { values[name] as? [String] }
+    override func double(forKey name: String) -> Double { values[name] as? Double ?? 0 }
+    override func set(_ value: Any?, forKey name: String) { values[name] = value }
+    override func set(_ value: Double, forKey name: String) { values[name] = value }
+    override func removeObject(forKey name: String) { values[name] = nil }
+}
 import Security
 
 enum AssistantEngine: String, Codable, CaseIterable {
@@ -52,6 +67,8 @@ struct AssistantEntry: Codable, Equatable {
     var detail: String? = nil
     /// 작업과 결과를 잇는 ID. Claude 는 도구 여러 개를 한꺼번에 부르고 결과를 나중에 몰아서 보낸다.
     var toolId: String? = nil
+    /// 다시 받기, 고쳐 보내기 표시. 화면은 이 줄 앞의 마지막 내 말과 그 답을 감추고 새 답으로 바꿈.
+    var rewind: Bool? = nil
 }
 
 struct AssistantConversation: Codable, Equatable {
@@ -68,6 +85,10 @@ struct AssistantConversation: Codable, Equatable {
     /// 마지막 답 기준 대화 길이(토큰)와 모델 한도.
     var contextUsed: Int? = nil
     var contextWindow: Int? = nil
+    /// 목록 맨 위 "고정" 묶음에 둠.
+    var pinned: Bool? = nil
+    /// 고정한 때. 고정 묶음 안 순서(끌어서 바꿈).
+    var pinnedAt: Double? = nil
     /// 이 대화가 레포를 고칠 때 쓰는 브랜치. 첫 실행 때 제목으로 정하고 바꾸지 않는다.
     var branch: String? = nil
     /// luxia 가 고른 레포 폴더. 비면 자동(AI 가 대화 내용으로 고름).
@@ -285,17 +306,154 @@ enum AssistantSettings {
     private static func key(_ engine: AssistantEngine) -> String { "assistantAuth.\(engine.rawValue)" }
 
     static func auth(_ engine: AssistantEngine) -> AssistantAuth {
-        AssistantAuth(rawValue: UserDefaults.standard.string(forKey: key(engine)) ?? "") ?? .subscription
+        AssistantAuth(rawValue: assistantDefaults.string(forKey: key(engine)) ?? "") ?? .subscription
     }
 
     static func setAuth(_ auth: AssistantAuth, for engine: AssistantEngine) {
-        UserDefaults.standard.set(auth.rawValue, forKey: key(engine))
+        assistantDefaults.set(auth.rawValue, forKey: key(engine))
     }
 
     static var defaultEngine: AssistantEngine {
-        get { AssistantEngine(rawValue: UserDefaults.standard.string(forKey: "assistantEngine") ?? "") ?? .claude }
-        set { UserDefaults.standard.set(newValue.rawValue, forKey: "assistantEngine") }
+        get { AssistantEngine(rawValue: assistantDefaults.string(forKey: "assistantEngine") ?? "") ?? .claude }
+        set { assistantDefaults.set(newValue.rawValue, forKey: "assistantEngine") }
     }
+}
+
+// MARK: - 중계 서버(sub2api 등)
+
+/// Claude, Codex 설정 파일에 적힌 중계 서버. token 은 화면에 보이지 않고 사용량 조회에만 씀.
+struct AssistantRelay: Equatable {
+    var engine: AssistantEngine
+    var base: URL
+    var token: String?
+    var host: String { base.host ?? base.absoluteString }
+    /// 대시보드 주소. https 와 host, 포트만 씀.
+    var dashboardURL: URL {
+        var parts = URLComponents()
+        parts.scheme = "https"
+        parts.host = base.host
+        parts.port = base.port
+        return parts.url ?? base
+    }
+    /// sub2api 의 사용량 조회 주소. base 가 /v1 로 끝나면 그 뒤에 /usage.
+    var usageURL: URL {
+        base.path.hasSuffix("/v1") ? base.appendingPathComponent("usage") : base.appendingPathComponent("v1/usage")
+    }
+}
+
+/// ~/.claude/settings.json 의 env.ANTHROPIC_BASE_URL 과 ~/.codex/config.toml 의 model_provider 를 읽음.
+func assistantRelays(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> [AssistantRelay] {
+    var relays: [AssistantRelay] = []
+    if let data = try? Data(contentsOf: home.appendingPathComponent(".claude/settings.json")),
+       let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+       let env = object["env"] as? [String: Any],
+       let raw = env["ANTHROPIC_BASE_URL"] as? String, let base = URL(string: raw), base.host != nil {
+        let token = (env["ANTHROPIC_AUTH_TOKEN"] as? String) ?? (env["ANTHROPIC_API_KEY"] as? String)
+        relays.append(AssistantRelay(engine: .claude, base: base, token: token))
+    }
+    if let text = try? String(contentsOf: home.appendingPathComponent(".codex/config.toml"), encoding: .utf8) {
+        func value(_ line: Substring) -> String {
+            let raw = line.split(separator: "=", maxSplits: 1).last.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
+            return raw.trimmingCharacters(in: CharacterSet(charactersIn: "\""))
+        }
+        var provider: String?
+        var section = ""
+        var fields: [String: [String: String]] = [:]
+        for line in text.split(whereSeparator: \.isNewline) {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("[") { section = trimmed; continue }
+            guard let key = trimmed.split(separator: "=", maxSplits: 1).first?.trimmingCharacters(in: .whitespaces), trimmed.contains("=") else { continue }
+            if section.isEmpty && key == "model_provider" { provider = value(Substring(trimmed)) }
+            if section.hasPrefix("[model_providers.") {
+                let name = String(section.dropFirst("[model_providers.".count).dropLast()).trimmingCharacters(in: CharacterSet(charactersIn: "\""))
+                fields[name, default: [:]][key] = value(Substring(trimmed))
+            }
+        }
+        if let provider, let entry = fields[provider], let raw = entry["base_url"], let base = URL(string: raw), base.host != nil {
+            var token = entry["experimental_bearer_token"]
+            if token == nil, let name = entry["env_key"] { token = ProcessInfo.processInfo.environment[name] }
+            relays.append(AssistantRelay(engine: .codex, base: base, token: token))
+        }
+    }
+    return relays
+}
+
+/// sub2api /v1/usage 응답을 사용량 창에 그릴 값으로 바꿈. 모르는 모양이면 nil.
+/// limits: 키나 구독에 걸린 금액 창(이름, 쓴 돈, 한도). today: 오늘 금액, 토큰, 요청. total: 누적 금액. rest: 잔액이나 남은 한도.
+func assistantRelayUsageInfo(_ data: Data) -> [String: Any]? {
+    guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+    func number(_ value: Any?) -> Double? { (value as? NSNumber)?.doubleValue }
+    var info: [String: Any] = [:]
+    var limits: [[String: Any]] = []
+    if let subscription = object["subscription"] as? [String: Any] {
+        for (label, used, limit) in [("하루 한도", "daily_usage_usd", "daily_limit_usd"), ("한 주 한도", "weekly_usage_usd", "weekly_limit_usd"), ("한 달 한도", "monthly_usage_usd", "monthly_limit_usd")] {
+            if let u = number(subscription[used]), let l = number(subscription[limit]), l > 0 { limits.append(["t": label, "u": u, "l": l]) }
+        }
+    }
+    if let windows = object["rate_limits"] as? [[String: Any]] {
+        for window in windows {
+            if let name = window["window"] as? String, let u = number(window["used"]), let l = number(window["limit"]), l > 0 {
+                limits.append(["t": (["5h": "5시간", "1d": "하루", "7d": "7일"][name] ?? name) + " 한도", "u": u, "l": l])
+            }
+        }
+    }
+    if !limits.isEmpty { info["limits"] = limits }
+    if let usage = object["usage"] as? [String: Any] {
+        if let today = usage["today"] as? [String: Any] {
+            var t: [String: Any] = [:]
+            if let cost = number(today["actual_cost"]) ?? number(today["cost"]) { t["cost"] = cost }
+            if let tokens = number(today["total_tokens"]) { t["tokens"] = tokens }
+            if let requests = number(today["requests"]) { t["req"] = requests }
+            if !t.isEmpty { info["today"] = t }
+        }
+        if let total = usage["total"] as? [String: Any], let cost = number(total["actual_cost"]) ?? number(total["cost"]) { info["total"] = cost }
+    }
+    if let quota = object["quota"] as? [String: Any], let remaining = number(quota["remaining"]) {
+        info["rest"] = ["t": "남은 한도", "v": remaining]
+    } else if let balance = number(object["balance"]) ?? number(object["remaining"]) {
+        info["rest"] = ["t": "잔액", "v": balance]
+    }
+    return info.isEmpty ? nil : info
+}
+
+/// sub2api /v1/usage 응답을 화면 줄로 바꿈. 모르는 모양이면 빈 목록.
+func assistantRelayUsageLines(_ data: Data) -> [String] {
+    guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return [] }
+    func number(_ value: Any?) -> Double? { (value as? NSNumber)?.doubleValue }
+    func money(_ value: Double) -> String { String(format: "$%.2f", value) }
+    func tokens(_ value: Double) -> String { value >= 1_000_000 ? String(format: "%.1fM", value / 1_000_000) : value >= 1000 ? String(format: "%.0fk", value / 1000) : String(Int(value)) }
+    var lines: [String] = []
+    if let usage = object["usage"] as? [String: Any] {
+        if let today = usage["today"] as? [String: Any] {
+            var parts: [String] = []
+            if let total = number(today["total_tokens"]) { parts.append("토큰 " + tokens(total)) }
+            if let cost = number(today["actual_cost"]) ?? number(today["cost"]) { parts.append(money(cost)) }
+            if let requests = number(today["requests"]) { parts.append("요청 \(Int(requests))번") }
+            if !parts.isEmpty { lines.append("오늘: " + parts.joined(separator: ", ")) }
+        }
+        if let total = usage["total"] as? [String: Any], let cost = number(total["actual_cost"]) ?? number(total["cost"]) {
+            lines.append("누적: " + money(cost))
+        }
+    }
+    if let subscription = object["subscription"] as? [String: Any] {
+        for (label, used, limit) in [("하루", "daily_usage_usd", "daily_limit_usd"), ("한 주", "weekly_usage_usd", "weekly_limit_usd"), ("한 달", "monthly_usage_usd", "monthly_limit_usd")] {
+            if let u = number(subscription[used]), let l = number(subscription[limit]), l > 0 { lines.append("\(label) 한도: \(money(u)) / \(money(l))") }
+        }
+    }
+    if let limits = object["rate_limits"] as? [[String: Any]] {
+        for limit in limits {
+            if let window = limit["window"] as? String, let used = number(limit["used"]), let max = number(limit["limit"]), max > 0 {
+                let name = ["5h": "5시간", "1d": "하루", "7d": "7일"][window] ?? window
+                lines.append("\(name) 한도: \(money(used)) / \(money(max))")
+            }
+        }
+    }
+    if let quota = object["quota"] as? [String: Any], let remaining = number(quota["remaining"]) {
+        lines.append("남은 한도: " + money(remaining))
+    } else if let balance = number(object["balance"]) ?? number(object["remaining"]) {
+        lines.append("잔액: " + money(balance))
+    }
+    return lines
 }
 
 // MARK: - 개인 레포 찾기
@@ -472,6 +630,16 @@ let assistantBlockedCommands = [
     "gh repo create", "gh repo delete", "gh repo edit", "gh release create", "gh release delete", "gh release edit",
     "gh api -X", "gh api --method", "gh gist create", "gh workflow run", "gh secret", "gh label",
 ]
+
+/// 읽기만 설정일 때 Claude 에 여는 셸 명령. 읽기만 하는 것.
+/// 쓰기나 다른 명령 실행이 되는 옵션이 있는 명령은 넣지 않음(예: git log --output, find -delete, rg --pre, git branch -D).
+/// 파일 읽기와 찾기는 셸 대신 Read, Grep, Glob 도구로 함.
+/// gh 는 통째로 열면 repo clone, release download 처럼 파일을 만드는 명령까지 통과해서 조회 명령만 하나씩 엶.
+let assistantReadOnlyCommands = ["gh pr view", "gh pr list", "gh pr diff", "gh pr checks", "gh pr status",
+                                 "gh issue view", "gh issue list", "gh issue status", "gh repo view", "gh repo list",
+                                 "gh search", "gh run list", "gh run view", "gh release list", "gh release view",
+                                 "gh status", "git status", "git rev-parse", "git ls-files", "git blame",
+                                 "ls", "cat", "head", "tail", "wc", "pwd", "which", "stat"]
 
 /// 설정에서 바꾸는 지시문 부분. 기본값은 예전 지시문과 같음.
 struct AssistantInstructionOptions {
@@ -861,7 +1029,9 @@ func assistantLaunch(engine: AssistantEngine, prompt: String, sessionId: String?
     // 작업 폴더 정보, 새 개체, retto/ 브랜치 자리만 연다. hooks, config, 다른 브랜치는 읽기만.
     // 비서 폴더 전체가 아니라 home(기억 파일, 임시 작업)과 이 대화의 작업 폴더 자리만 연다.
     // 다른 대화의 작업 폴더, 기록, 설정은 읽기만.
-    let writable = [store.homeURL.path] + (worktreesPath.map { [$0] } ?? [])
+    // 읽기만이면 기억 파일이 있는 home 만 쓰기로 열고, 작업 폴더 자리는 열지 않는다.
+    // 레포의 .git 은 열지 않는다. 작업 폴더의 git 쓰기는 문지기가 레토 앱에 넘긴다(AssistantOwnGit).
+    let writable = [store.homeURL.path] + (readOnly ? [] : (worktreesPath.map { [$0] } ?? []))
     switch engine {
     case .claude:
         var arguments = ["-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
@@ -875,8 +1045,10 @@ func assistantLaunch(engine: AssistantEngine, prompt: String, sessionId: String?
         for path in writable { arguments += ["--add-dir", path] }
         // Edit, Write 를 여기 넣으면 폴더와 상관없이 허용되어 쓰기 폴더 제한이 풀린다(2026-12-23 시험으로 확인).
         // Skill, Agent(Task) 는 내 로컬 스킬과 에이전트를 레토에서도 똑같이 쓰려고 연다.
-        arguments += ["--allowedTools", "Read", "Grep", "Glob", "WebFetch", "WebSearch", "TodoWrite", "Bash",
-                      "Skill", "Agent", "Task"]
+        // 읽기만이면 셸은 읽는 명령만 연다. 나머지 명령은 물을 사람이 없어 거절된다.
+        arguments += ["--allowedTools", "Read", "Grep", "Glob", "WebFetch", "WebSearch", "TodoWrite"]
+            + (readOnly ? assistantReadOnlyCommands.map { "Bash(\($0):*)" } : ["Bash"])
+            + ["Skill", "Agent", "Task"]
         arguments += ["--disallowedTools"] + assistantBlockedCommands.map { "Bash(\($0):*)" }
         // 말은 맨 뒤 -- 다음에 둔다. "- 항목" 처럼 - 로 시작하는 말을 옵션으로 읽지 않고, 여러 값을 받는 옵션에 먹히지도 않는다.
         arguments += ["--", prompt]
@@ -1103,6 +1275,75 @@ func assistantSkillCatalog(engine: AssistantEngine,
 func assistantCompletionQuery(_ text: String, trigger: Character) -> String? {
     guard text.first == trigger, !text.contains(where: { $0 == " " || $0 == "\n" }) else { return nil }
     return String(text.dropFirst())
+}
+
+/// 대화를 마크다운 한 장으로. 내 말과 답은 제목으로 나누고, 작업은 목록, 오류는 인용. 작업 결과와 안내는 뺌.
+func assistantMarkdown(title: String, entries: [AssistantEntry]) -> String {
+    var out = "# \(title)\n"
+    let format = DateFormatter()
+    format.dateFormat = "yyyy-MM-dd HH:mm"
+    var listing = false
+    for entry in entries {
+        let text = entry.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        switch entry.role {
+        case .user:
+            out += "\n## 나 (\(format.string(from: Date(timeIntervalSince1970: entry.at))))\n\n\(text)\n"
+            for file in entry.attachments ?? [] { out += "\n첨부: `\(file)`\n" }
+            listing = false
+        case .assistant:
+            out += "\n## 레토\n\n\(text)\n"
+            listing = false
+        case .tool:
+            out += (listing ? "" : "\n") + "- 작업: \(text)\n"
+            listing = true
+        case .error:
+            out += "\n> 오류: \(text)\n"
+            listing = false
+        case .output, .notice: continue
+        }
+    }
+    return out
+}
+
+/// 입력칸 커서 앞의 "@글자" 를 찾음. @ 는 맨 앞이거나 빈칸 뒤에 있어야 함(메일 주소는 제외).
+/// range 는 @ 부터 커서까지(UTF-16), query 는 @ 뒤 글자.
+func assistantMentionQuery(_ text: String, cursor: Int) -> (range: NSRange, query: String)? {
+    let string = text as NSString
+    guard cursor <= string.length else { return nil }
+    var start = cursor
+    while start > 0 {
+        let unit = string.character(at: start - 1)
+        if let scalar = Unicode.Scalar(unit), CharacterSet.whitespacesAndNewlines.contains(scalar) { break }
+        start -= 1
+    }
+    guard start < cursor, string.character(at: start) == 64 else { return nil } // "@"
+    let query = string.substring(with: NSRange(location: start + 1, length: cursor - start - 1))
+    guard !query.contains("@"), query.count <= 120 else { return nil }
+    return (NSRange(location: start, length: cursor - start), query)
+}
+
+/// 파일 목록([실제 경로, 보여 줄 이름])에서 이름 앞부분, 이름 안, 경로 안, 글자 순서 차례로 맞는 것.
+func assistantFilterFiles(_ items: [[String]], query: String, limit: Int = 8) -> [[String]] {
+    let q = query.lowercased()
+    var scored: [(Int, Int, [String])] = []
+    for item in items where item.count == 2 {
+        let rel = item[1].lowercased()
+        let base = rel.split(separator: "/").last.map(String.init) ?? rel
+        let score: Int
+        if q.isEmpty { score = 3 }
+        else if base.hasPrefix(q) { score = 0 }
+        else if base.contains(q) { score = 1 }
+        else if rel.contains(q) { score = 2 }
+        else {
+            var wanted = q.makeIterator(), next = wanted.next()
+            for ch in rel where ch == next { next = wanted.next(); if next == nil { break } }
+            guard next == nil else { continue }
+            score = 3
+        }
+        scored.append((score, rel.count, item))
+        if q.isEmpty && scored.count >= limit { break }
+    }
+    return scored.sorted { $0.0 != $1.0 ? $0.0 < $1.0 : $0.1 < $1.1 }.prefix(limit).map(\.2)
 }
 
 /// 이름 앞부분이 맞는 것 먼저, 그다음 이름이나 설명에 들어 있는 것.
@@ -1866,12 +2107,40 @@ func runAssistantSelfTest() -> Int32 {
     off.readOnly = true
     off.custom = "짧게 답해"
     let trimmed = assistantInstructions(owner: "o", repos: [], memoryPath: "/m", options: off)
-    let settingsOK = !trimmed.contains(assistantPickMarker) && !trimmed.contains("/m 에") && trimmed.contains("읽기만 하기")
+    let relayHome = FileManager.default.temporaryDirectory.appendingPathComponent("retto-relay-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: relayHome) }
+    try? FileManager.default.createDirectory(at: relayHome.appendingPathComponent(".claude"), withIntermediateDirectories: true)
+    try? FileManager.default.createDirectory(at: relayHome.appendingPathComponent(".codex"), withIntermediateDirectories: true)
+    try? #"{"env":{"ANTHROPIC_BASE_URL":"https://relay.example.com","ANTHROPIC_AUTH_TOKEN":"t1"}}"#.write(to: relayHome.appendingPathComponent(".claude/settings.json"), atomically: true, encoding: .utf8)
+    try? "model_provider = \"r\"\n[model_providers.r]\nbase_url = \"https://relay.example.com/v1\"\nexperimental_bearer_token = \"t2\"\n".write(to: relayHome.appendingPathComponent(".codex/config.toml"), atomically: true, encoding: .utf8)
+    let relays = assistantRelays(home: relayHome)
+    let usageSample = #"{"mode":"unrestricted","balance":12.5,"usage":{"today":{"total_tokens":2500000,"actual_cost":1.25,"requests":40},"total":{"actual_cost":30}}}"#
+    let relayOK = relays.count == 2 && relays[0].usageURL.absoluteString == "https://relay.example.com/v1/usage"
+        && relays[1].usageURL.absoluteString == "https://relay.example.com/v1/usage" && relays[1].token == "t2"
+        && assistantRelayUsageLines(Data(usageSample.utf8)) == ["오늘: 토큰 2.5M, $1.25, 요청 40번", "누적: $30.00", "잔액: $12.50"]
+        && (assistantRelayUsageInfo(Data(usageSample.utf8))?["total"] as? Double) == 30
+        && assistantMentionQuery("이거 @READ", cursor: 8)?.query == "READ"
+        && assistantMentionQuery("me@mail", cursor: 7) == nil
+        && assistantMarkdown(title: "제목", entries: [AssistantEntry(at: 0, role: .user, text: "안녕"), AssistantEntry(at: 1, role: .tool, text: "명령 실행: ls"), AssistantEntry(at: 2, role: .assistant, text: "끝")]).contains("- 작업: 명령 실행: ls")
+        && assistantFilterFiles([["/a/README.md", "retto/README.md"], ["/a/x.swift", "retto/x.swift"]], query: "rdm").first?[0] == "/a/README.md"
+        && ((assistantRelayUsageInfo(Data(usageSample.utf8))?["rest"] as? [String: Any])?["v"] as? Double) == 12.5
+    let settingsOK = relayOK && !trimmed.contains(assistantPickMarker) && !trimmed.contains("/m 에") && trimmed.contains("읽기만 하기")
         && trimmed.hasSuffix("짧게 답해") && trimmed.contains("할 수 있는 것")
         && assistantLaunch(engine: .claude, prompt: "a", sessionId: nil, repos: [], store: store,
                            instructions: "x", readOnly: true).arguments.contains("plan")
-        && assistantLaunch(engine: .codex, prompt: "a", sessionId: nil, repos: [], store: store,
-                           instructions: "x", readOnly: true).arguments.contains("sandbox_mode=\"read-only\"")
+        && {
+            let claude = assistantLaunch(engine: .claude, prompt: "a", sessionId: nil, repos: mine, store: store,
+                                         instructions: "x", worktreesPath: "/wt", readOnly: true).arguments
+            let codex = assistantLaunch(engine: .codex, prompt: "a", sessionId: nil, repos: mine, store: store,
+                                        instructions: "x", worktreesPath: "/wt", readOnly: true).arguments
+            let writable = codex.first { $0.hasPrefix("sandbox_workspace_write.writable_roots=") } ?? ""
+            return !claude.contains("Bash") && !claude.contains("Bash(gh:*)") && claude.contains("Bash(gh pr view:*)")
+                && !claude.contains(where: { $0.hasPrefix("Bash(gh repo clone") || $0.hasPrefix("Bash(gh release download") }) && !claude.contains("/wt")
+                && !writable.contains("/wt") && !writable.contains(".git") && writable.contains(store.homeURL.path)
+                && codex.contains("sandbox_mode=\"workspace-write\"")
+                && codex.contains("sandbox_workspace_write.network_access=true")
+        }()
+
 
     let trashOK = assistantTrashSelfTest(temp: temp)
         && assistantInstructions(owner: "o", repos: [], memoryPath: "/m").contains("retto-trash-app")
@@ -1885,7 +2154,7 @@ func runAssistantSelfTest() -> Int32 {
 // MARK: - 진단
 
 /// 창 없이 레토와 같은 설정으로 한 턴을 돌려 사건을 찍는다.
-/// `--assistant-probe <claude|codex> <말> [세션 ID] [--attach=<파일>] [--model=<id>] [--effort=<수준>] [--ask=yes]`.
+/// `--assistant-probe <claude|codex> <말> [세션 ID] [--attach=<파일>] [--model=<id>] [--effort=<수준>] [--read-only] [--ask=yes]`.
 /// 기록은 임시 폴더에 남겨 실제 대화 목록을 건드리지 않는다.
 func runAssistantProbe(arguments allArguments: [String]) -> Int32 {
     let options = allArguments.filter { $0.hasPrefix("--") }
@@ -1894,7 +2163,7 @@ func runAssistantProbe(arguments allArguments: [String]) -> Int32 {
         options.filter { $0.hasPrefix("--\(name)=") }.map { String($0.dropFirst(name.count + 3)) }
     }
     guard arguments.count >= 2, let engine = AssistantEngine(rawValue: arguments[0]) else {
-        print("사용법: --assistant-probe <claude|codex> <말> [세션 ID]")
+        print("사용법: --assistant-probe <claude|codex> <말> [세션 ID] [--read-only] [--ask=yes]")
         return 2
     }
     let searchPath = assistantSearchPath(inherited: ProcessInfo.processInfo.environment["PATH"])
@@ -1907,14 +2176,21 @@ func runAssistantProbe(arguments allArguments: [String]) -> Int32 {
     let store = AssistantStore(root: FileManager.default.temporaryDirectory.appendingPathComponent("retto-assistant-probe"))
     let apiKey = AssistantSettings.auth(engine) == .apiKey ? AssistantKeychain.read(engine) : nil
     try? FileManager.default.createDirectory(at: store.worktreesURL.appendingPathComponent("probe"), withIntermediateDirectories: true)
+    // --read-only: 설정 "작업 범위: 읽기만"과 같은 실행.
+    let readOnly = options.contains("--read-only")
+    var probeOptions = AssistantInstructionOptions()
+    probeOptions.readOnly = readOnly
     let launch = assistantLaunch(engine: engine, prompt: arguments[1], sessionId: arguments.count > 2 ? arguments[2] : nil,
                                  repos: repos, store: store,
-                                 instructions: assistantInstructions(owner: owner, repos: repos, memoryPath: store.memoryURL.path),
+                                 instructions: assistantInstructions(owner: owner, repos: repos, memoryPath: store.memoryURL.path,
+                                                                     options: probeOptions),
                                  model: option("model").first, effort: option("effort").first, attachments: option("attach"),
-                                 worktreesPath: store.worktreesURL.appendingPathComponent("probe").path)
+                                 worktreesPath: store.worktreesURL.appendingPathComponent("probe").path,
+                                 readOnly: readOnly)
     print("owner=\(owner) repos=\(repos.map(\.slug).joined(separator: ","))")
     let runner = AssistantRunner()
-    let trash = AssistantTrashBroker(home: store.homeURL)
+    // 읽기만이면 창과 같이 휴지통, 허락 카드, 앱 대신 git 을 모두 끔.
+    let trash = readOnly ? nil : AssistantTrashBroker(home: store.homeURL)
     let probeEnvironment = assistantEnvironment(base: ProcessInfo.processInfo.environment, engine: engine, apiKey: nil)
         .merging(["RETTO_WORKTREES": store.worktreesURL.appendingPathComponent("probe").path,
                   "RETTO_BRANCH": "retto/probe-\(Int(Date().timeIntervalSince1970))"]) { $1 }
@@ -1923,7 +2199,7 @@ func runAssistantProbe(arguments allArguments: [String]) -> Int32 {
     var checker = AssistantAskChecker()
     checker.ownFolders = [store.homeURL.path, store.worktreesURL.appendingPathComponent("probe").path]
     var asking: AssistantAskBroker?
-    asking = AssistantAskBroker(home: store.homeURL, checker: checker,
+    if !readOnly { asking = AssistantAskBroker(home: store.homeURL, checker: checker,
                                 ownGit: engine == .codex ? assistantOwnGit(codex: executable, repos: repos, store: store, worktreesPath: checker.ownFolders[1], searchPath: searchPath) : nil,
                                 environment: probeEnvironment, isCancelled: { false },
                                 isAlways: { _ in false }, addAlways: { _ in },
@@ -1931,7 +2207,7 @@ func runAssistantProbe(arguments allArguments: [String]) -> Int32 {
                                     guard let ask else { return }
                                     print("ask(\(ask.plan.title) | \(ask.plan.command) | \(ask.plan.details) | \(ask.why))")
                                     DispatchQueue.main.async { asking?.answer(ask.id, probeAnswer) }
-                                }, onNote: { print("note(\($0))") })
+                                }, onNote: { print("note(\($0))") }) }
     var failed = false
     var exited = false
     runner.run(executable: executable, launch: launch,
@@ -1940,7 +2216,8 @@ func runAssistantProbe(arguments allArguments: [String]) -> Int32 {
                    .merging(["RETTO_WORKTREES": store.worktreesURL.appendingPathComponent("probe").path,
                              "RETTO_BRANCH": "retto/probe-\(Int(Date().timeIntervalSince1970))",
                              assistantTrashVariable: trash?.directory.path ?? "",
-                             assistantOwnGitVariable: engine == .codex ? "1" : "",
+                             assistantOwnGitVariable: engine == .codex && !readOnly ? "1" : "",
+                             "RETTO_READONLY": readOnly ? "1" : "",
                              assistantAskVariable: asking?.directory.path ?? ""]) { $1 },
                parse: engine == .claude ? parseClaudeStreamLine : parseCodexStreamLine,
                onEvent: { event in

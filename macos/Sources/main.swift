@@ -164,6 +164,20 @@ if let index = CommandLine.arguments.firstIndex(of: "--assistant-probe") {
     exit(runAssistantProbe(arguments: Array(CommandLine.arguments.dropFirst(index + 1))))
 }
 
+if CommandLine.arguments.contains("--self-test-assistant-keys") {
+    let app = NSApplication.shared
+    app.setActivationPolicy(.accessory)
+    app.finishLaunching()
+    exit(runAssistantShortcutSelfTest())
+}
+
+if CommandLine.arguments.contains("--self-test-assistant-terminal") {
+    let app = NSApplication.shared
+    app.setActivationPolicy(.accessory)
+    app.finishLaunching()
+    exit(runAssistantShortcutSelfTest(terminal: true))
+}
+
 if CommandLine.arguments.contains("--self-test-assistant") {
     exit(runAssistantSelfTest())
 }

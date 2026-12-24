@@ -1866,12 +1866,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         UserDefaults.standard.synchronize()
     }
 
+    /// 레토와 대화 옆 보기에 저장 안 한 글이 있으면 끄기 전에 물음.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let window = assistantWindow, window.hasUnsavedFiles else { return .terminateNow }
+        window.askBeforeQuit { ok in NSApp.reply(toApplicationShouldTerminate: ok) }
+        return .terminateLater
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         codexLiveStatusReader.stop()
         orcaChatStatusReader.stop()
         codexTranscriptStatusReader.flush()
+        assistantWindow?.killTools()
         clearDefaultsIfUninstalling()
     }
 
-    @objc private func quit() { NSApp.terminate(nil) }
+    @objc private func quit() {
+        if assistantWindow?.isAskingToQuit() == true { return }
+        if let assistantWindow { assistantWindow.requestQuit() } else { NSApp.terminate(nil) }
+    }
 }

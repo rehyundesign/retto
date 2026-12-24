@@ -158,7 +158,10 @@ struct AssistantOwnGit {
 /// Codex 샌드박스 설정. 대화와 앱이 대신 하는 git 이 같은 규칙을 쓴다.
 func assistantCodexSandbox(roots: [String], readOnly: Bool) -> [String] {
     let list = roots.map { "\"\($0.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\""))\"" }
-    return [readOnly ? "sandbox_mode=\"read-only\"" : "sandbox_mode=\"workspace-write\"",
+    // 읽기만이어도 workspace-write 를 씀. read-only 는 네트워크까지 막아 GitHub 조회가 안 됨.
+    // 읽기만일 때는 부르는 쪽이 쓰기 자리를 home(기억 파일)만 넘겨 레포와 작업 폴더는 못 고침.
+    _ = readOnly
+    return ["sandbox_mode=\"workspace-write\"",
             "sandbox_workspace_write.network_access=true",
             // 기본으로 열린 /tmp 와 $TMPDIR 도 닫는다.
             "sandbox_workspace_write.exclude_slash_tmp=true",
