@@ -92,6 +92,9 @@ svg.i{fill:none;stroke:var(--ink2);stroke-width:2.6;stroke-linecap:round;stroke-
 .bar h1{font-size:18.7px;color:var(--ink2);margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .bar .tools{margin-left:auto;display:flex;gap:2px;flex:none}.bar .tools button{display:grid;place-items:center;width:34px;height:34px;border-radius:11px;color:var(--ink2)}.bar .tools button:hover,.bar .tools button:focus-visible,.bar .tools button.on{background:rgba(255,248,230,.75)}.bar .tools svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
 .tool{display:flex;flex-direction:column;height:100%;font-size:15px;color:#4A3827}.ftree .ft{display:block;width:100%;min-height:27px;padding:2px 12px;border:0;background:none;text-align:left;font:inherit;font-size:14px;line-height:23px;color:#4A3827;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ftree .ft:hover{background:#F5E9CF}.ftree .ft:focus-visible{outline:2px solid #8FB573;outline-offset:-2px}.ftree .ft.dir{font-weight:600;color:#5A4532}.ftree .ft i{display:inline-block;width:14px;font-style:normal;color:#9A8468}.ftree .ft.s-new{color:#3F6B22}.ftree .ft.s-mod{color:#9A6A12}.ftree .ft.s-del{color:#A5432F;text-decoration:line-through}.tchips{display:flex;flex-wrap:wrap;gap:5px;padding:7px 12px;border-bottom:1.5px solid #EDE4CE;max-height:76px;overflow:auto}.tchips button{height:26px;padding:0 10px;border:1.5px solid #E2D4AC;border-radius:13px;background:#FFF8E6;color:#5A4532;font:inherit;font-size:13px;font-family:ui-monospace,Menlo,monospace;cursor:pointer;white-space:nowrap}.tchips button:hover{background:#F5E9CF}.tchips button:focus-visible{outline:2px solid #8FB573;outline-offset:1px}.tbar{display:flex;align-items:center;gap:6px;padding:8px 12px 8px 16px;border-bottom:1.5px solid #EDE4CE;font-size:14px;color:#75604B}.tbar .grow{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.tbar button{padding:3px 10px;border-radius:9px;font-weight:600;color:#4A3827}.tbar button:hover{background:#E4DAC0}
+.sidec{height:100%;display:flex;flex-direction:column;background:#E7F3F9}.slog{flex:1;min-height:0;overflow:auto;padding:6px 18px 16px}.scol{display:flex;flex-direction:column;min-height:100%;justify-content:flex-end}.scol>*{zoom:var(--txt,1)}.scol .msg{animation:none}.scol .pempty{margin:auto}
+.sbox{padding:10px 14px 12px;background:#FFFDF6;border-top:1.5px solid #E3D8BC}.sbox textarea{display:block;width:100%;box-sizing:border-box;min-height:44px;max-height:170px;resize:none;padding:10px 13px;border:1.5px solid #E3D8BC;border-radius:13px;background:#fff;color:#4A3827;font:inherit;font-size:16px;line-height:22px}.sbox textarea:focus{outline:2px solid #7FB3A6;outline-offset:1px}.sboxb{display:flex;gap:8px;align-items:center;margin-top:8px}.sboxb span{flex:1;font-size:14px;color:#75604B}
+.splitl{padding:14px 16px 20px}.splitl h3{margin:4px 0 10px;font-size:16px}.splitl button{display:block;width:100%;text-align:left;padding:10px 13px;margin:0 0 7px;border-radius:12px;background:#fff;box-shadow:0 0 0 1.5px #EADFC4;font-size:16px;color:#4A3827;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.splitl button:hover,.splitl button:focus-visible{background:#FFF6DC}.splitl .newc{background:#DCE9C3;font-weight:700}
 .tterm{flex:1;min-height:0;overflow:hidden;padding:8px 4px 6px 12px;background:#FBF6E9}.tterm .xterm{height:100%}.tterm .xterm .xterm-viewport{background:transparent}.tnote{padding:7px 16px;border-bottom:1.5px solid #EDE4CE;background:#FFF3D6;font-size:14px;color:#6A4A17}
 .tscroll{flex:1;min-height:0;overflow:auto;padding:6px 0 24px}.grepo{padding:8px 14px 14px;border-bottom:1.5px solid #EDE4CE}.grepo header{display:flex;align-items:baseline;gap:8px;margin:2px 2px 8px}.grepo header b{font-size:16px}.grepo header small{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#75604B;font-size:13.5px}
 .gk{flex:none;width:15px;height:15px;margin:0;accent-color:#7FA35C;cursor:pointer}.gfile{display:flex;align-items:center;gap:8px;min-height:32px;padding:0 4px 0 6px;border-radius:9px}.gfile:hover{background:#F5EEDC}.gfile .gs{flex:none;min-width:34px;padding:1px 6px;border-radius:7px;font-size:12.5px;font-weight:700;text-align:center;background:#EADFC6;color:#5E4A32}.gs.s-new{background:#DCEBC9;color:#2F4A1C}.gs.s-del{background:#F7DED8;color:#A5432F}
@@ -677,7 +680,7 @@ a.flink{color:inherit;text-decoration:underline;text-decoration-color:#B9A27C;te
   
   <div class="isle-spot" aria-hidden="true"></div>
   <div class="sea" aria-hidden="true"><i></i></div><div class="light"></div>
-  <div class="bar"><button class="ico toy clay" style="--c:#F3E4BF" id="tog" aria-label="대화 목록 여닫기" title="대화 목록 여닫기"><svg class="i" viewBox="0 0 24 24"><path d="M5 6h14M5 12h9M5 18h12"/></svg></button><h1 id="ttl" class="vh">새 대화</h1><nav class="ctabs" id="ctabs" aria-label="열린 대화"></nav><button class="ctadd" id="ctadd" aria-label="새 대화" title="새 대화 (⌘N)"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button><div class="tools" role="toolbar" aria-label="작업 도구"><button data-tool="files" aria-label="파일 목록" title="파일 목록 (⌘⇧E)"><svg viewBox="0 0 24 24"><path d="M3.500 6.500a2 2 0 0 1 2-2h3.500l2 2h7.500a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><path d="M8 11h8M8 14.500h5"/></svg></button><button data-tool="quick" aria-label="파일 빨리 열기" title="파일 빨리 열기 (⌘P)"><svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><circle cx="11.500" cy="14" r="2.500"/><path d="M13.300 15.800L15.500 18"/></svg></button><button data-tool="find" aria-label="파일 안 글 찾기" title="파일 안 글 찾기 (⌘⇧F)"><svg viewBox="0 0 24 24"><circle cx="10.500" cy="10.500" r="6"/><path d="M15 15l5 5M8 9h5M8 12h3"/></svg></button><button data-tool="git" aria-label="바뀐 파일과 커밋" title="바뀐 파일과 커밋 (⌘⇧G)"><svg viewBox="0 0 24 24"><circle cx="7" cy="6" r="2.300"/><circle cx="7" cy="18" r="2.300"/><circle cx="17" cy="9" r="2.300"/><path d="M7 8.300v7.400M17 11.300c0 3-4 3.200-8.300 5.400"/></svg></button><button data-tool="term" aria-label="터미널" title="터미널 (⌃`)"><svg viewBox="0 0 24 24"><rect x="3" y="4.500" width="18" height="15" rx="3"/><path d="M7.500 10l3 2.500-3 2.500M13 15.500h4"/></svg></button></div></div>
+  <div class="bar"><button class="ico toy clay" style="--c:#F3E4BF" id="tog" aria-label="대화 목록 여닫기" title="대화 목록 여닫기"><svg class="i" viewBox="0 0 24 24"><path d="M5 6h14M5 12h9M5 18h12"/></svg></button><h1 id="ttl" class="vh">새 대화</h1><nav class="ctabs" id="ctabs" aria-label="열린 대화"></nav><button class="ctadd" id="ctadd" aria-label="새 대화" title="새 대화 (⌘N)"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button><div class="tools" role="toolbar" aria-label="작업 도구"><button data-tool="split" aria-label="다른 대화 나란히 보기" title="다른 대화 나란히 보기 (⌘D)"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="7.500" height="14" rx="2.200"/><rect x="13.500" y="5" width="7.500" height="14" rx="2.200"/></svg></button><button data-tool="files" aria-label="파일 목록" title="파일 목록 (⌘⇧E)"><svg viewBox="0 0 24 24"><path d="M3.500 6.500a2 2 0 0 1 2-2h3.500l2 2h7.500a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><path d="M8 11h8M8 14.500h5"/></svg></button><button data-tool="quick" aria-label="파일 빨리 열기" title="파일 빨리 열기 (⌘P)"><svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><circle cx="11.500" cy="14" r="2.500"/><path d="M13.300 15.800L15.500 18"/></svg></button><button data-tool="find" aria-label="파일 안 글 찾기" title="파일 안 글 찾기 (⌘⇧F)"><svg viewBox="0 0 24 24"><circle cx="10.500" cy="10.500" r="6"/><path d="M15 15l5 5M8 9h5M8 12h3"/></svg></button><button data-tool="git" aria-label="바뀐 파일과 커밋" title="바뀐 파일과 커밋 (⌘⇧G)"><svg viewBox="0 0 24 24"><circle cx="7" cy="6" r="2.300"/><circle cx="7" cy="18" r="2.300"/><circle cx="17" cy="9" r="2.300"/><path d="M7 8.300v7.400M17 11.300c0 3-4 3.200-8.300 5.400"/></svg></button><button data-tool="term" aria-label="터미널" title="터미널 (⌃`)"><svg viewBox="0 0 24 24"><rect x="3" y="4.500" width="18" height="15" rx="3"/><path d="M7.500 10l3 2.500-3 2.500M13 15.500h4"/></svg></button></div></div>
   <div class="log" id="log"><div class="col" id="col" aria-live="polite"></div></div>
   <button class="toy clay" id="latest" hidden>최신 메시지로</button>
  </section>
@@ -793,7 +796,7 @@ function drawFilePal(){const q=$('palq').value.trim();if(!FILEL.items){palIt=[];
  const hits=fuzzy(FILEL.items,q);palIt=hits.map(h=>()=>openSide(h[0]));palAt=Math.max(0,Math.min(palAt,palIt.length-1));
  $('pall').innerHTML=hits.length?hits.map((h,n)=>{const i=h[1].lastIndexOf('/');return `<button data-p="${n}"${n===palAt?' class="on"':''}><span>${esc(h[1].slice(i+1))}<small>${esc(h[1].slice(0,i))}</small></span></button>`}).join(''):'<p>맞는 파일이 없어요</p>';
  const on=$('pall').querySelector('.on');if(on)on.scrollIntoView({block:'nearest'})}
-function drawPal(){if(PM==='file')return drawFilePal();const q=$('palq').value.trim().toLowerCase(),cmd=[['새 대화','⌘ N','new'],['파일 빨리 열기','⌘ P','tool:quick'],['파일 안 글 찾기','⌘ ⇧ F','tool:find'],['바뀐 파일과 커밋','⌘ ⇧ G','tool:git'],['터미널','⌃ `','tool:term'],['대화 안에서 찾기','⌘ F','find:chat'],['이 대화를 마크다운으로 복사','','copyMarkdown'],['설정 열기','⌘ ,','settings'],['대화 목록 접기, 펴기','⌘ B','fold'],...(C&&!C.home?[['이 대화 이름 바꾸기','','rename'],['이 대화 고정, 고정 풀기','','pin']]:[])].filter(x=>!q||x[0].includes(q));
+function drawPal(){if(PM==='file')return drawFilePal();const q=$('palq').value.trim().toLowerCase(),cmd=[['새 대화','⌘ N','new'],['파일 빨리 열기','⌘ P','tool:quick'],['파일 안 글 찾기','⌘ ⇧ F','tool:find'],['바뀐 파일과 커밋','⌘ ⇧ G','tool:git'],['터미널','⌃ `','tool:term'],['다른 대화 나란히 보기','⌘ D','tool:split'],['대화 안에서 찾기','⌘ F','find:chat'],['이 대화를 마크다운으로 복사','','copyMarkdown'],['설정 열기','⌘ ,','settings'],['대화 목록 접기, 펴기','⌘ B','fold'],...(C&&!C.home?[['이 대화 이름 바꾸기','','rename'],['이 대화 고정, 고정 풀기','','pin']]:[])].filter(x=>!q||x[0].includes(q));
  const cs=palRes.items;palIt=[...cs.map(c=>()=>post('select',{id:c.id,all:true})),...cmd.map(x=>()=>x[2].startsWith('tool:')?setTimeout(()=>tool(x[2].slice(5)),0):x[2]==='find:chat'?setTimeout(()=>findBar(true),0):post('cmd',{c:x[2]}))];palAt=Math.max(0,Math.min(palAt,palIt.length-1));let n=0;
  const rowp=(t,sub,key)=>`<button data-p="${n}"${n++===palAt?' class="on"':''}><span>${esc(t)}${sub?`<small>${esc(sub)}</small>`:''}</span>${key?`<kbd>${esc(key)}</kbd>`:''}</button>`;
  $('pall').innerHTML=(cs.length?'<p>대화</p>'+cs.map(c=>rowp(c.t,c.sub||'')).join(''):'')+(cmd.length?'<p>명령</p>'+cmd.map(x=>rowp(x[0],'',x[1])).join(''):'')+(!cs.length&&!cmd.length?'<p>맞는 게 없어요</p>':'');
@@ -837,16 +840,18 @@ function work(items,g,old){const d=document.createElement('details');d.dataset.g
   h+='</li>'});
  d.innerHTML=h+'</ol>';d.addEventListener('toggle',()=>{if(d.open){openG.add(g);shutG.delete(g)}else{openG.delete(g);shutG.add(g)}});return d}
 function line(text,k,old){const d=document.createElement('div');d.className='line '+k+(old?' old':'');d.textContent=text;return d}
+/* 다시 받기와 되감기로 감춘 줄을 뺀 기록(앱의 assistantVisible 과 같은 규칙) */
+function seenRows(rows){const E=[];rows.forEach((e,n)=>{e.n=n;if(e.rw&&e.to!=null){while(E.length&&E[E.length-1].n>=e.to)E.pop();while(E.length&&E[E.length-1].rw)E.pop()}else if(e.rw){const k=E.map(x=>x.r).lastIndexOf('me');if(k>=0)E.length=k;while(E.length&&E[E.length-1].rw)E.pop()}E.push(e)});return E}
 function chat(d){
  LINKS=d.links||{};
  if(renaming&&renameTitle&&(!C||C.id!==d.id)){renaming=null;renameTitle=false;if(listLater){listLater=false;setTimeout(drawList)}}
  const same=C&&C.id===d.id;
  if(!same){openG=new Set();shutG=new Set();openT=new Set();follow=true;shown=0;hadLive=false}
- const switched=!C||C.id!==d.id;C=d;$('ttl').textContent=d.title;if(!d.home&&!TABS.includes(d.id))TABS.push(d.id);drawTabs();if(switched)setTimeout(drawPane);
+ const switched=!C||C.id!==d.id;C=d;$('ttl').textContent=d.title;if(!d.home&&!TABS.includes(d.id))TABS.push(d.id);drawTabs();if(switched){SIDE={};sideTold='';staleFiles();setTimeout(drawPane)}
  win.classList.toggle('home',!!d.home);
  const keep=log.scrollTop,prev=same?count:Infinity;count=d.entries.length;col.innerHTML='';RAW={};
  if(d.home){col.innerHTML=home(d);hadLive=false;return end()}
- const E=[];d.entries.forEach((e,n)=>{e.n=n;if(e.rw&&e.to!=null){while(E.length&&E[E.length-1].n>=e.to)E.pop();while(E.length&&E[E.length-1].rw)E.pop()}else if(e.rw){const k=E.map(x=>x.r).lastIndexOf('me');if(k>=0)E.length=k;while(E.length&&E[E.length-1].rw)E.pop()}E.push(e)});
+ const E=seenRows(d.entries);
  const outs={},byId={};let lastTool=null,U=-1;
  E.forEach((e,i)=>{if(e.r==='tool'){lastTool=i;if(e.tid)byId[e.tid]=i}else if(e.r==='out'){const t=e.tid&&byId[e.tid]!=null?byId[e.tid]:lastTool;if(t!=null)(outs[t]=outs[t]||[]).push(e.x)}if(e.r==='me')U=i});
  const stopped=!d.running&&E.slice(U+1).some(e=>e.r==='err');
@@ -954,8 +959,8 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('setp').hidden){
 function prefs(p){P=p;win.classList.toggle('notime',!p.timestamps);const r=document.documentElement.style;r.setProperty('--colw',(p.width||700)+'px');r.setProperty('--txt',p.size||1)}
 $('ttl').ondblclick=()=>{if(C&&!C.home)post('rename')};$('ttl').title='두 번 누르면 이름 바꾸기';
 // 파일과 링크. 클릭은 옆 보기, ⌘클릭은 시스템 브라우저, 올리면 여는 방법. 목업 board.html "파일과 링크"와 같은 규칙.
-const TOOLN={'retto:files':'파일','retto:term':'터미널','retto:git':'변경','retto:find':'찾기'},isTool=k=>/^retto:/.test(k);
-const isWeb=k=>/^https?:/.test(k),baseName=k=>{if(TOOLN[k])return TOOLN[k];try{return isWeb(k)?new URL(k).host:k.split('/').pop()}catch(e){return k}};
+const TOOLN={'retto:files':'파일','retto:term':'터미널','retto:git':'변경','retto:find':'찾기','retto:split':'나란히'},isTool=k=>/^retto:/.test(k);
+const isWeb=k=>/^https?:/.test(k),chatOf=k=>k&&k.startsWith('retto:chat:')?k.slice(11):'',baseName=k=>{if(TOOLN[k])return TOOLN[k];const ch=chatOf(k);if(ch)return (SIDE[ch]&&SIDE[ch].title)||(S.items.find(x=>x.id===ch)||{}).t||'대화';try{return isWeb(k)?new URL(k).host:k.split('/').pop()}catch(e){return k}};
 const PIC={side:svgi('<rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M13 4v16"/>'),web:svgi('<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c5 5 5 13 0 18M12 3c-5 5-5 13 0 18"/>'),dir:svgi('<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>'),app:svgi('<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>'),copy:svgi('<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/>'),x:svgi('<path d="M6 6l12 12M18 6L6 18"/>')};
 const ways=k=>[['side','레토에서 열기',PIC.side,'클릭'],['web','시스템 브라우저에서 열기',PIC.web,'⌘클릭'],...(isWeb(k)?[]:[['dir','Finder에서 열기',PIC.dir,''],['app','기본 앱으로 열기',PIC.app,'']]),['copy',isWeb(k)?'링크 복사':'경로 복사',PIC.copy,'']];
 let hovT,hovEl,hovOut;
@@ -967,9 +972,15 @@ document.addEventListener('mouseover',e=>{const el=e.target.closest&&e.target.cl
 document.addEventListener('contextmenu',e=>{const el=e.target.closest&&e.target.closest('a.flink,a[data-href]');if(el){e.preventDefault();showHov(el,e.clientX,e.clientY)}});
 $('hov').addEventListener('click',e=>{const b=e.target.closest('[data-way]');if(!b)return;const k=$('hov').dataset.k,w=b.dataset.way;hideHov();if(w==='side')openSide(k);else if(isWeb(k)&&w==='web')post('link',{url:k});else post('way',{p:k,w})});
 // 옆 보기. 탭은 대화마다 따로. 파일 글은 앱에서 받아 둠(FILES).
-const PANES={},FILES={};let split=.54,pview='view';// split: 목록 뒤 남는 폭에서 옆 보기가 차지하는 몫
+const PANES={},FILES={};
+/* 고쳐도 되는지는 왼쪽 대화마다 다름. 대화를 옮기면 읽기만으로 두고 앱에 다시 물음. 고치던 글이 있는 파일은 그대로 */
+const OLD=new Set();
+function staleFiles(){for(const k in FILES)if(!dirty(k)&&!SAVING.has(k)){if(BUF[k]===FILES[k].text)delete BUF[k];FILES[k].edit=false;OLD.add(k)}}
+/* 나란히 보는 대화의 글(대화 id 마다) */
+let SIDE={};
+let split=.54,pview='view';// split: 목록 뒤 남는 폭에서 옆 보기가 차지하는 몫
 const pk=()=>C&&!C.home?C.id:'new',paneOf=()=>PANES[pk()]||(PANES[pk()]={tabs:[],on:null});
-function openSide(k){const q=paneOf();if(!q.tabs.includes(k))q.tabs.push(k);q.on=k;pview='view';if(isTool(k))toolOpened(k);else if(!isWeb(k)&&!FILES[k])post('open',{p:k});drawPane()}
+function openSide(k){if(chatOf(k)&&chatOf(k)===pk()){post('focusInput');return}const q=paneOf();if(!q.tabs.includes(k))q.tabs.push(k);q.on=k;pview='view';if(isTool(k))toolOpened(k);else if(!isWeb(k)&&!FILES[k])post('open',{p:k});drawPane()}
 /* 줄로 바로 가기: 원본(고치기) 보기로 열고 그 줄을 가운데로 */
 const GOTO={};
 /* 닫은 탭. ⌘⇧T 로 다시 엶. k 가 있으면 대화 c 의 옆 보기 탭, 없으면 대화 탭 */
@@ -979,7 +990,7 @@ const FOLDED={};
 function openAt(k,n){GOTO[k]=n;openSide(k);pview='edit';drawPane()}
 function gotoLine(k,n){const o=$('pbody');if(!o)return;const x=o.querySelector('.ped textarea');if(x){const L=x.value.split('\n');let off=0;for(let i=0;i<Math.min(n-1,L.length);i++)off+=L[i].length+1;x.focus();x.setSelectionRange(off,off+(L[n-1]||'').length);o.scrollTop=Math.max(0,(n-1)*21-o.clientHeight/3);return}
  const row=o.querySelectorAll('.pcode>div')[n-1];if(row){row.classList.add('hit');row.scrollIntoView({block:'center'})}}
-function closeTab(k,q=paneOf(),c=pk()){delete BUF[k];CLASH.delete(k);delete BACKUP[k];tellDirty();const i=q.tabs.indexOf(k);if(i<0)return;CLOSED.push({c,k});q.tabs.splice(i,1);if(q.on===k)q.on=q.tabs[Math.min(i,q.tabs.length-1)]||null;drawPane()}
+function closeTab(k,q=paneOf(),c=pk()){delete BUF[k];CLASH.delete(k);delete BACKUP[k];tellDirty();const i=q.tabs.indexOf(k);if(i<0)return;CLOSED.push({c,k});sideDrop(k);q.tabs.splice(i,1);if(q.on===k)q.on=q.tabs[Math.min(i,q.tabs.length-1)]||null;drawPane()}
 function normText(d){if(d&&d.text!=null){const crlf=(d.text.match(/\r\n/g)||[]).length,lf=(d.text.match(/\n/g)||[]).length;d.crlf=crlf>0&&crlf===lf;if(crlf&&!d.crlf)d.edit=false;if(d.crlf)d.text=d.text.replace(/\r\n/g,'\n')}return d}
 function paneFile(d){FILES[d.p]=normText(d);if(paneOf().on===d.p)drawPane()}
 // 문서 미리보기: 문단 안에서 줄만 바꾼 곳은 이어 붙임(목록, 제목, 인용, 표, 코드 블록은 그대로).
@@ -1041,8 +1052,9 @@ function editor(o,k){const w=document.createElement('div');w.className='ped';w.i
 const tabsHtml=(q,k)=>`<div class="psplit" id="psplit" role="separator" aria-label="대화와 옆 보기 사이 폭" tabindex="0"></div><div class="ptabs"><div class="ptl" role="tablist">${q.tabs.map((t,i)=>`<div class="ptab${t===k?' on':''}"><button role="tab" aria-selected="${t===k}" data-tab="${i}" title="${esc(t)}">${esc(baseName(t))}</button><button class="pb" data-tx="${i}" aria-label="${esc(baseName(t))} 닫기">${PIC.x}</button></div>`).join('')}</div><button class="pb" data-pclose aria-label="옆 보기 닫기" title="옆 보기 닫기">${PIC.side}</button></div>`;
 function bindSplit(){const g=$('psplit');g.onpointerdown=e=>{e.preventDefault();g.setPointerCapture(e.pointerId);g.onpointermove=v=>{const side=document.querySelector('.side').getBoundingClientRect().width,avail=innerWidth-side;split=Math.max(.3,Math.min(.75,(innerWidth-v.clientX)/avail));layoutPane()};g.onpointerup=()=>{g.onpointermove=null}};
  g.onkeydown=e=>{const d={ArrowLeft:.03,ArrowRight:-.03}[e.key];if(d){e.preventDefault();split=Math.max(.3,Math.min(.75,split+d));layoutPane()}}}
-function drawPane(){const q=paneOf(),k=q.on,p=$('pane');if(FB.scope==='pane'){FB.hits=[];FB.at=-1;FB.ta=null}layoutPane();document.querySelectorAll('.bar .tools [data-tool]').forEach(b=>b.classList.toggle('on',k==='retto:'+b.dataset.tool));if(!k){p.innerHTML='';return}
+function drawPane(){const q=paneOf(),k=q.on,p=$('pane');if(FB.scope==='pane'){FB.hits=[];FB.at=-1;FB.ta=null}layoutPane();document.querySelectorAll('.bar .tools [data-tool]').forEach(b=>b.classList.toggle('on',k==='retto:'+b.dataset.tool||(b.dataset.tool==='split'&&!!chatOf(k))));tellSide(q);if(!k){p.innerHTML='';return}
  if(isTool(k)){p.innerHTML=tabsHtml(q,k)+'<div class="pbody" id="pbody"></div>';drawTool(k);bindSplit();return}
+ if(OLD.delete(k))post('open',{p:k,q:true});
  const f=FILES[k]||{},ext=isWeb(k)?'':(f.ext||k.split('.').pop().toLowerCase()),ed=canEdit(k),two=(ext==='md'||ext==='html'||ext==='htm')&&f.text!=null,dif=f.diff;
  const vs=[...(two?[['view','미리보기'],['edit',ed?'고치기':'원본']]:f.text!=null&&dif?[['edit',ed?'고치기':'파일']]:[]),...(dif?[['diff','바뀐 점']]:[])];
  const mode=pview==='cmp'&&dirty(k)?'cmp':vs.some(x=>x[0]===pview)?pview:two?'view':'edit',txt=ed?BUF[k]??f.text:f.text,path=isWeb(k)?k:f.dir?f.dir+'/'+f.n:k;
@@ -1088,7 +1100,7 @@ function fbGo(d){if(FB.term){const q=$('fbq').value,o={decorations:{matchBackgro
 function fbKeep(){if(FB.scope!=='pane'||!$('fbq')||FB.term)return;const at=FB.at;fbMark($('fbq').value);const n=FB.hits.length;if(!n){$('fbn').textContent='없어요';return}FB.at=Math.min(Math.max(at,0),n-1);if(FB.ta){$('fbn').textContent=`${FB.at+1}/${n}`;return}FB.hits[FB.at].classList.add('cur');$('fbn').textContent=`${FB.at+1}/${n}`}
 function findBar(open,scope){let b=$('fbar');if(!open){const ta=FB.ta,at=FB.at;if(b)b.remove();fbClear();if(ta&&at>=0&&document.contains(ta))ta.focus();return}
  const sc=scope||(ZONE==='pane'&&!$('pane').hidden&&paneOf().on&&$('pbody')?'pane':'chat');if(b&&FB.scope!==sc){b.remove();fbClear();b=null}FB.scope=sc;
- if(!b){const word=sc==='pane'?(paneOf().on==='retto:term'?'터미널 출력에서 찾기':'이 파일 안에서 찾기'):'대화 안에서 찾기';b=document.createElement('form');b.id='fbar';b.className='fbar';b.innerHTML=`<input id="fbq" autocomplete="off" spellcheck="false" aria-label="${word}" placeholder="${word}"><span id="fbn" aria-live="polite"></span><button type="button" data-fb="-1" aria-label="이전 찾은 곳">위</button><button type="button" data-fb="1" aria-label="다음 찾은 곳">아래</button><button type="button" data-fb="x" aria-label="찾기 닫기">닫기</button>`;if(sc==='pane'){b.classList.add('inpane');$('pbody').before(b)}else document.querySelector('.main').append(b);
+ if(!b){const word=sc==='pane'?(chatOf(paneOf().on)?'옆 대화에서 찾기':paneOf().on==='retto:term'?'터미널 출력에서 찾기':'이 파일 안에서 찾기'):'대화 안에서 찾기';b=document.createElement('form');b.id='fbar';b.className='fbar';b.innerHTML=`<input id="fbq" autocomplete="off" spellcheck="false" aria-label="${word}" placeholder="${word}"><span id="fbn" aria-live="polite"></span><button type="button" data-fb="-1" aria-label="이전 찾은 곳">위</button><button type="button" data-fb="1" aria-label="다음 찾은 곳">아래</button><button type="button" data-fb="x" aria-label="찾기 닫기">닫기</button>`;if(sc==='pane'){b.classList.add('inpane');$('pbody').before(b)}else document.querySelector('.main').append(b);
  b.onsubmit=e=>{e.preventDefault();fbGo(1)};$('fbq').onkeydown=e=>{if(e.isComposing||e.keyCode===229)return;if(e.key==='Enter'&&e.shiftKey){e.preventDefault();fbGo(-1)}else if(e.key==='Escape'){e.preventDefault();e.stopPropagation();findBar(false)}};$('fbq').oninput=()=>{fbMark($('fbq').value);fbGo(1)};
  b.onclick=e=>{const x=e.target.closest('[data-fb]');if(!x)return;if(x.dataset.fb==='x')findBar(false);else fbGo(+x.dataset.fb)}}
  $('fbq').focus();$('fbq').select()}
@@ -1098,6 +1110,7 @@ const shortPath=p=>{const s=String(p||'').split('/').filter(Boolean);return s.le
 function drawTool(k){const o=$('pbody'),c=pk();o.className='pbody tool';
  if(k==='retto:term'){o.innerHTML='<div id="thead"></div><div class="tterm" id="tterm"></div>';termHead(c);showShell(c)}
  else if(k==='retto:git')drawGit(c);else if(k==='retto:files')drawFiles(c);
+ else if(k==='retto:split')drawSplit(c);else if(chatOf(k))drawSide(chatOf(k))
  else if(k==='retto:find')drawFind(c)}
 /* 터미널: 대화마다 xterm 하나(SH). 탭을 옮겨도 화면 글이 남게 요소를 떼었다 다시 붙임. 셸은 앱이 돌림 */
 const SH={};let termLib=0;
@@ -1231,7 +1244,7 @@ $('ctadd').onclick=()=>post('cmd',{c:'new'});
 // ⌃Tab 은 글칸이 먼저 받아 메뉴까지 안 갈 수 있어 여기서도 처리함.
 document.addEventListener('keydown',e=>{if(e.key==='Tab'&&e.ctrlKey&&!e.metaKey&&!e.altKey){e.preventDefault();e.stopPropagation();key({n:e.shiftKey?'prev':'next',typing:false})}},true);
 /* 단축키(메뉴에서 옴). 옆 보기를 만지는 중이면 옆 보기 탭, 입력칸이나 대화면 위 대화 탭에 적용 */
-function shutPane(q,c){q.tabs.forEach(k=>CLOSED.push({c,k}));q.tabs=[];q.on=null;drawPane()}
+function shutPane(q,c){q.tabs.forEach(k=>{CLOSED.push({c,k});sideDrop(k)});q.tabs=[];q.on=null;drawPane()}
 function showTab(q,k){q.on=k;pview='view';if(isTool(k))toolOpened(k);drawPane()}
 async function key({n,typing}){if(!$('dlg').hidden)return;const q=paneOf(),c=pk(),inPane=!typing&&ZONE==='pane'&&!!q.on,ct=TABS;
  // 이름을 쓰는 중이면 쓴 이름을 저장하고 나서 처리함.
@@ -1250,12 +1263,64 @@ async function key({n,typing}){if(!$('dlg').hidden)return;const q=paneOf(),c=pk(
  if(n==='next'||n==='prev'){const d=n==='next'?1:-1,l=inPane?q.tabs:ct,i=l.indexOf(inPane?q.on:c);if(l.length>1||(l.length&&i<0)){const k=l[i<0?(d>0?0:l.length-1):(i+d+l.length)%l.length];inPane?showTab(q,k):post('select',{id:k,all:true})}else if(!l.length)step(d);return}
  if(n.startsWith('tab')){const k=(inPane?q.tabs:ct)[+n.slice(3)-1];if(k)inPane?showTab(q,k):post('select',{id:k,all:true});return}
  if(n==='term'){post('focusPage');tool('term');return}
+ if(n==='split'){post('focusPage');openSide('retto:split');return}
+ if(n==='focusSide'){if(q.on){post('focusPage');focusSide(q.on)}return}
+ if(n==='focusMain'){ZONE='chat';post('focusInput');return}
  if(n==='rename'){if(C&&!C.home)post('cmd',{c:'rename'});return}
  if(n==='save'){if(q.on&&canEdit(q.on))save(q.on,false);return}
  if(n==='findNext'){if($('fbar'))fbGo(1);else{post('focusPage');findBar(true)}}}
+/* 나란히 보기: 옆 보기 탭 하나가 다른 대화 하나. 글은 앱이 보내 주고(sideChat, sideLive), 쓰던 글은 그 대화의 초안으로 저장됨 */
+function sideDrop(k){const id=chatOf(k);if(id){delete SIDE[id];post('sideDrop',{id})}}
+let sideTold='';
+function tellSide(q){const on=q.on&&!$('pane').hidden?chatOf(q.on):'',all=q.tabs.map(chatOf).filter(Boolean),m=pk()+'|'+on+'|'+all.join();if(m===sideTold)return;sideTold=m;post('sideChat',{on,all})}
+function focusSide(k){const o=$('pbody'),s=SH[pk()];if(k==='retto:term'&&s){s.term.focus();return}const x=o&&o.querySelector('textarea,input,button');if(x)x.focus();else if(o){o.tabIndex=-1;o.focus()}ZONE='pane'}
+function drawSplit(c){const o=$('pbody'),open=paneOf().tabs.map(chatOf);o.innerHTML=`<div class="splitl"><h3>나란히 볼 대화</h3><button class="newc" data-sn>새 대화</button>${S.items.filter(x=>x.id!==c&&!open.includes(x.id)).map(x=>`<button data-so="${esc(x.id)}" title="${esc(x.t)}">${esc(x.t)}</button>`).join('')}</div>`;setTimeout(()=>{const b=o.querySelector('.newc');if(b&&paneOf().on==='retto:split'&&$('pal').hidden)b.focus()},0)}
+function openChatSide(id){const q=paneOf(),k='retto:chat:'+id,i=q.tabs.indexOf('retto:split');if(i>=0)q.tabs.splice(i,1);openSide(k);setTimeout(()=>{if(paneOf().on===k){post('focusPage');focusSide(k)}},0)}
+// 쓰던 글은 화면이 가장 새것. 앱이 보낸 초안은 처음 열 때만 씀.
+function sideChat(d){const k='retto:chat:'+d.id,q=paneOf();if(SIDE[d.id])d.draft=SIDE[d.id].draft;if(d.open){openChatSide(d.id)}SIDE[d.id]=d;if(q.on===k&&!$('pane').hidden){document.querySelectorAll('#pane .ptab.on [data-tab]').forEach(b=>b.textContent=d.title);drawSide(d.id)}}
+function sideGone(d){const k='retto:chat:'+d.id;delete SIDE[d.id];[PANES,FOLDED].forEach(m=>Object.values(m).forEach(q=>{const i=q.tabs.indexOf(k);if(i<0)return;q.tabs.splice(i,1);if(q.on===k)q.on=q.tabs[Math.min(i,q.tabs.length-1)]||null}));drawPane()}
+function drawSide(id){const o=$('pbody'),d=SIDE[id];if(!o)return;if(!d){o.innerHTML='<div class="pempty"><b>불러오는 중</b></div>';return}
+ let x=o.querySelector('.sbox textarea');
+ if(!x||o.dataset.side!==id){o.dataset.side=id;o.innerHTML='<div class="sidec"><div class="slog" tabindex="-1"><div class="scol"></div></div><div class="sbox"><textarea rows="1" aria-label="옆 대화에 보낼 말" placeholder="이 대화에 보낼 말"></textarea><div class="sboxb"><span role="status"></span><button class="sbtn" data-sbig>큰 화면으로</button><button class="sbtn" data-sstop hidden>멈춤</button><button class="sbtn on" data-ssend>보내기</button></div></div></div>';
+  x=o.querySelector('textarea');x.value=d.draft||'';const fit=()=>{x.style.height='auto';x.style.height=x.scrollHeight+3+'px'};
+  x.oninput=()=>{fit();if(SIDE[id])SIDE[id].draft=x.value;post('sideDraft',{id,t:x.value})};setTimeout(fit,0);
+  x.onkeydown=e=>{if(e.isComposing||e.keyCode===229)return;if(e.key==='Enter'&&!e.shiftKey&&(e.metaKey||!P.cmdSend)){e.preventDefault();e.stopPropagation();sideSend(id)}else if(e.key==='Escape'){e.preventDefault();e.stopPropagation();post('sideStop',{id,esc:true})}}}
+ const log=o.querySelector('.slog'),box=o.querySelector('.scol'),low=!box.childNodes.length||log.scrollHeight-log.scrollTop-log.clientHeight<60,keep=log.scrollTop,links=LINKS,raw=RAW;
+ // 말풍선 함수가 쓰는 표를 잠깐 이 대화 것으로 바꿈.
+ LINKS=d.links||{};RAW={};box.innerHTML='';
+ try{const E=seenRows(d.entries),outs={},byId={};let last=null,U=-1,group=[];
+  E.forEach((e,i)=>{if(e.r==='tool'){last=i;if(e.tid)byId[e.tid]=i}else if(e.r==='out'){const t=e.tid&&byId[e.tid]!=null?byId[e.tid]:last;if(t!=null)(outs[t]=outs[t]||[]).push(e.x)}if(e.r==='me')U=i});
+  const key=i=>'s:'+id+':'+i,flush=()=>{if(group.length)box.append(work(group,group[0].i,true));group=[]};
+  E.forEach((e,i)=>{if(e.r==='out')return;if(e.r==='tool'){group.push({e,i:key(i),outs:outs[i]||[]});return}flush();if(e.r==='me'||e.r==='ai')box.append(bubble(e,e.n,{old:true}));else box.append(line(e.x,e.r==='err'?'err':'note',true))});flush();
+  if(!E.length&&!d.running)box.innerHTML='<div class="pempty"><b>새 대화</b>아래에 말을 쓰고 Enter 로 보내세요.</div>';
+  if(d.running){const b=document.createElement('div');b.className='msg ai old slive';b.innerHTML='<div class="bub clay">'+tag(d.state||'생각 중','go')+'<div class="body"></div></div>';box.append(b);sidePaint(b,d)}
+  else if(d.picks&&d.picks.length){const p=document.createElement('div');p.className='picks';d.picks.forEach(t=>{const b=document.createElement('button');b.className='toy clay';b.dataset.sq=t;b.textContent=t;p.append(b)});box.append(p)}
+  if(d.running&&d.ask){const a=d.ask,b=document.createElement('div');b.className='askc';b.setAttribute('role','group');b.setAttribute('aria-label','허락 필요');
+   b.innerHTML=`<h3>${esc(a.title)}</h3>${a.details.length?`<pre>${esc(a.details.join('\n'))}</pre>`:''}<p>실행할 명령</p><pre>${esc(a.cmd)}</pre>${a.why?`<p>레토가 적은 까닭: ${esc(a.why)}</p>`:''}${a.always?`<p>"계속 허용"은 이 대화에서 ${esc(a.always)}에만 적용돼요.</p>`:''}<div><button class="yes" data-ask="yes" data-aid="${esc(a.id)}">허용</button>${a.always?`<button data-ask="always" data-aid="${esc(a.id)}">이 대화에서 계속 허용</button>`:''}<button data-ask="no" data-aid="${esc(a.id)}">거절</button></div>`;box.append(b);
+   if(sideAsk.id!==a.id)sideAsk={id:a.id,at:Date.now()};const bs=b.querySelectorAll('button'),left=600-(Date.now()-sideAsk.at);if(left>0){bs.forEach(x=>x.disabled=true);setTimeout(()=>bs.forEach(x=>x.disabled=false),left)}}
+ }finally{LINKS=links;RAW=raw}
+ o.querySelector('[data-sstop]').hidden=!d.running;o.querySelector('.sboxb span').textContent=d.wait?`이어서 보낼 말 ${d.wait}개`:d.model||'';
+ log.scrollTop=low?log.scrollHeight:keep}
+let sideAsk={id:null,at:0};
+function sidePaint(b,d){const l=LINKS;LINKS=d.links||{};try{sidePaintIn(b,d)}finally{LINKS=l}}
+function sidePaintIn(b,d){const w=b.querySelector('.wt');if(w)w.textContent=d.state||'생각 중';b.querySelector('.body').innerHTML=d.text?md(d.text):'<div class="dots" role="status" aria-label="답하는 중"><i></i><i></i><i></i></div>'}
+function sideLive(d){const x=SIDE[d.id];if(!x)return;x.text=d.text;x.state=d.state;if(chatOf(paneOf().on)!==d.id)return;const o=$('pbody'),b=o&&o.querySelector('.slive');if(!b)return;const log=o.querySelector('.slog'),low=log.scrollHeight-log.scrollTop-log.clientHeight<60;sidePaint(b,x);if(low)log.scrollTop=log.scrollHeight}
+function sideSend(id,text){const x=$('pbody').querySelector('.sbox textarea'),t=(text||x.value).trim();if(!t)return;if(!text){x.value='';x.oninput()}$('pbody').querySelector('.slog').scrollTop=1e9;post('sideSend',{id,t})}
+$('pane').addEventListener('click',e=>{const t=e.target,so=t.closest('[data-so]');if(so){openChatSide(so.dataset.so);return}if(t.closest('[data-sn]')){post('sideNew');return}
+ const id=chatOf(paneOf().on);if(!id||!t.closest('.sidec'))return;const d=SIDE[id];
+ if(t.closest('[data-ssend]')){sideSend(id);const x=$('pbody').querySelector('textarea');if(x)x.focus();return}if(t.closest('[data-sstop]')){post('sideStop',{id});return}
+ if(t.closest('[data-sbig]')){post('select',{id,all:true});return}
+ const sq=t.closest('[data-sq]');if(sq){sideSend(id,sq.dataset.sq);return}
+ const ak=t.closest('[data-ask]');if(ak){ak.closest('.askc').querySelectorAll('button').forEach(b=>b.disabled=true);post('ask',{id:ak.dataset.aid,v:ak.dataset.ask,c:id});return}
+ const fa=t.closest('.flink');if(fa){e.preventDefault();hideHov();if(e.metaKey)post('way',{p:fa.dataset.fl,w:'web'});else if(fa.dataset.ln)openAt(fa.dataset.fl,+fa.dataset.ln);else openSide(fa.dataset.fl);return}
+ const a=t.closest('a[data-href]');if(a){e.preventDefault();hideHov();if(e.metaKey)post('link',{url:a.dataset.href});else openSide(a.dataset.href);return}
+ const fk=t.closest('[data-fork]');if(fk){post('fork',{n:+fk.dataset.fork,c:id});return}
+ const cp=t.closest('[data-copy]');if(cp){post('copy',{text:cp.closest('.code').querySelector('code').textContent});flash(cp);return}
+ const ca=t.closest('[data-all]');if(ca&&d){post('copy',{text:(d.entries[+ca.dataset.all]||{}).x||''});flash(ca);return}
+ if(t.closest('.tb'))return;const tl=t.closest('.tl.can');if(tl){const i=tl.dataset.tool;openT.has(i)?openT.delete(i):openT.add(i);drawSide(id)}});
 /* 자체 검사용: 지금 대화의 터미널 */
 const term=()=>(SH[pk()]||{}).term;
-window.R={key,term,list,chat,settings,prefs,findBar,toolRekey,toolStale:id=>{if(pk()!==id)return;const q=paneOf();if(q.on==='retto:git'&&!$('pane').hidden)post('git');else{const g=GIT[id];if(g)g.repos=null}},tool,termReady,termRefused,termOut,termEnd,termGone,termBusy,termInfo,gitInfo,gitDone,found,fileList,openAt,ask:d=>{askDlg(d.title,d.text,d.btns,false,d.hole||[],d.form).then(r=>post('answer',d.form?{id:d.id,n:r.n,v:r.v}:{id:d.id,n:r}))},paneFile,openSide,editPane:extra=>{const k=paneOf().on;if(!k||!canEdit(k))return 'no';pview='edit';if(extra)BUF[k]=(FILES[k].text||'')+extra;tellDirty();drawPane();return 'ok'},saveResult,fileChanged,saveAll:()=>{let blocked=false;Object.keys(BUF).filter(dirty).forEach(k=>{if(!save(k,false))blocked=true});if(blocked)post('saveBlocked')},dropUnsaved:()=>{Object.keys(BUF).forEach(k=>delete BUF[k]);CLASH.clear()},find:()=>pal(true),pal,palres:d=>{if($('pal').hidden||d.q!==$('palq').value)return;palRes=d;palAt=0;drawPal()},rename,nth,step,need,nums:b=>win.classList.toggle('num',!!b),side:w=>win.style.setProperty('--sw',w+'px'),bottom:()=>{follow=true;end()},live,time:t=>{win.dataset.t=t},shut:b=>{win.classList.toggle('shut',!!b);if(paneOf().tabs.length)setTimeout(layoutPane,480);drawList('drop')},dock:h=>document.documentElement.style.setProperty('--dock',h+'px')};
+window.R={key,term,sideChat,sideLive,sideGone,list,chat,settings,prefs,findBar,toolRekey,toolStale:id=>{if(pk()!==id)return;const q=paneOf();if(q.on==='retto:git'&&!$('pane').hidden)post('git');else{const g=GIT[id];if(g)g.repos=null}},tool,termReady,termRefused,termOut,termEnd,termGone,termBusy,termInfo,gitInfo,gitDone,found,fileList,openAt,ask:d=>{askDlg(d.title,d.text,d.btns,false,d.hole||[],d.form).then(r=>post('answer',d.form?{id:d.id,n:r.n,v:r.v}:{id:d.id,n:r}))},paneFile,openSide,editPane:extra=>{const k=paneOf().on;if(!k||!canEdit(k))return 'no';pview='edit';if(extra)BUF[k]=(FILES[k].text||'')+extra;tellDirty();drawPane();return 'ok'},saveResult,fileChanged,saveAll:()=>{let blocked=false;Object.keys(BUF).filter(dirty).forEach(k=>{if(!save(k,false))blocked=true});if(blocked)post('saveBlocked')},dropUnsaved:()=>{Object.keys(BUF).forEach(k=>delete BUF[k]);CLASH.clear()},find:()=>pal(true),pal,palres:d=>{if($('pal').hidden||d.q!==$('palq').value)return;palRes=d;palAt=0;drawPal()},rename,nth,step,need,nums:b=>win.classList.toggle('num',!!b),side:w=>win.style.setProperty('--sw',w+'px'),bottom:()=>{follow=true;end()},live,time:t=>{win.dataset.t=t},shut:b=>{win.classList.toggle('shut',!!b);if(paneOf().tabs.length)setTimeout(layoutPane,480);drawList('drop')},dock:h=>document.documentElement.style.setProperty('--dock',h+'px')};
 post('ready');
 })();
 </script></html>
