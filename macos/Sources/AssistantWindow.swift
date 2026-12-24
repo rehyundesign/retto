@@ -390,6 +390,15 @@ final class AssistantInputView: NSTextView {
         super.keyDown(with: event)
     }
 
+    /// ⌘엔터는 메뉴 단축키보다 먼저 받음(입력칸에 포커스가 있을 때).
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if window?.firstResponder === self, event.type == .keyDown, event.keyCode == 36 || event.keyCode == 76,
+           event.modifierFlags.contains(.command), !hasMarkedText(), let onCommandReturn, onCommandReturn() {
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+
     private func fileURLs(_ pasteboard: NSPasteboard) -> [URL] {
         (pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
     }
@@ -1042,6 +1051,24 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
 
     // MARK: 열기
 
+    /// 레토 대화에서 시작한 AI 세션이면 그 대화를 열고 true. Pet 에서 세션을 누를 때 다른 앱 대신 여기로 옴.
+    func openSession(sessionId: String?, cwd: String?) -> Bool {
+        let fromHere = cwd.map { $0 == store.root.path || $0.hasPrefix(store.root.path + "/") } ?? false
+        let id = sessionId?.split(separator: ":").last.map(String.init) ?? sessionId
+        let match = store.list().first { conversation in
+            guard let session = conversation.engineSessionId, !session.isEmpty, let id, !id.isEmpty else { return false }
+            return session == id || session == sessionId || id.hasSuffix(session) || session.hasSuffix(id)
+        }
+        guard match != nil || fromHere else { return false }
+        if !window.isVisible { show() }
+        if let match {
+            // 목록이 다른 레포로 좁혀져 있으면 전체로 돌려 연 대화가 보이게 함.
+            if listScope != nil { scopeAll() }
+            select(match)
+        }
+        return true
+    }
+
     func show() {
         cleanupOldConversations()
         if flagsMonitor == nil {
@@ -1551,6 +1578,11 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
             case "usage": showUsage(spot: (message["r"] as? [NSNumber])?.map(\.doubleValue))
             case "dash": openRelayDashboard()
             case "closeWin": if !isAsking { window.performClose(nil) }
+            case "sendNow":
+                // 대화 화면에서 누른 ⌘엔터: 입력칸 글을 보냄. 답하는 중이면 멈추고 바로.
+                guard !isAsking, !completion.isVisible else { return }
+                let cmdMode = AssistantPrefs.get("sendKey") == "cmd"
+                if currentRun != nil, !cmdMode || message["shift"] as? Bool == true { sendNow() } else { send() }
             case "newIn":
                 // 이미 있는 작업 폴더(브랜치)에서 새 대화. 보내면 같은 폴더와 브랜치를 씀.
                 guard let key = message["ws"] as? String, let owner = workspaceMember(key) else { return }
@@ -3953,11 +3985,8 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
             placeholder.stringValue = "무엇이든 물어보세요"
             return
         }
-        let text = NSMutableAttributedString(string: suggestion, attributes: [
+        placeholder.attributedStringValue = NSAttributedString(string: suggestion, attributes: [
             .font: roundedFont(13), .foregroundColor: clay(0x806A50)])
-        text.append(NSAttributedString(string: "   Tab", attributes: [
-            .font: roundedFont(10.5), .foregroundColor: clay(0x806A50)]))
-        placeholder.attributedStringValue = text
     }
 
     /// 흐리게 보이던 다음 말을 입력칸에 넣는다. 보내지는 않아서 고쳐 쓸 수 있고, 실행 취소도 된다.

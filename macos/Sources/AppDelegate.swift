@@ -552,6 +552,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         slackMenuItem?.title = "Slack 설정" + suffix + "…"
     }
 
+    /// 레토 대화 창에서 돌린 AI 세션인지: 실행 폴더가 레토 비서 폴더 안.
+    private func isAssistantSession(_ payload: StatePayload) -> Bool {
+        let root = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Retto/assistant").path
+        guard let cwd = payload.cwd, !cwd.isEmpty else { return false }
+        return cwd == root || cwd.hasPrefix(root + "/")
+    }
+
     @objc private func showAssistant() {
         if assistantWindow == nil {
             let window = AssistantWindow()
@@ -1126,6 +1133,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     }
                 }
             } catch { reportFailure(error) }
+            return
+        }
+        // 레토 대화에서 시작한 세션은 다른 앱이 아니라 레토 대화 창으로 엶.
+        if let target, preferredApp == nil, isAssistantSession(target) {
+            showAssistant()
+            // ⌥(창만 앞으로)면 대화는 고르지 않고 읽음도 남기지 않음.
+            guard !windowOnly else { return }
+            if assistantWindow?.openSession(sessionId: target.navigationSessionId, cwd: target.cwd) == true { markSeen(target) }
             return
         }
         let app = preferredApp ?? resolveOpenApp(for: target)

@@ -121,7 +121,7 @@ code{font:16px/1.55 ui-monospace,Menlo,monospace}.bub :not(pre)>code{background:
 .code pre{margin:0;overflow-x:auto;color:var(--ink2)}
 .meta{font-size:14.7px;padding:6px 14px 0;display:flex;gap:10px}.me .meta{justify-content:flex-end}.ai .meta{opacity:0;transition:opacity .2s}.ai:hover .meta,.ai:focus-within .meta{opacity:1}.cpb{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;padding:0;border-radius:8px;text-decoration:none}.cpb:hover{background:rgba(120,88,45,.1)}.cpb svg{width:17px;height:17px;stroke-width:2}.win[data-t="밤"] .meta .cpb svg{stroke:#FFF6E3}
 /* 고양이 귀 이름표 */
-.who{position:absolute;left:20px;top:-15px;height:27px;line-height:27px;padding:0 14px;border-radius:14px;background:#F3BFA6;color:#5A3E1B;font-size:14.7px;white-space:nowrap;transition:background-color .25s;-webkit-user-select:none;user-select:none}
+.who{position:absolute;left:20px;top:-15px;height:27px;line-height:27px;padding:0 14px;border-radius:14px;background:#F3BFA6;color:#5A3E1B;font-size:13px;white-space:nowrap;transition:background-color .25s;-webkit-user-select:none;user-select:none}
 .who svg{position:absolute;top:-6px;width:14px;height:14px;fill:#F3BFA6;transition:fill .25s}.who svg:first-child{left:5px}.who svg:nth-child(2){right:5px}
 .who.go{background:#A9CF86;color:#2F4A1C}.who.go svg{fill:#A9CF86}.who.no{background:#D9705F;color:#FFF9EE}.who.no svg{fill:#D9705F}
 .who.hop{animation:hopt .42s var(--spring)}@keyframes hopt{0%{transform:scale(.88,1.1)}45%{transform:scale(1.07,.92)}}
@@ -129,7 +129,7 @@ code{font:16px/1.55 ui-monospace,Menlo,monospace}.bub :not(pre)>code{background:
 .now{width:100%;max-width:100%;margin-top:26px}
 .now .bub{--c:#FFFAEA;--r:66px 66px 40px 40px/54px 54px 38px 38px;padding:38px 42px 32px;font-size:18.7px;line-height:1.75;min-height:138px;color:#5A4129}
 .now .bub:before{box-shadow:0 5px 0 #E8D3AE,0 14px 24px rgba(150,100,60,.16)}
-.now .who{left:42px;top:-20px;height:36px;line-height:36px;padding:0 21px;border-radius:18px;font-size:17.3px}.now .who svg{width:18px;height:18px;top:-8px}.now .who svg:first-child{left:7px}.now .who svg:nth-child(2){right:7px}
+.now .who{left:42px;top:-20px;height:36px;line-height:36px;padding:0 21px;border-radius:18px;font-size:15.3px}.now .who svg{width:18px;height:18px;top:-8px}.now .who svg:first-child{left:7px}.now .who svg:nth-child(2){right:7px}
 .now strong{color:#B3553A}.live .bub{cursor:pointer}
 .done .bub:before{animation:jig .6s var(--spring)}@keyframes jig{30%{transform:scale(1.018,.965)}60%{transform:scale(.994,1.015)}}
 /* 허락 카드 */
@@ -235,7 +235,7 @@ body{font-size:16px;line-height:1.42}
  .me .bub{--r:17px 16px 13px 14px;padding:6px 13px 7px}
  .now{margin-top:18px!important}.now .bub{--r:28px 28px 20px 20px;padding:17px 18px 13px;font-size:16px;line-height:1.42;min-height:0}
  .now .bub:before{box-shadow:0 3px 0 #E8D3AE,0 8px 14px rgba(150,100,60,.13)}
- .now .who{left:18px;top:-15px;height:26px;line-height:26px;padding:0 15px;font-size:14.7px}.now .who svg{width:14px;height:14px;top:-6px}
+ .now .who{left:18px;top:-15px;height:26px;line-height:26px;padding:0 15px;font-size:12.5px}.now .who svg{width:14px;height:14px;top:-6px}
  .bub p{margin-bottom:6px}.bub ul,.bub ol{margin-bottom:6px}.bub li{margin:1px 0}
  code{font-size:14.7px;line-height:1.45}.code{margin:6px 0;padding:6px 11px 8px;border-radius:12px}.code header{font-size:14px;margin:0}.cpb{width:22px;height:22px}
  .meta{font-size:14px;padding:3px 10px 0}.tl .car{font-size:14px}
@@ -635,7 +635,8 @@ a.flink{color:inherit;text-decoration:underline;text-decoration-color:#B9A27C;te
   min-height: 28px;
   height: auto;
   padding: 3px 14px;
-  font: 600 16px/22px -apple-system, "Apple SD Gothic Neo", sans-serif;
+  /* 목업은 16px 이었지만 이름표가 살짝 잘려 줄임(2026-12-24 luxia) */
+  font: 600 13px/18px -apple-system, "Apple SD Gothic Neo", sans-serif;
 }
 
 .win .now .who.hop { animation: none; }
@@ -752,7 +753,7 @@ function groups(){const ln=S.ln||{};let v=S.items.filter(inScope);if(LN.only)v=v
  rest.forEach(c=>{const x=stat(c),k=LN.only?'확인 필요':ln.group==='status'?(x==='run'?'답하는 중':x==='ask'?'확인 필요':needs(c)||x==='fail'?'확인 필요':'끝남'):(c.up>=d0?'오늘':c.up>=d0-864e5?'어제':'이전');m.get(k).push(c)});
  m.forEach((cs,k)=>{if(cs.length)out.set(k,cs)});return{out,hid}}
 function row(c){const ln=S.ln||{},x=stat(c),on=c.id===S.cur,sub=[S.scope!=null?'':c.repo||'레포 없음',c.br?c.br.replace(/^retto\//,''):'',c.files?`파일 ${c.files}개`:'',c.eng].filter(Boolean).join(', ');
- return `<button class="rowb${on?' on':''}${x==='new'?' un':''}${x==='run'?' busy':''}" data-id="${esc(c.id)}" title="${esc(c.t)}"${c.pin?' draggable="true"':''}${on?' aria-current="true"':''} aria-label="${esc(c.t)}, ${ST[x][0]}, ${ago(c.up)}${c.q?`, 이어서 보낼 말 ${c.q}개`:''}"><span class="stx">${ST[x][1]}</span><span class="ini">${esc([...c.t][0]||'?')}</span><span class="tx"><span class="nm">${esc(c.t)}</span>${ln.two?`<small>${esc(sub)}</small>`:''}</span>${c.q?`<em class="qn">+${c.q}</em>`:''}<time>${ago(c.up)}</time></button>`}
+ return `<button class="rowb${on?' on':''}${x==='new'?' un':''}${x==='run'?' busy':''}" data-id="${esc(c.id)}" title="${esc(c.t)}"${c.pin?' draggable="true"':''}${on?' aria-current="true"':''} aria-label="${esc(c.t)}, ${ST[x][0]}, ${ago(c.up)}${c.q?`, 이어서 보낼 말 ${c.q}개`:''}"><span class="ini">${esc([...c.t][0]||'?')}</span><span class="tx"><span class="nm">${esc(c.t)}</span>${ln.two?`<small>${esc(sub)}</small>`:''}</span>${c.q?`<em class="qn">+${c.q}</em>`:''}<span class="stx">${ST[x][1]}</span></button>`}
 const svgi=p=>`<svg viewBox="0 0 24 24" aria-hidden="true">${p}</svg>`;
 /* 레포 아래 작업 폴더(브랜치) 묶음. Orca 처럼 레포, 작업 폴더, 대화 순서. 작업 폴더가 아직 없는 대화는 레포 바로 아래 */
 const BRI='<path d="M7 5v14M7 15a4 4 0 0 0 4-4h2a4 4 0 0 0 4-4M17 5v2"/><circle cx="7" cy="5" r="1.600"/><circle cx="7" cy="19" r="1.600"/><circle cx="17" cy="5" r="1.600"/>';
@@ -1002,10 +1003,12 @@ function paneFile(d){FILES[d.p]=normText(d);if(paneOf().on===d.p)drawPane()}
 function softWrap(t){const out=[];let fence=false;const plain=x=>x.trim()&&!/^\s*(#|[-*+] |\d+\. |>|\||```|    )/.test(x);
  String(t).split('\n').forEach(x=>{if(/^```/.test(x.trim()))fence=!fence;const last=out[out.length-1];if(!fence&&plain(x)&&last!=null&&plain(last)&&!/```/.test(last))out[out.length-1]=last+' '+x.trim();else out.push(x)});return out.join('\n')}
 function codeLines(t){return '<div class="pcode">'+String(t).split('\n').map((x,i)=>`<div><i>${i+1}</i><span>${esc(x)||' '}</span></div>`).join('')+'</div>'}
-function layoutPane(){const p=$('pane'),q=paneOf();if(!q.tabs.length){p.hidden=true;win.classList.remove('paned','pover');win.style.removeProperty('--pw');post('pane',{w:0});return}
+function layoutPane(){const p=$('pane'),q=paneOf();if(!q.tabs.length){PMAX=false;p.hidden=true;win.classList.remove('paned','pover');win.style.removeProperty('--pw');post('pane',{w:0});return}
  // 목업과 같은 식(pt): 목록 뒤 남는 폭이 540 보다 좁으면 대화를 덮고, 아니면 옆 보기는 남는 폭의 split(기본 54%), 대화는 260 이상.
- const side=document.querySelector('.side').getBoundingClientRect().width,room=(innerWidth-side)*.75,over=room<540,pw=over?room:Math.max(240,Math.min(room-260,room*split)),w=Math.round(pw/.75);
+ const side=document.querySelector('.side').getBoundingClientRect().width,room=(innerWidth-side)*.75,over=room<540||PMAX,pw=over?room:Math.max(240,Math.min(room-260,room*split)),w=Math.round(pw/.75);
  p.hidden=false;win.classList.add('paned');win.classList.toggle('pover',over);win.style.setProperty('--pw',w+'px');win.style.setProperty('--pl',side+'px');post('pane',{w:over?-1:w})}
+/* 옆 보기 전체 보기: 대화 자리를 다 덮음(터미널을 크게 쓸 때). 다시 누르면 나란히 */
+let PMAX=false;
 // 옆에서 바로 고치기. BUF 는 저장 안 한 글, CLASH 는 고치는 사이 레토가 바꾼 파일, BACKUP 은 "레토 것으로 바꾸기" 전 내 글.
 const BUF={},CLASH=new Set(),BACKUP={},SAVING=new Set(),SENT={},AGAIN=new Set();let savedAt=null,savedT;
 const canEdit=k=>!isWeb(k)&&FILES[k]&&FILES[k].edit&&FILES[k].text!=null;
@@ -1054,7 +1057,7 @@ function editor(o,k){const w=document.createElement('div');w.className='ped';w.i
  const fit=()=>{const n=x.value.split('\n').length;g.textContent=Array.from({length:n},(_,i)=>i+1).join('\n');x.style.height=n*21+40+'px'};x.setAttribute('aria-label',baseName(k)+' 고치기');x.value=BUF[k]??FILES[k].text;fit();o.append(w);
  x.oninput=()=>{BUF[k]=x.value;if(!dirty(k)){delete BUF[k];CLASH.delete(k)}savedAt=null;fit();paneState();tellDirty();if(FB.ta===x)fbKeep()};
  x.onkeydown=e=>{if(e.isComposing||e.keyCode===229)return;if(e.key==='Tab'&&!e.shiftKey&&!e.ctrlKey){e.preventDefault();x.setRangeText('  ',x.selectionStart,x.selectionEnd,'end');x.oninput()}else if(e.key==='Escape'){e.stopPropagation();$('pbody').focus()}};return x}
-const tabsHtml=(q,k)=>`<div class="psplit" id="psplit" role="separator" aria-label="대화와 옆 보기 사이 폭" tabindex="0"></div><div class="ptabs"><div class="ptl" role="tablist">${q.tabs.map((t,i)=>`<div class="ptab${t===k?' on':''}"><button role="tab" aria-selected="${t===k}" data-tab="${i}" title="${esc(t)}">${esc(baseName(t))}</button><button class="pb" data-tx="${i}" aria-label="${esc(baseName(t))} 닫기">${PIC.x}</button></div>`).join('')}</div><button class="pb" data-pclose aria-label="옆 보기 닫기" title="옆 보기 닫기">${PIC.side}</button></div>`;
+const tabsHtml=(q,k)=>`<div class="psplit" id="psplit" role="separator" aria-label="대화와 옆 보기 사이 폭" tabindex="0"></div><div class="ptabs"><div class="ptl" role="tablist">${q.tabs.map((t,i)=>`<div class="ptab${t===k?' on':''}"><button role="tab" aria-selected="${t===k}" data-tab="${i}" title="${esc(t)}">${esc(baseName(t))}</button><button class="pb" data-tx="${i}" aria-label="${esc(baseName(t))} 닫기">${PIC.x}</button></div>`).join('')}</div><button class="pb" data-pmax aria-pressed="${PMAX}" aria-label="${PMAX?'나란히 보기로':'전체 보기'}" title="${PMAX?'나란히 보기로':'전체 보기'}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${PMAX?'<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>':'<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>'}</svg></button><button class="pb" data-pclose aria-label="옆 보기 닫기" title="옆 보기 닫기">${PIC.side}</button></div>`;
 function bindSplit(){const g=$('psplit');g.onpointerdown=e=>{e.preventDefault();g.setPointerCapture(e.pointerId);g.onpointermove=v=>{const side=document.querySelector('.side').getBoundingClientRect().width,avail=innerWidth-side;split=Math.max(.3,Math.min(.75,(innerWidth-v.clientX)/avail));layoutPane()};g.onpointerup=()=>{g.onpointermove=null}};
  g.onkeydown=e=>{const d={ArrowLeft:.03,ArrowRight:-.03}[e.key];if(d){e.preventDefault();split=Math.max(.3,Math.min(.75,split+d));layoutPane()}}}
 function drawPane(){const q=paneOf(),k=q.on,p=$('pane');if(FB.scope==='pane'){FB.hits=[];FB.at=-1;FB.ta=null}layoutPane();document.querySelectorAll('.bar .tools [data-tool]').forEach(b=>b.classList.toggle('on',k==='retto:'+b.dataset.tool));if(!k){p.innerHTML='';return}
@@ -1212,6 +1215,7 @@ document.addEventListener('keydown',e=>{if(!e.metaKey||e.altKey||e.ctrlKey||!$('
 document.addEventListener('keydown',e=>{if(e.metaKey&&!e.shiftKey&&e.key.toLowerCase()==='s'&&!$('pane').hidden&&$('dlg').hidden){const k=paneOf().on;if(k&&canEdit(k)){e.preventDefault();save(k,false)}}});
 $('pane').addEventListener('click',async e=>{const t=e.target,q=paneOf();const tab=t.closest('[data-tab]');if(tab){q.on=q.tabs[+tab.dataset.tab];pview='view';if(isTool(q.on))toolOpened(q.on);drawPane();return}
  const x=t.closest('[data-tx]');if(x){const k=q.tabs[+x.dataset.tx],c=pk();if(await askClose(k))closeTab(k,q,c);return}
+ if(t.closest('[data-pmax]')){PMAX=!PMAX;drawPane();return}
  if(t.closest('[data-pclose]')){const c=pk();for(const k of [...q.tabs]){if(!await askClose(k))return}shutPane(q,c);return}
  if(t.closest('[data-save]')){save(q.on,false);return}if(t.closest('[data-undo]')){undoMine(q.on);return}
  const cl=t.closest('[data-cl]');if(cl){const k=q.on,w=cl.dataset.cl;if(w==='see'){pview='cmp';drawPane()}else if(w==='mine'){const ok=await askDlg('레토가 바꾼 내용을 덮어쓸까요?','고치는 사이에 레토가 이 파일을 바꿨어요. 저장하면 레토가 바꾼 내용은 사라져요.',[['내 것으로 덮어쓰기','lose'],['취소','']],true);if(ok===0)save(k,true)}else if(w==='ai'){BACKUP[k]={t:BUF[k],c:true};delete BUF[k];CLASH.delete(k);pview='edit';tellDirty();drawPane()}return}
@@ -1269,6 +1273,8 @@ async function key({n,typing}){if(!$('dlg').hidden)return;const q=paneOf(),c=pk(
  if(n==='rename'){if(C&&!C.home)post('cmd',{c:'rename'});return}
  if(n==='save'){if(q.on&&canEdit(q.on))save(q.on,false);return}
  if(n==='findNext'){if($('fbar'))fbGo(1);else{post('focusPage');findBar(true)}}}
+// ⌘Enter: 대화 화면을 누른 뒤에도 입력칸 글을 바로 보냄(답하는 중이면 멈추고 바로). 옆 보기 편집기와 확인 창은 뺌.
+document.addEventListener('keydown',e=>{if(e.key!=='Enter'||!e.metaKey||e.altKey||e.ctrlKey||e.defaultPrevented||e.isComposing)return;if(!$('dlg').hidden||!$('setp').hidden)return;const a=document.activeElement;if(a&&a.closest&&a.closest('#pane,.nmin,textarea,input'))return;e.preventDefault();post('cmd',{c:'sendNow',shift:e.shiftKey})});
 // Esc: 다른 곳(창, 막대, 입력칸 목록, 이름 바꾸기, 설정)에서 쓰지 않았으면 대화 창을 닫음.
 document.addEventListener('keydown',e=>{if(e.key!=='Escape'||e.defaultPrevented||e.isComposing||e.keyCode===229)return;
  if(!$('dlg').hidden||!$('setp').hidden||!$('pal').hidden||$('fbar')||renaming)return;
