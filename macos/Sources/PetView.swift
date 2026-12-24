@@ -848,6 +848,12 @@ final class RettoView: NSView {
         guard transientState == .jumping,currentAnimation?.row==4 else{return false}
         angelEpoch=nowUptime-2.401;advanceFrame()
         guard transientState==nil,currentAnimation?.row==11 else{print("Angel click return failure");return false}
+        enter(.waving)
+        for t in [6.5,13.0,60.0,600.0] {
+            angelEpoch=nowUptime-t;advanceFrame();enter(.waving)
+            guard visibleState == .waving,spriteRestState==nil,currentAnimation?.row==3 else{print("Angel completion stopped after",t);return false}
+        }
+        enter(.idle);guard visibleState == .idle,currentAnimation?.row==0 else{print("Angel completion kept after read");return false}
         print("PASS Angel actual state transitions,review-to-running alias,gaze gate,legacy drag,click returns to sleep")
         return true
     }

@@ -28,7 +28,8 @@ enum AngelSkin {
     }
     static func animation(_ a:Animation)->Animation {
         guard let k=key(row:a.row),let m=manifest?.states[k] else{return a}
-        return Animation(row:a.row==8 ? 7:a.row,frames:16,interval:m.cycle/16,cycleLimit:a.cycleLimit,kicker:a.kicker,title:a.title,tone:a.tone)
+        // 완료(행 3)는 읽을 때까지 반복함. 읽으면 실제 상태가 idle 로 바뀌어 쉬는 포즈로 돌아감.
+        return Animation(row:a.row==8 ? 7:a.row,frames:16,interval:m.cycle/16,cycleLimit:a.row==3 ? nil:a.cycleLimit,kicker:a.kicker,title:a.title,tone:a.tone)
     }
     static func sample(row:Int,time:Double)->Int {
         guard let k=key(row:row),let m=manifest?.states[k],time.isFinite else{return 0}
