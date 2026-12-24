@@ -594,6 +594,16 @@ func discoverPersonalRepos(owner: String, home: URL = FileManager.default.homeDi
     return found.values.sorted { $0.path < $1.path }
 }
 
+/// luxia 가 "레포 추가"로 직접 고른 레포. 주인이 누구든 목록에 넣음(직접 고른 것이라 고칠 수 있는 레포로 봄).
+func assistantAddedRepos(_ paths: [String]) -> [AssistantRepo] {
+    paths.compactMap { path in
+        let url = URL(fileURLWithPath: path)
+        guard let config = gitConfigURL(for: url) else { return nil }
+        let slug = (try? String(contentsOf: config, encoding: .utf8)).flatMap(githubRepoSlug(fromGitConfig:)) ?? url.lastPathComponent
+        return AssistantRepo(slug: slug, path: url.path, gitDir: config.deletingLastPathComponent().standardizedFileURL.path)
+    }
+}
+
 /// 고르기 메뉴에 띄울 레포. 같은 레포의 작업 폴더(worktree)들은 하나로 묶고 원래 폴더를 앞세운다.
 func assistantRepoChoices(_ repos: [AssistantRepo]) -> [AssistantRepo] {
     Dictionary(grouping: repos) { $0.gitDir ?? $0.path }.values
