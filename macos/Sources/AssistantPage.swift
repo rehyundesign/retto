@@ -293,6 +293,355 @@ a.flink{color:inherit;text-decoration:underline;text-decoration-color:#B9A27C;te
 .chg p{margin:0 6px 3px;font-size:14px;color:#75604B}.chg button{display:flex;align-items:center;gap:8px;width:100%;height:27px;padding:0 6px;border-radius:8px;color:#4A3827;font-family:inherit}.chg button:hover{background:#F8E2A0}
 .chg b{font-weight:600}.chg span{flex:1;min-width:0;text-align:left;font-size:14px;color:#75604B;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.chg em,.chg i{font:normal 14px ui-monospace,Menlo,monospace;color:#44731F}.chg i{color:#A5432F}
 .me .meta{opacity:0;transition:opacity .2s}.me:hover .meta,.me:focus-within .meta{opacity:1}
+
+/* 새 대화 화면: 최근 작업과 고양이 섬(목업 레토-대화-창-목업.html 과 같은 규칙) */
+#win.home .col{justify-content:center}
+#win .home-content{width:100%;margin-block:auto;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px}
+#win .home-content .isle{position:relative;inset:auto;z-index:auto;width:clamp(120px,29vh,180px);height:auto;opacity:1;transform:none}
+#win .recap{width:min(100%,400px);color:var(--ink2)}
+#win .recap h2{margin:0 0 6px;font-family:Jua,ui-rounded,sans-serif;font-size:18px;font-weight:400}
+#win .recap ul{list-style:none;margin:0;padding:0}
+#win .recap li{display:flex;align-items:baseline;gap:10px;padding:5px 0;font-size:15px;line-height:1.3}
+#win .recap li button{display:flex;align-items:baseline;gap:10px;width:100%;padding:0;border:0;background:none;font:inherit;color:inherit;text-align:left;cursor:pointer}
+#win .recap li button:hover b,#win .recap li button:focus-visible b{text-decoration:underline}
+#win .recap li b{font-weight:400;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#win .recap li span{flex:none;width:min(32%,130px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#6B5233}
+#win[data-t="밤"] .recap,#win[data-t="밤"] .recap li span{color:#FFF6E3}
+@media (max-height:650px){#win.home .log{padding-block:12px}#win .home-content{gap:8px}#win .home-content .isle{width:110px}#win .recap li{padding-block:4px;font-size:14px}}
+:root{--search-art:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2040%2040%22%20width%3D%22512%22%20height%3D%22512%22%3E%3Crect%20width%3D%2240%22%20height%3D%2240%22%20rx%3D%2211.5%22%20fill%3D%22%23BDAEE2%22%2F%3E%3Cpath%20d%3D%22M25%2025L32%2032%22%20stroke%3D%22%235A483C%22%20stroke-width%3D%226%22%20stroke-linecap%3D%22round%22%2F%3E%3Ccircle%20cx%3D%2218%22%20cy%3D%2218%22%20r%3D%2210%22%20fill%3D%22%235A483C%22%2F%3E%3Ccircle%20cx%3D%2218%22%20cy%3D%2218%22%20r%3D%226.500%22%20fill%3D%22%23BDEBF4%22%2F%3E%3Cpath%20d%3D%22M14%2017Q15%2013.500%2018%2013.500%22%20fill%3D%22none%22%20stroke%3D%22%23FFFBEA%22%20stroke-width%3D%222.200%22%20stroke-linecap%3D%22round%22%2F%3E%3C%2Fsvg%3E");--permission-bubble:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%201000%20360%22%20preserveAspectRatio%3D%22none%22%3E%0A%20%20%3C%21--%20Exported%20from%20bubblePath%28in%3A%29%20in%20macos%2FSources%2FBubble.swift.%20--%3E%0A%20%20%3Cpath%20fill%3D%22%23FFFAEF%22%20d%3D%22%0A%20%20%20%20M%20152.98%2033.02%0A%20%20%20%20C%20157.89%2032.47%20162.80%2031.93%20167.71%2031.34%0A%20%20%20%20C%20172.62%2030.75%20177.52%2030.12%20182.43%2029.47%0A%20%20%20%20C%20187.33%2028.83%20192.23%2028.15%20197.14%2027.48%0A%20%20%20%20C%20202.04%2026.81%20206.95%2026.13%20211.85%2025.46%0A%20%20%20%20C%20216.76%2024.80%20221.67%2024.13%20226.57%2023.49%0A%20%20%20%20C%20231.48%2022.84%20236.39%2022.21%20241.30%2021.58%0A%20%20%20%20C%20246.21%2020.96%20251.13%2020.35%20256.04%2019.75%0A%20%20%20%20C%20260.95%2019.15%20265.87%2018.57%20270.78%2017.99%0A%20%20%20%20C%20275.70%2017.42%20280.61%2016.86%20285.53%2016.31%0A%20%20%20%20C%20290.45%2015.76%20295.37%2015.23%20300.29%2014.71%0A%20%20%20%20C%20305.21%2014.18%20310.13%2013.67%20315.05%2013.17%0A%20%20%20%20C%20319.98%2012.68%20324.90%2012.19%20329.82%2011.72%0A%20%20%20%20C%20334.75%2011.25%20339.67%2010.79%20344.60%2010.34%0A%20%20%20%20C%20349.52%209.89%20354.45%209.46%20359.38%209.04%0A%20%20%20%20C%20364.31%208.62%20369.24%208.21%20374.17%207.82%0A%20%20%20%20C%20379.10%207.43%20384.03%207.04%20388.96%206.68%0A%20%20%20%20C%20393.89%206.31%20398.82%205.96%20403.76%205.62%0A%20%20%20%20C%20408.69%205.28%20413.62%204.95%20418.56%204.64%0A%20%20%20%20C%20423.49%204.33%20428.43%204.04%20433.36%203.75%0A%20%20%20%20C%20438.30%203.47%20443.24%203.20%20448.17%202.95%0A%20%20%20%20C%20453.11%202.70%20458.05%202.46%20462.99%202.24%0A%20%20%20%20C%20467.93%202.02%20472.87%201.81%20477.80%201.62%0A%20%20%20%20C%20482.74%201.43%20487.68%201.25%20492.62%201.09%0A%20%20%20%20C%20497.57%200.93%20502.51%200.79%20507.45%200.67%0A%20%20%20%20C%20512.39%200.54%20517.33%200.43%20522.27%200.34%0A%20%20%20%20C%20527.21%200.25%20532.16%200.18%20537.10%200.12%0A%20%20%20%20C%20542.04%200.07%20546.98%200.03%20551.92%200.01%0A%20%20%20%20C%20556.87%20-0.01%20561.81%20-0.00%20566.75%200.02%0A%20%20%20%20C%20571.69%200.04%20576.64%200.08%20581.58%200.14%0A%20%20%20%20C%20586.52%200.21%20591.46%200.29%20596.40%200.40%0A%20%20%20%20C%20601.34%200.50%20606.29%200.63%20611.23%200.78%0A%20%20%20%20C%20616.17%200.93%20621.11%201.10%20626.05%201.29%0A%20%20%20%20C%20630.98%201.49%20635.92%201.71%20640.86%201.95%0A%20%20%20%20C%20645.80%202.20%20650.73%202.46%20655.67%202.76%0A%20%20%20%20C%20660.60%203.05%20665.54%203.37%20670.47%203.72%0A%20%20%20%20C%20675.40%204.07%20680.33%204.45%20685.26%204.85%0A%20%20%20%20C%20690.19%205.26%20695.11%205.69%20700.04%206.16%0A%20%20%20%20C%20704.96%206.63%20709.88%207.12%20714.80%207.65%0A%20%20%20%20C%20719.72%208.18%20724.63%208.74%20729.55%209.34%0A%20%20%20%20C%20734.46%209.94%20739.37%2010.57%20744.27%2011.24%0A%20%20%20%20C%20749.17%2011.92%20754.07%2012.62%20758.97%2013.37%0A%20%20%20%20C%20763.86%2014.12%20768.75%2014.91%20773.64%2015.74%0A%20%20%20%20C%20778.52%2016.57%20783.40%2017.45%20788.27%2018.36%0A%20%20%20%20C%20793.14%2019.28%20798.00%2020.25%20802.86%2021.24%0A%20%20%20%20C%20807.72%2022.23%20812.56%2023.28%20817.41%2024.31%0A%20%20%20%20C%20822.26%2025.35%20827.10%2026.42%20831.95%2027.44%0A%20%20%20%20C%20836.80%2028.46%20841.64%2029.47%20846.50%2030.41%0A%20%20%20%20C%20851.36%2031.36%20856.22%2032.24%20861.08%2033.11%0A%20%20%20%20C%20865.95%2033.98%20870.82%2034.76%20875.68%2035.64%0A%20%20%20%20C%20880.54%2036.51%20885.41%2037.35%20890.24%2038.35%0A%20%20%20%20C%20895.07%2039.36%20899.89%2040.41%20904.66%2041.68%0A%20%20%20%20C%20909.43%2042.95%20914.18%2044.34%20918.85%2045.95%0A%20%20%20%20C%20923.51%2047.57%20928.15%2049.35%20932.67%2051.37%0A%20%20%20%20C%20937.20%2053.39%20941.67%2055.60%20945.99%2058.06%0A%20%20%20%20C%20950.31%2060.52%20954.56%2063.19%20958.61%2066.12%0A%20%20%20%20C%20962.65%2069.05%20966.59%2072.22%20970.25%2075.64%0A%20%20%20%20C%20973.91%2079.07%20977.42%2082.75%20980.57%2086.67%0A%20%20%20%20C%20983.72%2090.59%20986.65%2094.78%20989.13%2099.17%0A%20%20%20%20C%20991.61%20103.55%20993.79%20108.21%20995.46%20112.98%0A%20%20%20%20C%20997.13%20117.74%20998.41%20122.75%20999.15%20127.74%0A%20%20%20%20C%20999.89%20132.74%201000.15%20137.91%20999.92%20142.96%0A%20%20%20%20C%20999.68%20148.01%20998.89%20153.11%20997.73%20158.05%0A%20%20%20%20C%20996.57%20163.00%20994.83%20167.86%20992.96%20172.61%0A%20%20%20%20C%20991.08%20177.36%20988.70%20181.96%20986.50%20186.57%0A%20%20%20%20C%20984.30%20191.17%20981.81%20195.65%20979.76%20200.24%0A%20%20%20%20C%20977.71%20204.83%20975.72%20209.41%20974.21%20214.11%0A%20%20%20%20C%20972.70%20218.81%20971.58%20223.60%20970.70%20228.44%0A%20%20%20%20C%20969.81%20233.28%20969.45%20238.24%20968.91%20243.13%0A%20%20%20%20C%20968.37%20248.02%20968.18%20252.99%20967.46%20257.78%0A%20%20%20%20C%20966.75%20262.58%20966.00%20267.37%20964.61%20271.89%0A%20%20%20%20C%20963.21%20276.40%20961.42%20280.81%20959.11%20284.87%0A%20%20%20%20C%20956.79%20288.93%20953.89%20292.76%20950.70%20296.24%0A%20%20%20%20C%20947.52%20299.72%20943.78%20302.88%20939.99%20305.76%0A%20%20%20%20C%20936.19%20308.64%20932.02%20311.18%20927.95%20313.53%0A%20%20%20%20C%20923.89%20315.87%20919.67%20317.91%20915.60%20319.82%0A%20%20%20%20C%20911.54%20321.73%20907.53%20323.41%20903.57%20324.99%0A%20%20%20%20C%20899.61%20326.56%20895.79%20327.96%20891.85%20329.27%0A%20%20%20%20C%20887.91%20330.59%20884.03%20331.77%20879.93%20332.88%0A%20%20%20%20C%20875.83%20334.00%20871.63%20335.00%20867.25%20335.96%0A%20%20%20%20C%20862.87%20336.92%20858.30%20337.79%20853.66%20338.64%0A%20%20%20%20C%20849.01%20339.48%20844.21%20340.27%20839.40%20341.03%0A%20%20%20%20C%20834.59%20341.79%20829.69%20342.50%20824.81%20343.20%0A%20%20%20%20C%20819.93%20343.89%20815.02%20344.56%20810.12%20345.19%0A%20%20%20%20C%20805.21%20345.83%20800.30%20346.44%20795.38%20347.03%0A%20%20%20%20C%20790.47%20347.62%20785.55%20348.18%20780.64%20348.72%0A%20%20%20%20C%20775.72%20349.26%20770.80%20349.77%20765.87%20350.27%0A%20%20%20%20C%20760.95%20350.76%20756.03%20351.23%20751.10%20351.67%0A%20%20%20%20C%20746.18%20352.12%20741.25%20352.55%20736.32%20352.95%0A%20%20%20%20C%20731.39%20353.35%20726.46%20353.74%20721.53%20354.10%0A%20%20%20%20C%20716.60%20354.47%20711.67%20354.81%20706.73%20355.14%0A%20%20%20%20C%20701.80%20355.46%20696.86%20355.77%20691.93%20356.06%0A%20%20%20%20C%20686.99%20356.35%20682.06%20356.62%20677.12%20356.88%0A%20%20%20%20C%20672.18%20357.14%20667.24%20357.37%20662.31%20357.60%0A%20%20%20%20C%20657.37%20357.82%20652.43%20358.02%20647.49%20358.21%0A%20%20%20%20C%20642.55%20358.40%20637.61%20358.57%20632.67%20358.73%0A%20%20%20%20C%20627.73%20358.89%20622.79%20359.03%20617.85%20359.15%0A%20%20%20%20C%20612.90%20359.28%20607.96%20359.39%20603.02%20359.49%0A%20%20%20%20C%20598.08%20359.58%20593.14%20359.66%20588.20%20359.73%0A%20%20%20%20C%20583.25%20359.80%20578.31%20359.86%20573.37%20359.90%0A%20%20%20%20C%20568.43%20359.94%20563.48%20359.97%20558.54%20359.99%0A%20%20%20%20C%20553.60%20360.00%20548.66%20360.00%20543.71%20359.99%0A%20%20%20%20C%20538.77%20359.98%20533.83%20359.96%20528.88%20359.92%0A%20%20%20%20C%20523.94%20359.88%20519.00%20359.83%20514.06%20359.77%0A%20%20%20%20C%20509.12%20359.71%20504.17%20359.63%20499.23%20359.55%0A%20%20%20%20C%20494.29%20359.46%20489.35%20359.36%20484.41%20359.25%0A%20%20%20%20C%20479.46%20359.14%20474.52%20359.02%20469.58%20358.89%0A%20%20%20%20C%20464.64%20358.76%20459.70%20358.62%20454.76%20358.46%0A%20%20%20%20C%20449.82%20358.31%20444.88%20358.14%20439.94%20357.96%0A%20%20%20%20C%20435.00%20357.79%20430.06%20357.60%20425.12%20357.40%0A%20%20%20%20C%20420.18%20357.20%20415.24%20356.99%20410.30%20356.77%0A%20%20%20%20C%20405.36%20356.54%20400.42%20356.31%20395.49%20356.07%0A%20%20%20%20C%20390.55%20355.83%20385.61%20355.57%20380.67%20355.31%0A%20%20%20%20C%20375.74%20355.05%20370.80%20354.77%20365.86%20354.49%0A%20%20%20%20C%20360.93%20354.20%20355.99%20353.91%20351.06%20353.60%0A%20%20%20%20C%20346.12%20353.29%20341.19%20352.98%20336.25%20352.65%0A%20%20%20%20C%20331.32%20352.33%20326.39%20351.99%20321.45%20351.64%0A%20%20%20%20C%20316.52%20351.29%20311.59%20350.94%20306.66%20350.57%0A%20%20%20%20C%20301.73%20350.20%20296.79%20349.82%20291.86%20349.43%0A%20%20%20%20C%20286.93%20349.04%20282.00%20348.64%20277.08%20348.23%0A%20%20%20%20C%20272.15%20347.82%20267.22%20347.40%20262.29%20346.97%0A%20%20%20%20C%20257.36%20346.54%20252.44%20346.10%20247.51%20345.64%0A%20%20%20%20C%20242.59%20345.19%20237.66%20344.72%20232.74%20344.24%0A%20%20%20%20C%20227.81%20343.77%20222.89%20343.28%20217.97%20342.78%0A%20%20%20%20C%20213.05%20342.28%20208.12%20341.76%20203.20%20341.24%0A%20%20%20%20C%20198.29%20340.71%20193.37%20340.17%20188.45%20339.62%0A%20%20%20%20C%20183.53%20339.06%20178.62%20338.50%20173.70%20337.91%0A%20%20%20%20C%20168.79%20337.31%20163.88%20336.71%20158.98%20336.06%0A%20%20%20%20C%20154.08%20335.41%20149.18%20334.75%20144.29%20334.00%0A%20%20%20%20C%20139.41%20333.25%20134.53%20332.47%20129.68%20331.56%0A%20%20%20%20C%20124.83%20330.65%20119.98%20329.69%20115.18%20328.56%0A%20%20%20%20C%20110.37%20327.42%20105.58%20326.20%20100.86%20324.77%0A%20%20%20%20C%2096.14%20323.33%2091.43%20321.77%2086.84%20319.96%0A%20%20%20%20C%2082.26%20318.15%2077.70%20316.17%2073.36%20313.88%0A%20%20%20%20C%2069.02%20311.60%2064.72%20309.10%2060.81%20306.26%0A%20%20%20%20C%2056.89%20303.42%2053.10%20300.30%2049.85%20296.85%0A%20%20%20%20C%2046.59%20293.40%2043.64%20289.61%2041.26%20285.58%0A%20%20%20%20C%2038.88%20281.55%2037.03%20277.17%2035.58%20272.68%0A%20%20%20%20C%2034.14%20268.19%2033.34%20263.41%2032.59%20258.62%0A%20%20%20%20C%2031.84%20253.84%2031.64%20248.87%2031.11%20243.98%0A%20%20%20%20C%2030.57%20239.09%2030.24%20234.13%2029.39%20229.28%0A%20%20%20%20C%2028.54%20224.44%2027.47%20219.63%2026.00%20214.92%0A%20%20%20%20C%2024.53%20210.21%2022.58%20205.62%2020.55%20201.03%0A%20%20%20%20C%2018.53%20196.43%2016.05%20191.95%2013.85%20187.35%0A%20%20%20%20C%2011.65%20182.75%209.25%20178.16%207.35%20173.42%0A%20%20%20%20C%205.46%20168.67%203.67%20163.82%202.47%20158.89%0A%20%20%20%20C%201.27%20153.95%200.42%20148.86%200.13%20143.81%0A%20%20%20%20C%20-0.16%20138.75%200.04%20133.58%200.72%20128.58%0A%20%20%20%20C%201.41%20123.57%202.62%20118.55%204.24%20113.77%0A%20%20%20%20C%205.86%20108.99%207.99%20104.30%2010.43%2099.89%0A%20%20%20%20C%2012.86%2095.48%2015.76%2091.26%2018.87%2087.31%0A%20%20%20%20C%2021.99%2083.36%2025.47%2079.66%2029.11%2076.20%0A%20%20%20%20C%2032.75%2072.75%2036.67%2069.56%2040.69%2066.60%0A%20%20%20%20C%2044.72%2063.65%2048.96%2060.95%2053.26%2058.47%0A%20%20%20%20C%2057.57%2055.98%2062.04%2053.75%2066.55%2051.71%0A%20%20%20%20C%2071.07%2049.67%2075.69%2047.86%2080.36%2046.23%0A%20%20%20%20C%2085.02%2044.60%2089.76%2043.19%2094.53%2041.94%0A%20%20%20%20C%2099.30%2040.70%20104.12%2039.66%20108.96%2038.73%0A%20%20%20%20C%20113.80%2037.81%20118.68%2037.08%20123.56%2036.39%0A%20%20%20%20C%20128.44%2035.70%20133.35%2035.17%20138.25%2034.61%0A%20%20%20%20C%20143.15%2034.05%20148.07%2033.56%20152.98%2033.02%0A%20%20%20%20Z%0A%20%20%20%20M%20152.98%2033.02%0A%20%20%22%2F%3E%0A%3C%2Fsvg%3E")}
+/* 목업 icon-preview.css 그대로(2026-12-24 목업 기준) */
+#win {
+  --icon-ink: #5A483C;
+  --icon-paper: #FFFBEA;
+  --icon-edge: inset 0 0 0 2px rgba(255, 255, 248, .45);
+  --icon-rim: rgba(112, 83, 48, .24);
+  --icon-lilac: #BDAEE2;
+}
+
+#win :is(#set, #sk, #tog):not(:active)::before {
+  box-shadow: var(--icon-edge), 0 2px 0 var(--rim);
+}
+
+#win #set::before { background: #F7CE85; }
+#win #tog::before { background: #97CEC2; }
+
+#win #set circle {
+  fill: var(--icon-paper);
+}
+
+#win :is(#set, #tog) svg.i,
+#win.shut #new svg.i {
+  stroke: var(--icon-ink);
+  stroke-width: 3;
+}
+
+#win.shut #new::before {
+  inset: 0 auto auto 50%;
+  height: 100%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  transform: translateX(-50%);
+}
+
+#win #sk svg,
+#win .lhd [data-l="find"] svg {
+  visibility: hidden;
+}
+
+#win .lhd :is([data-l="find"], [data-l="opt"]),
+#win .lft button {
+  position: relative;
+  isolation: isolate;
+  color: var(--icon-ink);
+  background: none;
+}
+
+#win .lhd :is([data-l="find"], [data-l="opt"])::before,
+#win .lft button::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: 50%;
+  background-color: #F3E4BF;
+  box-shadow: var(--icon-edge), 0 2px 0 var(--icon-rim);
+  pointer-events: none;
+}
+
+#win #sk::before,
+#win .lhd [data-l="find"]::before {
+  background: var(--search-art) center / 76% no-repeat var(--icon-lilac);
+}
+
+#win .lhd :is([data-l="find"], [data-l="opt"]):hover::before,
+#win .lft button:hover::before {
+  filter: brightness(1.04);
+}
+
+#win .let .t {
+  position: relative;
+  border-radius: 50%;
+  box-shadow: 0 2px 0 var(--icon-rim);
+}
+
+#win .let .t::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: var(--icon-edge);
+  pointer-events: none;
+}
+
+#win .let .t svg > :not(:first-child) {
+  transform-box: view-box;
+  transform-origin: center;
+  transform: scale(.88);
+}
+
+#win .askc:has(:is([data-ask="yes"], [data-do="yes"])) {
+  position: relative;
+  isolation: isolate;
+  padding: 32px max(26px, 7%) 31px;
+  background: transparent;
+  box-shadow: none;
+}
+
+#win .askc:has(:is([data-ask="yes"], [data-do="yes"]))::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--permission-bubble) center / 100% 100% no-repeat;
+  filter: drop-shadow(0 4px 7px rgba(86, 65, 43, .13));
+  pointer-events: none;
+}
+
+#win .askc :is([data-ask="yes"], [data-do="yes"]) {
+  color: #FFFBEA;
+  background-color: #315C43;
+  box-shadow: none;
+}
+
+#win .askc :is([data-ask="always"], [data-do="always"]) {
+  color: #514739;
+  background-color: #EFE9DA;
+  box-shadow: none;
+}
+
+#win .askc:has(:is([data-ask="yes"], [data-do="yes"])) :is([data-ask="no"], [data-do="no"]) {
+  color: #853F37;
+  background: transparent;
+  box-shadow: none;
+}
+
+#win .askc :is([data-ask="yes"], [data-do="yes"]):hover:not(:disabled) {
+  background-color: #264A35;
+}
+
+#win .askc :is([data-ask="always"], [data-do="always"]):hover:not(:disabled) {
+  background-color: #E7DDC9;
+}
+
+#win .askc:has(:is([data-ask="yes"], [data-do="yes"])) :is([data-ask="no"], [data-do="no"]):hover:not(:disabled) {
+  background-color: #F5E4DE;
+}
+
+.win .pad::before {
+  box-shadow: inset 0 0 0 1px #E9DEC1;
+}
+
+.win #list .rowb {
+  border: 1px solid #EDE3CB;
+  box-shadow: none;
+  transition: background-color 120ms ease;
+}
+
+.win #list .rowb.on {
+  border-color: #E2CC91;
+}
+
+.win #list .rowb.dragto {
+  border-top-color: #7FA35A;
+}
+
+.win #list .rowb:hover,
+.win #list .rowb:active {
+  transform: none;
+}
+
+.win #list .rowb:hover { background: #F6F0DD; }
+.win #list .rowb.on:hover,
+.win #list .rowb:active { background: #F4E5B6; }
+
+.win #set::before,
+.win #sk::before,
+.win #tog::before {
+  box-shadow: inset 0 0 0 1px var(--rim);
+}
+
+.win:not(.shut) #new:hover,
+.win:not(.shut) #new:active,
+.win .picks button:hover,
+.win .picks button:active {
+  transform: none;
+}
+
+.win:not(.shut) #new::before,
+.win .picks button::before {
+  box-shadow: inset 0 0 0 1px var(--rim);
+  transition: background-color 120ms ease;
+}
+
+.win:not(.shut) #new:hover::before,
+.win .picks button:hover::before {
+  background-color: color-mix(in oklab, var(--c) 78%, var(--rim));
+}
+
+.win:not(.shut) #new:active::before,
+.win .picks button:active::before {
+  background-color: var(--rim);
+}
+
+.win[data-t="낮"] .main {
+  background-color: #E4F4FB;
+}
+
+#win.home .log:has(.home-content) {
+  padding-bottom: 0;
+}
+
+#win.home .home-content {
+  flex: 1;
+  margin-block: 0;
+  justify-content: flex-start;
+  gap: clamp(10px, 2.5vh, 24px);
+}
+
+#win.home .home-content .cat-island {
+  order: 1;
+  flex: none;
+  margin-top: auto;
+}
+
+#win .cat-island,
+#win.home .home-content .cat-island {
+  width: clamp(106px, 25vh, 174px);
+  height: auto;
+}
+
+#win .cat-island {
+  right: 7%;
+  bottom: calc(var(--dock) + 3px);
+}
+
+#win .cat-island-palm {
+  transform-box: view-box;
+  transform-origin: 111px 142px;
+}
+
+#win .cat-island-fronds {
+  transform-box: view-box;
+  transform-origin: 112px 98px;
+}
+
+#win .cat-island-wake {
+  transform: translateX(180px);
+}
+
+#win .cat-island-wake-far {
+  transform: translateX(14px);
+  opacity: .75;
+}
+
+@media (max-height: 610px) {
+  #win.home .home-content .cat-island {
+    width: clamp(90px, 18vh, 118px);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  #win.home .cat-island-land {
+    animation: cat-island-bob 3.84s ease-in-out infinite;
+  }
+
+  #win.home .cat-island-palm {
+    animation: cat-island-sway 3.84s ease-in-out infinite;
+  }
+
+  #win.home .cat-island-fronds {
+    animation: cat-island-leaves 1.92s ease-in-out infinite;
+  }
+
+  #win.home .cat-island-fronds-right {
+    animation-delay: -.52s;
+    animation-direction: reverse;
+  }
+
+  #win.home .cat-island-crest {
+    animation: cat-island-crest 1.92s linear infinite;
+  }
+
+  #win.home .cat-island-wake {
+    animation: cat-island-wake 3.84s linear infinite;
+  }
+
+  #win.home .cat-island-wake-far {
+    animation-delay: -1.92s;
+  }
+}
+
+@keyframes cat-island-bob {
+  0%, 100% { transform: translateY(2px); }
+  50% { transform: translateY(-7px); }
+}
+
+@keyframes cat-island-sway {
+  0%, 100% { transform: rotate(-4deg); }
+  50% { transform: rotate(4deg); }
+}
+
+@keyframes cat-island-leaves {
+  0%, 100% { transform: rotate(-3deg); }
+  50% { transform: rotate(4deg); }
+}
+
+@keyframes cat-island-crest {
+  from { transform: translateX(-16.5px); }
+  to { transform: translateX(16.5px); }
+}
+
+@keyframes cat-island-wake {
+  from { transform: translateX(224px); }
+  to { transform: translateX(-52px); }
+}
+
+.win .msg.ai > .bub {
+  --r: 28px 32px 28px 25px / 26px 29px 25px 25px;
+}
+
+.win .msg.ai > .bub::before {
+  background: linear-gradient(165deg, #FFFCF2 15%, #FFF4DD 100%);
+  box-shadow: 0 5px 14px rgb(68 71 63 / 12%);
+}
+
+.dense .win .msg.ai > .bub { padding: 12px 16px; }
+.dense .win .msg.ai.now > .bub { padding: 18px 20px 16px; }
+
+.win .now .bub > .who {
+  top: auto;
+  bottom: calc(100% - 10px);
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  height: auto;
+  padding: 3px 14px;
+  font: 600 16px/22px -apple-system, "Apple SD Gothic Neo", sans-serif;
+}
+
+.win .now .who.hop { animation: none; }
+
+.tip{position:fixed;z-index:60;max-width:280px;padding:5px 10px 6px;border-radius:10px;background:#4A3827;color:#FFF8E6;font:600 13px/18px ui-rounded,"SF Pro Rounded",-apple-system,"Apple SD Gothic Neo",sans-serif;box-shadow:0 4px 12px rgba(60,40,20,.25);pointer-events:none;white-space:normal}
 </style>
 <div class="win" id="win" data-t="낮">
  <aside class="side"><div class="pad clay"><div class="sign pickr" role="button" tabindex="0" aria-haspopup="menu" aria-label="레포 고르기, 지금 전체"><b>Retto-Terminal</b></div>
@@ -304,7 +653,7 @@ a.flink{color:inherit;text-decoration:underline;text-decoration-color:#B9A27C;te
  </div><div class="sgrip" id="sgrip" role="separator" aria-label="목록 폭" aria-orientation="vertical" tabindex="0"></div></aside>
  <div class="pal" id="pal" role="dialog" aria-label="대화와 명령 찾기" hidden><input id="palq" placeholder="대화 제목, 대화 글, 명령 찾기" aria-label="찾기"><div id="pall"></div></div>
  <section class="main">
-  <svg class="isle" viewBox="0 0 250 125" aria-hidden="true"><path d="M8 125C12 82 34 62 60 60L66 36Q69 30 74 35L88 52H112L126 35Q131 30 134 36L140 60C164 66 176 92 180 125Z" fill="#8FCB9B"/><path d="M8 125C10 108 16 96 24 90C60 104 130 104 166 92C174 100 178 112 180 125Z" fill="#E9B08A"/><path d="M71 47L75 56L84 57ZM129 47L125 56L116 57Z" fill="#F6B9B4"/><path d="M82 74Q88 80 94 74M106 74Q112 80 118 74M97 82Q100 85 103 82" fill="none" stroke="#5B8E69" stroke-width="3" stroke-linecap="round"/><g class="boat"><path d="M190 108H240Q236 122 226 122H204Q194 122 190 108Z" fill="#F08A7A"/><path d="M212 104V70L190 100Q189 104 193 104Z" fill="#FFFDF5"/><path d="M217 104V78L236 100Q238 104 234 104Z" fill="#FFD978"/></g></svg>
+  
   <div class="sea" aria-hidden="true"><i></i></div><div class="light"></div>
   <div class="bar"><button class="ico toy clay" style="--c:#F3E4BF" id="tog" aria-label="대화 목록 여닫기" title="대화 목록 여닫기"><svg class="i" viewBox="0 0 24 24"><path d="M5 6h14M5 12h9M5 18h12"/></svg></button><h1 id="ttl">새 대화</h1><div class="tools" role="toolbar" aria-label="작업 도구"><button data-tool="files" aria-label="파일 목록" title="파일 목록 (⌘⇧E)"><svg viewBox="0 0 24 24"><path d="M3.500 6.500a2 2 0 0 1 2-2h3.500l2 2h7.500a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/><path d="M8 11h8M8 14.500h5"/></svg></button><button data-tool="quick" aria-label="파일 빨리 열기" title="파일 빨리 열기 (⌘P)"><svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><circle cx="11.500" cy="14" r="2.500"/><path d="M13.300 15.800L15.500 18"/></svg></button><button data-tool="find" aria-label="파일 안 글 찾기" title="파일 안 글 찾기 (⌘⇧F)"><svg viewBox="0 0 24 24"><circle cx="10.500" cy="10.500" r="6"/><path d="M15 15l5 5M8 9h5M8 12h3"/></svg></button><button data-tool="git" aria-label="바뀐 파일과 커밋" title="바뀐 파일과 커밋 (⌘⇧G)"><svg viewBox="0 0 24 24"><circle cx="7" cy="6" r="2.300"/><circle cx="7" cy="18" r="2.300"/><circle cx="17" cy="9" r="2.300"/><path d="M7 8.300v7.400M17 11.300c0 3-4 3.200-8.300 5.400"/></svg></button><button data-tool="term" aria-label="터미널" title="터미널 (⌃`)"><svg viewBox="0 0 24 24"><rect x="3" y="4.500" width="18" height="15" rx="3"/><path d="M7.500 10l3 2.500-3 2.500M13 15.500h4"/></svg></button></div></div>
   <div class="log" id="log"><div class="col" id="col" aria-live="polite"></div></div>
@@ -325,6 +674,7 @@ const EAR='<svg viewBox="0 0 14 14" aria-hidden="true"><path d="M0 14C1 6 4 0 7 
 const COPY='<svg class="i cp" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="2.5"/><path d="M15.5 8.5V6.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2"/></svg>',DONE='<svg class="i cp" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
 const REDO='<svg class="i cp" viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2.1-5"/><path d="M19 4.5V9h-4.5"/></svg>',PEN='<svg class="i cp" viewBox="0 0 24 24"><path d="M5 19l1-4L16 5l3 3L9 18z"/><path d="M14 7l3 3"/></svg>';
 const tag=(t,k)=>`<span class="who ${k||''}">${EAR}${EAR}<span class="wt">${esc(t)}</span></span>`;
+const ISLE="<svg class=\"isle cat-island\" xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 -66 222 352\" aria-hidden=\"true\"><defs><clipPath id=\"cat-island-water-edge\"><path d=\"M39 217H178Q187 220 188 231Q190 243 177 247Q112 259 44 248Q30 245 30 235Q30 225 39 217Z\"/></clipPath></defs><g class=\"cat-island-wake\" fill=\"#1AA9B9\"><path d=\"M0 241l7-9 7 9zm15 0 8-12 9 12zm18 0 6-8 7 8z\"/></g><g class=\"cat-island-wake cat-island-wake-far\" fill=\"#168FAD\"><path d=\"M0 263l9-12 9 12zm19 0 8-17 9 17zm18 0 6-10 7 10z\"/></g><g class=\"cat-island-land\"><g class=\"cat-island-palm\"><path d=\"M104 145Q108 124 102 97Q98 76 94 48L110 43Q122 77 127 103Q132 127 122 145Z\" fill=\"#E3A120\"/><path d=\"M98 59q8 1 15-3M101 84q9 1 16-3M104 99q9 1 18-3M107 114q8 1 17-3M107 129q8 1 17-3\" fill=\"none\" stroke=\"#F7BE3B\" stroke-width=\"4\"/><g transform=\"translate(0 -50)\"><path d=\"M101 93q11-7 24 0 4 8-4 11-1 6-8 4-5 5-10-1-10 0-9-6 0-5 7-8z\" fill=\"#F0AF2E\"/><g class=\"cat-island-fronds cat-island-fronds-left\" fill=\"#08A34B\"><path d=\"M108 97C95 64 62 45 37 55 28 58 21 65 16 72q23-4 41 3-12 3-19 13 20-5 35 0-12 2-19 10 25-6 54 3z\"/><path d=\"M110 96C84 87 57 97 47 115q-7 14-2 34l11-17 1 8 11-15 2 8 9-15 3 6q8-13 28-24z\"/></g><g class=\"cat-island-fronds cat-island-fronds-right\" fill=\"#009A46\"><path d=\"M107 97C94 64 94 29 114 16q9-7 22-9-4 18-14 30l11-4-16 25-2 20q18-28 48-27 26 1 41 20-20-4-36 3 10 4 17 13-12-4-28-2 8 4 10 9-16-3-28 3z\"/><path d=\"M111 98C137 77 178 89 195 119q3 6 5 14l-18-9 3 9-18-12 2 9-16-10 1 9q-14-15-40-25z\"/></g></g></g><path d=\"M44 196Q45 163 69 148Q109 120 150 150Q173 166 174 196L171 220Q163 242 109 244Q54 243 47 222Z\" fill=\"#D98E51\"/><path d=\"M51 207l9 5 2 21-6-4zm17-1 9 7 1 25-8-3zm20 2 9 3 1 30-8-1zm19 1 11 1-1 31-9 1zm22-1 10 2-3 29-8 1zm20-3 9 1-5 27-8 3zm16-4 6-3-3 21-7 10z\" fill=\"#E9A75D\"/><path d=\"M44 196C44 173 51 158 65 147C62 139 61 129 62 122Q62 116 68 116C78 117 93 124 103 134Q109 131 115 134C125 124 140 117 150 116Q156 116 156 122C157 129 156 139 153 147C167 158 174 173 174 196q-5-2-10 4-5 5-12 0-6-6-12 0-6 7-12 2-6-6-12 0-6 5-12 0-6-5-12 0-6 5-12 0-6-6-12 0-6 6-12 0-6-5-12-6Z\" fill=\"#5BA426\"/><path d=\"M55 184l12-9 2 14zm19-23 8-9 4 12zm17-4 10-12 6 14zm24-6 9-8 6 10zm27 30 3-15 13 8zm-5 11 10-5 3 8z\" fill=\"#93C953\"/><path d=\"M70 124Q72 121 76 124C82 125 90 131 96 137Q85 138 75 142C72 138 70 130 70 124ZM148 124Q146 121 142 124C136 125 128 131 122 137Q133 138 143 142C146 138 148 130 148 124Z\" fill=\"#E9A795\"/><path d=\"M80 176q5 7 12 0m31 0q7 7 12 0m-30 10q3 4 7 0\" fill=\"none\" stroke=\"#385F35\" stroke-width=\"2.8\" stroke-linecap=\"round\"/></g><path class=\"cat-island-undertow\"d=\"M47 235Q75 230 105 233Q139 231 171 237Q177 245 167 253Q162 258 149 260Q174 261 171 269Q169 279 126 278Q85 278 89 268Q60 265 50 256Q42 248 47 235Z\"fill=\"#078AA3\"/><g clip-path=\"url(#cat-island-water-edge)\"><path d=\"M33 239Q32 232 47 229L170 229Q184 229 187 237Q190 248 120 249Q36 250 33 242Z\" fill=\"#9ADDFA\"/><path class=\"cat-island-crest\"d=\"M5 236q6 0 11-7 6-8 11 0 5 7 11 7 6 0 11-7 6-8 11 0 5 7 11 7 6 0 11-7 6-8 11 0 5 7 11 7 6 0 11-7 6-8 11 0 5 7 11 7 6 0 11-7 6-8 11 0 5 7 11 7 6 0 11-7 6-8 11 0 5 7 11 7 6 0 11-7 6-8 11 0 5 7 11 7 6 0 11-7v18H5Z\"fill=\"#9ADDFA\"/></g></svg>";
 const reduce=matchMedia('(prefers-reduced-motion: reduce)');
 let P={tasks:false,typing:true},shutG=new Set(),S={items:[],cur:null},C=null,L={text:'',state:'생각 중'},shown=0,timer=null,follow=true,openG=new Set(),openT=new Set(),RAW={},count=0,hadLive=false;
 
@@ -363,11 +713,13 @@ const inScope=c=>S.scope==null?true:S.scope===''?!c.repo:repos(c).includes(S.sco
 function groups(){const ln=S.ln||{};let v=S.items.filter(inScope);if(LN.only)v=v.filter(needs);
  const quiet=c=>ln.hide&&!LN.only&&!stat(c)&&!c.pin&&c.id!==S.cur&&!c.q,hid=v.filter(quiet).length;v=v.filter(c=>!quiet(c));
  const order=(a,b)=>(ln.sort==='need'?RANK[stat(a)]-RANK[stat(b)]:0)||b.up-a.up,pins=v.filter(c=>c.pin).sort((a,b)=>a.pinAt-b.pinAt),rest=v.filter(c=>!c.pin).sort(order),out=new Map(),d0=new Date().setHours(0,0,0,0);
- if(pins.length)out.set('고정',pins);const keys=LN.only?['확인 필요']:ln.group==='status'?['확인 필요','답하는 중','끝남']:['오늘','어제','이전'];const m=new Map(keys.map(k=>[k,[]]));
+ if(pins.length)out.set('고정',pins);
+  if(!LN.only&&ln.group==='repo'){const by=new Map();rest.forEach(c=>{const k=repos(c)[0]||'레포 없음';if(!by.has(k))by.set(k,[]);by.get(k).push(c)});[...by.keys()].sort((a,b)=>(a==='레포 없음')-(b==='레포 없음')||Math.max(...by.get(b).map(c=>c.up))-Math.max(...by.get(a).map(c=>c.up))).forEach(k=>out.set(k,by.get(k)));return{out,hid}}
+  const keys=LN.only?['확인 필요']:ln.group==='status'?['확인 필요','답하는 중','끝남']:['오늘','어제','이전'];const m=new Map(keys.map(k=>[k,[]]));
  rest.forEach(c=>{const x=stat(c),k=LN.only?'확인 필요':ln.group==='status'?(x==='run'?'답하는 중':x==='ask'?'확인 필요':needs(c)||x==='fail'?'확인 필요':'끝남'):(c.up>=d0?'오늘':c.up>=d0-864e5?'어제':'이전');m.get(k).push(c)});
  m.forEach((cs,k)=>{if(cs.length)out.set(k,cs)});return{out,hid}}
 function row(c){const ln=S.ln||{},x=stat(c),on=c.id===S.cur,sub=[S.scope!=null?'':c.repo||'레포 없음',c.br?c.br.replace(/^retto\//,''):'',c.files?`파일 ${c.files}개`:'',c.eng].filter(Boolean).join(', ');
- return `<button class="rowb${on?' on':''}${x==='new'?' un':''}${x==='run'?' busy':''}" data-id="${esc(c.id)}" title="${esc(c.t)}"${c.pin?' draggable="true"':''}${on?' aria-current="true"':''} aria-label="${esc(c.t)}, ${ST[x][0]}, ${ago(c.up)}${c.q?`, 이어서 보낼 말 ${c.q}개`:''}"><span class="stx">${ST[x][1]}</span><span class="ini">${esc([...c.t][0]||'?')}</span><span class="tx"><span class="nm">${esc(c.t)}</span>${ln.two?`<small>${esc(sub)}</small>`:''}</span>${c.q?`<em class="qn">+${c.q}</em>`:''}<time>${ago(c.up)}</time></button>`}
+ return `<button class="rowb${on?' on':''}${x==='new'?' un':''}${x==='run'?' busy':''}" data-id="${esc(c.id)}" title="${esc(c.t)}"${c.pin?' draggable="true"':''}${on?' aria-current="true"':''} aria-label="${esc(c.t)}, ${ST[x][0]}, ${ago(c.up)}${c.q?`, 이어서 보낼 말 ${c.q}개`:''}"><span class="stx">${ST[x][1]}</span><span class="ini">${esc([...c.t][0]||'?')}</span><span class="tx"><span class="nm">${esc(c.t)}</span>${ln.two?`<small>${esc(sub)}</small>`:''}</span>${c.q?`<em class="qn">+${c.q}</em>`:''}</button>`}
 const svgi=p=>`<svg viewBox="0 0 24 24" aria-hidden="true">${p}</svg>`;
 function drawList(fx){if(renaming){listLater=true;return}const box=$('list');box.classList.toggle('drop',fx==='drop');
  if(LN.only&&!S.items.some(c=>inScope(c)&&needs(c)))LN.only=false;
@@ -433,7 +785,7 @@ const nearBottom=()=>log.scrollHeight-log.scrollTop-log.clientHeight<60;
 const end=()=>{log.scrollTop=log.scrollHeight;$('latest').hidden=true};
 log.addEventListener('scroll',()=>{follow=nearBottom();if(follow)$('latest').hidden=true});
 $('latest').onclick=()=>{follow=true;end()};
-function home(){return `<div class="hi"><h2>오늘은 뭐부터 해 볼까요?</h2><p>개인 레포는 바로 고치고, 다른 폴더나 GitHub에 올리는 일은 물어보고 해요.</p><div class="let">${[['pr','내 레포에 열린 PR 있어?'],['list','어제 한 일을 커밋으로 정리해 줘'],['find','최근에 고친 레포 알려 줘']].map(([k,q])=>`<button class="clay" data-q="${esc(q)}"><span class="t">${ICON[k]||''}</span><span>${esc(q)}</span></button>`).join('')}</div></div>`}
+function home(d){const r=(d&&d.recent)||[];return `<div class="home-content">${ISLE}${r.length?`<section class="recap"><h2>최근 작업</h2><ul>${r.map(x=>`<li><button type="button" data-open-chat="${esc(x.id)}"><span>${esc(x.r||'대화')}</span><b>${esc(x.t)}</b></button></li>`).join('')}</ul></section>`:''}</div>`}
 function bubble(e,i,o){const d=document.createElement('div');d.className='msg '+(e.r==='me'?'me':'ai')+(o.now?' now':'')+(o.old?' old':'')+(o.done?' done':'');
  let h='<div class="bub clay">';
  if(e.r==='me'){h=`<div class="bub clay" data-raw="${esc(e.x)}">`+esc(e.x).replace(/\n/g,'<br>');(e.files||[]).forEach(f=>{h+=f.thumb?`<img class="thumb" src="${esc(f.thumb)}" alt="${esc(f.name)}">`:(f.p?`<a href="#" class="file clay flink" data-fl="${esc(f.p)}">`:'<span class="file clay">')+`<i></i><span><b>${esc(f.name)}</b>${esc(f.kind)}</span>`+(f.p?'</a>':'</span>')})}
@@ -469,7 +821,7 @@ function chat(d){
  const switched=!C||C.id!==d.id;C=d;$('ttl').textContent=d.title;if(switched)setTimeout(drawPane);
  win.classList.toggle('home',!!d.home);
  const keep=log.scrollTop,prev=same?count:Infinity;count=d.entries.length;col.innerHTML='';RAW={};
- if(d.home){col.innerHTML=home();hadLive=false;return end()}
+ if(d.home){col.innerHTML=home(d);hadLive=false;return end()}
  const E=[];d.entries.forEach(e=>{if(e.rw){const k=E.map(x=>x.r).lastIndexOf('me');if(k>=0)E.length=k;while(E.length&&E[E.length-1].rw)E.pop()}E.push(e)});
  const outs={},byId={};let lastTool=null,U=-1;
  E.forEach((e,i)=>{if(e.r==='tool'){lastTool=i;if(e.tid)byId[e.tid]=i}else if(e.r==='out'){const t=e.tid&&byId[e.tid]!=null?byId[e.tid]:lastTool;if(t!=null)(outs[t]=outs[t]||[]).push(e.x)}if(e.r==='me')U=i});
@@ -522,6 +874,7 @@ col.addEventListener('click',e=>{const t=e.target,lv=$('live');
  const cr=t.closest('button.chgr.flink');if(cr){e.preventDefault();hideHov();if(e.metaKey)post('way',{p:cr.dataset.fl,w:'web'});else{openSide(cr.dataset.fl);pview='diff';drawPane()}return}
  const fa=t.closest('a.flink');if(fa){e.preventDefault();hideHov();if(e.metaKey)post('way',{p:fa.dataset.fl,w:'web'});else if(fa.dataset.ln)openAt(fa.dataset.fl,+fa.dataset.ln);else openSide(fa.dataset.fl);return}
  const a=t.closest('a[data-href]');if(a){e.preventDefault();hideHov();if(e.metaKey)post('link',{url:a.dataset.href});else openSide(a.dataset.href);return}
+ const oc=t.closest('[data-open-chat]');if(oc){post('select',{id:oc.dataset.openChat,all:true});return}
  const q=t.closest('[data-q]');if(q){post('send',{text:q.dataset.q});return}
  if(t.closest('[data-retry]')){post('redo');return}
  if(t.closest('[data-edit]')){editLast(t.closest('.msg'));return}
@@ -791,6 +1144,18 @@ $('pane').addEventListener('click',async e=>{const t=e.target,q=paneOf();const t
  const cl=t.closest('[data-cl]');if(cl){const k=q.on,w=cl.dataset.cl;if(w==='see'){pview='cmp';drawPane()}else if(w==='mine'){const ok=await askDlg('레토가 바꾼 내용을 덮어쓸까요?','고치는 사이에 레토가 이 파일을 바꿨어요. 저장하면 레토가 바꾼 내용은 사라져요.',[['내 것으로 덮어쓰기','lose'],['취소','']],true);if(ok===0)save(k,true)}else if(w==='ai'){BACKUP[k]={t:BUF[k],c:true};delete BUF[k];CLASH.delete(k);pview='edit';tellDirty();drawPane()}return}
  const v=t.closest('[data-pv]');if(v){pview=v.dataset.pv;drawPane();return}const w=t.closest('[data-pway]');if(w&&q.on){if(isWeb(q.on))post('link',{url:q.on});else post('way',{p:q.on,w:w.dataset.pway})}});
 window.addEventListener('resize',()=>{if(paneOf().tabs.length)layoutPane()});
+/* 아이콘 단추 이름표. 웹 화면에서는 title 말풍선이 잘 안 떠서, 올려 두면 레토 모양 이름표를 띄움.
+   글자가 보이는 단추는 건너뜀. title 은 떠 있는 동안 data-tip 으로 옮겨 기본 말풍선과 겹치지 않게 함 */
+const tipEl=document.createElement('div');tipEl.className='tip';tipEl.setAttribute('role','tooltip');tipEl.hidden=true;document.body.append(tipEl);
+let tipFor=null,tipTimer=0;
+function tipText(b){return b.title||b.dataset.tip||b.getAttribute('aria-label')||''}
+function tipHide(){clearTimeout(tipTimer);tipTimer=0;tipEl.hidden=true;if(tipFor&&tipFor.dataset.tip&&!tipFor.title)tipFor.title=tipFor.dataset.tip;tipFor=null}
+document.addEventListener('mouseover',e=>{const b=e.target.closest&&e.target.closest('button,[role=button],a.ico,[data-tip],[title]');if(b===tipFor)return;tipHide();if(!b||b.closest('.tip'))return;
+ const shown=[...b.childNodes].some(n=>n.nodeType===3&&n.textContent.trim())||[...b.children].some(c=>c.tagName!=='svg'&&c.tagName!=='I'&&!c.classList.contains('stx')&&c.textContent.trim()&&getComputedStyle(c).visibility!=='hidden'&&getComputedStyle(c).display!=='none');
+ const t=tipText(b);if(!t||(shown&&!b.matches('[data-tip],[title]')))return;if(shown&&t===b.textContent.trim())return;
+ if(b.title){b.dataset.tip=b.title;b.removeAttribute('title')}tipFor=b;tipTimer=setTimeout(()=>{if(tipFor!==b||!document.contains(b))return;tipEl.textContent=t;tipEl.hidden=false;const r=b.getBoundingClientRect(),w=tipEl.offsetWidth,h=tipEl.offsetHeight;let x=Math.max(6,Math.min(innerWidth-w-6,r.left+r.width/2-w/2)),y=r.bottom+8;if(y+h>innerHeight-6)y=r.top-h-8;tipEl.style.left=x+'px';tipEl.style.top=y+'px'},450)},true);
+document.addEventListener('mouseout',e=>{if(tipFor&&(!e.relatedTarget||!tipFor.contains(e.relatedTarget)))tipHide()},true);
+['mousedown','keydown','scroll','blur'].forEach(k=>window.addEventListener(k,tipHide,true));
 window.R={list,chat,settings,prefs,findBar,toolRekey,toolStale:id=>{if(pk()!==id)return;const q=paneOf();if(q.on==='retto:git'&&!$('pane').hidden)post('git');else{const g=GIT[id];if(g)g.repos=null}},tool,termOut,termStart,termEnd,termInfo,gitInfo,gitDone,found,fileList,openAt,ask:d=>{askDlg(d.title,d.text,d.btns,false,d.hole||[],d.form).then(r=>post('answer',d.form?{id:d.id,n:r.n,v:r.v}:{id:d.id,n:r}))},paneFile,openSide,editPane:extra=>{const k=paneOf().on;if(!k||!canEdit(k))return 'no';pview='edit';if(extra)BUF[k]=(FILES[k].text||'')+extra;tellDirty();drawPane();return 'ok'},saveResult,fileChanged,saveAll:()=>{let blocked=false;Object.keys(BUF).filter(dirty).forEach(k=>{if(!save(k,false))blocked=true});if(blocked)post('saveBlocked')},dropUnsaved:()=>{Object.keys(BUF).forEach(k=>delete BUF[k]);CLASH.clear()},find:()=>pal(true),pal,palres:d=>{if($('pal').hidden||d.q!==$('palq').value)return;palRes=d;palAt=0;drawPal()},rename,nth,step,need,nums:b=>win.classList.toggle('num',!!b),side:w=>win.style.setProperty('--sw',w+'px'),bottom:()=>{follow=true;end()},live,time:t=>{win.dataset.t=t},shut:b=>{win.classList.toggle('shut',!!b);if(paneOf().tabs.length)setTimeout(layoutPane,480);drawList('drop')},dock:h=>document.documentElement.style.setProperty('--dock',h+'px')};
 post('ready');
 })();

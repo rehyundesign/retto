@@ -60,7 +60,7 @@ enum AssistantPrefs {
         "sendKey": "enter", "escStops": "on", "scrollOnSend": "on", "timestamps": "on", "width": "normal",
         "textSize": "normal", "tasks": "off", "picks": "on", "ghost": "on", "typing": "on", "ring": "always",
         "notify": "off", "cleanup": "never", "timeOfDay": "auto", "access": "edit", "memory": "on",
-        "listGroup": "date", "listSort": "recent", "listRows": "one", "listHide": "off",
+        "listGroup": "repo", "listSort": "recent", "listRows": "one", "listHide": "off",
     ]
     /// 키마다 고를 수 있는 값. 이 밖의 값은 저장하지 않음.
     static let choices: [String: Set<String>] = [
@@ -68,7 +68,7 @@ enum AssistantPrefs {
         "width": ["narrow", "normal", "wide"], "textSize": ["small", "normal", "large"], "tasks": ["on", "off"],
         "picks": ["on", "off"], "ghost": ["on", "off"], "typing": ["on", "off"], "ring": ["always", "half"], "notify": ["off", "sound", "banner"],
         "cleanup": ["never", "30", "90"], "timeOfDay": ["auto", "아침", "낮", "노을", "밤"], "access": ["edit", "read"],
-        "memory": ["on", "off"], "listGroup": ["date", "status"], "listSort": ["recent", "need"],
+        "memory": ["on", "off"], "listGroup": ["repo", "date", "status"], "listSort": ["recent", "need"],
         "listRows": ["one", "two"], "listHide": ["on", "off"],
     ]
     static func get(_ key: String) -> String {
@@ -225,47 +225,43 @@ final class AssistantToyButton: NSButton {
     }
 }
 
-/// 입력 카드. 크림색 판, 아래쪽 두께와 그림자, 안쪽 8pt 에 박음질 점선.
+/// 입력 카드. 목업처럼 위에서 아래로 옅어지는 크림색 판과 부드러운 그림자. 점선과 아래 두께는 뺌(2026-12-24 목업 기준).
 final class AssistantComposerCard: NSView {
-    private let rim = CALayer()
-    private let body = CALayer()
-    private let stitch = CAShapeLayer()
-    private let radius: CGFloat = 18
+    private let body = CAGradientLayer()
+    private let radius: CGFloat = 22
     var focused = false {
-        didSet { body.backgroundColor = (focused ? clay(0xFFFBEF) : clay(0xFFFBEC)).cgColor }
+        didSet { paint() }
     }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
         layer?.masksToBounds = false
-        rim.backgroundColor = clay(0xAA7850, 0.16).cgColor
-        rim.cornerRadius = radius
-        body.backgroundColor = clay(0xFFFBEC).cgColor
         body.cornerRadius = radius
-        body.shadowColor = clay(0x96643C).cgColor
+        // CSS linear-gradient(165deg, #FFFCF2 15%, #FFF4DD 100%) 와 같은 방향.
+        body.startPoint = CGPoint(x: 0.43, y: 1)
+        body.endPoint = CGPoint(x: 0.57, y: 0)
+        body.locations = [0.15, 1]
+        body.shadowColor = clay(0x44473F).cgColor
         body.shadowOpacity = 0.12
-        body.shadowRadius = az(6)
-        body.shadowOffset = CGSize(width: 0, height: -az(6))
-        stitch.fillColor = nil
-        stitch.strokeColor = clay(0xC49262, 0.5).cgColor
-        stitch.lineWidth = 1.5
-        stitch.lineDashPattern = [5, 4]
-        for sub in [rim, body, stitch] { layer?.addSublayer(sub) }
+        body.shadowRadius = 7
+        body.shadowOffset = CGSize(width: 0, height: -5)
+        paint()
+        layer?.addSublayer(body)
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    private func paint() {
+        body.colors = [clay(focused ? 0xFFFDF6 : 0xFFFCF2).cgColor, clay(0xFFF4DD).cgColor]
+    }
 
     override func layout() {
         super.layout()
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        rim.frame = bounds.offsetBy(dx: 0, dy: -2)
         body.frame = bounds
         body.shadowPath = CGPath(roundedRect: bounds, cornerWidth: radius, cornerHeight: radius, transform: nil)
-        stitch.frame = bounds
-        let inset: CGFloat = 4
-        stitch.path = CGPath(roundedRect: bounds.insetBy(dx: inset, dy: inset), cornerWidth: 14, cornerHeight: 14, transform: nil)
         CATransaction.commit()
     }
 }
@@ -1329,6 +1325,20 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
         return value
     }
 
+    /// 새 대화 화면의 "최근 작업": 사흘 안에 끝난 대화 3개(오류로 끝났거나 지금 답하는 대화는 뺌).
+    private func recentWork() -> [[String: Any]] {
+        let cutoff = Date().timeIntervalSince1970 - 3 * 86_400
+        // 마지막 글이 AI 답인 대화만(내 말로 끝났거나 멈춘 대화는 뺌). 목업 board.html 과 같은 조건.
+        return conversations.filter { $0.updatedAt >= cutoff && $0.id != runningConversationId && !info($0).failed }
+            .sorted { $0.updatedAt > $1.updatedAt }.lazy
+            .filter { [store] in store.entries($0).last(where: { $0.role != .notice })?.role == .assistant }
+            .prefix(3).map { conversation in
+                let folders = store.worktrees(conversation)
+                let repo = folders.first?.lastPathComponent ?? conversation.repoPath.map(repoTitle) ?? ""
+                return ["id": conversation.id, "r": repo, "t": conversation.title]
+            }
+    }
+
     private func pushList(effect: String? = nil) {
         let items: [[String: Any]] = conversations.map { conversation in
             let facts = info(conversation)
@@ -1339,7 +1349,8 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
                 "ask": conversation.id == runningConversationId && ask != nil,
                 "fail": facts.failed && !userStopped.contains(conversation.id), "seen": seenFail.contains(conversation.id),
                 "q": queueIndices(conversation.id).count, "files": facts.files, "eng": conversation.engine.displayName,
-                "repo": folders.map(\.lastPathComponent).joined(separator: ", "),
+                // 작업 폴더가 없으면 고른 레포 이름(목업과 같이 고르기만 해도 그 레포 묶음).
+                "repo": folders.isEmpty ? (conversation.repoPath.map(repoTitle) ?? "") : folders.map(\.lastPathComponent).joined(separator: ", "),
                 "pin": conversation.pinned == true, "pinAt": conversation.pinnedAt ?? conversation.updatedAt,
             ]
             if let branch = conversation.branch, !folders.isEmpty { item["br"] = branch }
@@ -1419,7 +1430,7 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
         guard let conversation = current else {
             suggestion = nil
             updatePlaceholder()
-            callPage("chat", ["id": "new", "title": "새 대화", "home": true, "entries": [], "running": false, "picks": []])
+            callPage("chat", ["id": "new", "title": "새 대화", "home": true, "entries": [], "running": false, "picks": [], "recent": recentWork()])
             return
         }
         let entries = store.entries(conversation)
@@ -1750,7 +1761,7 @@ final class AssistantWindow: NSObject, NSWindowDelegate, NSTextViewDelegate, WKN
                 menu.addItem(item)
             }
         }
-        group("묶기", "listGroup", [("날짜별", "date"), ("상태별", "status")])
+        group("묶기", "listGroup", [("레포별", "repo"), ("날짜별", "date"), ("상태별", "status")])
         group("정렬", "listSort", [("최근 순", "recent"), ("확인 필요 먼저", "need")])
         group("줄 모양", "listRows", [("한 줄", "one"), ("두 줄", "two")])
         menu.addItem(.separator())
