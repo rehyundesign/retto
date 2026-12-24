@@ -946,13 +946,23 @@ final class CodexRolloutDiscovery {
         let transcript: CodexTranscriptStatus?
     }
     private var parsed: [String: ParsedRollout] = [:]
+    private var listed: (paths: [String], at: Date)?
+
+    /// 폴더 목록은 2초 동안 다시 씀. 화면을 갱신할 때마다(초당 몇 번) 지난 기록 폴더까지 전부 훑어 메인 스레드를 썼음.
+    /// 이미 아는 파일의 새 내용은 파일 시각으로 매번 확인하므로 늦어지지 않음.
+    private func rolloutPaths(now: Date) throws -> [String] {
+        if let listed, (0..<2).contains(now.timeIntervalSince(listed.at)) { return listed.paths }
+        let paths = try FileManager.default.subpathsOfDirectory(atPath: sessionsURL.path).filter { $0.hasSuffix(".jsonl") }
+        listed = (paths, now)
+        return paths
+    }
 
     /// `extraTitles` 는 Codex 색인에 제목이 없는 스레드의 제목이다(Orca 채팅). 색인 제목이 있으면 그쪽이 먼저다.
     func recentTasks(now: Date = Date(), extraTitles: [String: String] = [:]) -> [StatePayload] {
         let knownTitles = codexDiscoveryTitles(index: titles.allTitles(), extra: extraTitles)
         var tasks: [String: StatePayload] = [:]
         let paths: [String]
-        do { paths = try FileManager.default.subpathsOfDirectory(atPath: sessionsURL.path) }
+        do { paths = try rolloutPaths(now: now) }
         catch {
             diagnostic = "\(sessionsURL.path): \(error.localizedDescription)"
             connectionIssue = "Codex 작업 목록 읽기 실패"
