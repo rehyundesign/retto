@@ -724,7 +724,10 @@ func runSelfTest() -> Int32 {
         && isSeen(updatedAtMs: 100, seenAtMs: 100)
         && !isSeen(updatedAtMs: 300, seenAtMs: 200)
         && !isSeen(updatedAtMs: 100, seenAtMs: nil)
-    let labelOK = petNameTagFont(size: nameTagAppFontSize).fontName == rettoJuaFontName && supportedScales.allSatisfy { scale in
+    let completedTag = petNameTagColors(for: toneDone)
+    let completedTagColorsOK = completedTag.background == NSColor(srgbRed: 235.0 / 255, green: 221.0 / 255, blue: 180.0 / 255, alpha: 1)
+        && completedTag.text == NSColor(srgbRed: 90.0 / 255, green: 68.0 / 255, blue: 34.0 / 255, alpha: 1)
+    let labelWidthsOK = supportedScales.allSatisfy { scale in
         let layout = petLayout(scale: scale)
         let chromeScale = layout.chromeScale
         let tagWidth = petNameTagMaxWidth(ribbon: layout.ribbonRect, scale: chromeScale)
@@ -735,6 +738,8 @@ func runSelfTest() -> Int32 {
         return abs(tagWidth - (layout.ribbonRect.width - 74 * chromeScale)) < 0.01
             && appWidth + detailWidth + 24 * chromeScale <= tagWidth
     }
+    let labelOK = completedTagColorsOK && labelWidthsOK
+        && petNameTagFont(size: nameTagAppFontSize).fontName == rettoJuaFontName
     // 세션 폴더 → 창 폴더 접기. 하위 폴더를 그대로 열면 새 창이 생기므로 조상으로 바꿔야 한다.
     let folderFixture = ["/a/planning", "/a/git-rehyundesign", "/a"]
     func deepestAncestor(_ path: String) -> String? {
@@ -879,13 +884,13 @@ func renderPreview(to path: String, skin: PetSkin = .classic, chatFonts: Bool = 
     registerRettoFont()
     guard let imageURL = Bundle.main.url(forResource: skin.resourceName, withExtension: "webp"),
           let spriteSheet = NSImage(contentsOf: imageURL) else { return 1 }
-    let scales: [CGFloat] = chatFonts ? [0.5, 0.5, 0.5, 0.5] : [0.39, 0.5, 0.65, 0.8, 1.0, 1.4]
-    // 칸마다 다른 상태로 그려 색 넷이 한 장에서 비교되게 한다.
-    let previewStates = ["idle", "running", "waiting", "waving", "sleeping", "failed"]
+    let scales: [CGFloat] = chatFonts ? [0.5, 0.5, 0.5, 0.5] : [0.39, 0.5, 0.65, 0.8, 1.0, 1.2, 1.4]
+    let previewStates = ["idle", "running", "waiting", "slack", "sleeping", "waving", "failed"]
     let nameTagFixtures = [
         "running": ["client": "orca", "cwd": "/preview/layout-preview"],
         "waiting": ["client": "vscode", "cwd": "/preview/fix-login-redirect"],
-        "waving": ["source": "slack", "senderName": "민지"]
+        "slack": ["source": "slack", "senderName": "민지"],
+        "waving": ["client": "orca", "cwd": "/preview/completed-work"]
     ]
     // 배지 모서리 네 곳을 한 장에서 다 보이게 돌려 쓴다.
     let gap: CGFloat = 24
@@ -920,20 +925,21 @@ func renderPreview(to path: String, skin: PetSkin = .classic, chatFonts: Bool = 
             view.chatFontSize = ChatFontSize.allCases[index]
             view.typeface = bandIndex == 0 ? .handwriting : .system
         }
-        let petState = chatFonts ? "waiting" : previewStates[index]
+        let sample = chatFonts ? "waiting" : previewStates[index]
+        let petState = sample == "slack" ? "waving" : sample
         let body = "그 파란 숫자의 정체를 코드에서 확인하고 맞췄어. Claude Code 확장이 세션 목록 뷰에 붙이는 배지고, 기준 상태는 waiting_input 이야. 권한 요청만이 아니라 턴이 끝나 답을 기다리는 상태까지 포함해."
         var fixture = ["state": petState, "sessionId": "preview", "projectName": "platform-web-next",
                        "displayTitle": "백오피스 조직별 화면 목업 다시 봐줘", "lastAssistantMessage": body]
         if chatFonts {
             fixture["client"] = "vscode"
             fixture["cwd"] = "/preview/fix-login-redirect-when-session-is-restored"
-        } else if let nameTagFixture = nameTagFixtures[petState] {
+        } else if let nameTagFixture = nameTagFixtures[sample] {
             fixture.merge(nameTagFixture) { _, preview in preview }
         }
         guard let data = try? JSONSerialization.data(withJSONObject: fixture),
               let payload = try? JSONDecoder().decode(StatePayload.self, from: data) else { continue }
         let inputCount = petState == "waiting" ? (chatFonts && index == 3 ? 120 : 2) : 0
-        let attentionCount = petState == "waving" ? 1 : inputCount
+        let attentionCount = sample == "slack" ? 1 : (petState == "waving" ? 12 : inputCount)
         view.apply(payload, sessionCount: 3, attentionCount: attentionCount,
                    attentionState: attentionCount > 0 ? payload.petState : nil, attentionSource: payload.source,
                    inputCount: inputCount, isPinned: true)
@@ -950,7 +956,7 @@ func renderPreview(to path: String, skin: PetSkin = .classic, chatFonts: Bool = 
         transform.concat()
         view.draw(view.bounds)
         NSGraphicsContext.restoreGraphicsState()
-        let label = chatFonts ? ChatFontSize.allCases[index].label : String(format: "%.0f%%  %@  %@", scale * 100, petState, expandedFlags[index] ? "말풍선 펼침" : "접힘")
+        let label = chatFonts ? ChatFontSize.allCases[index].label : String(format: "%.0f%%  %@  %@", scale * 100, sample, expandedFlags[index] ? "말풍선 펼침" : "접힘")
         (label as NSString).draw(at: NSPoint(x: x, y: bandOrigin + 6), withAttributes: [
             .foregroundColor: band.ink,
             .font: NSFont.boldSystemFont(ofSize: 12)

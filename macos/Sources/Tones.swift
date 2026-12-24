@@ -85,10 +85,14 @@ func notificationTone(source: String?, state: PetState, fallback: StatusTone) ->
 /// 웹 시안의 HEX 값을 sRGB 불투명 색으로 사용.
 func petNameTagColors(for tone: StatusTone) -> (background: NSColor, text: NSColor) {
     let background: UInt32
+    var text: UInt32 = 0x4E3B28
     switch tone.key {
     case toneWorking.key: background = 0xA5C77F
     case toneNeedsYou.key: background = 0xA9D5F5
     case toneSlack.key: background = 0xCDB6E3
+    case toneDone.key:
+        background = 0xEBDDB4
+        text = 0x5A4422
     default: return (tone.background.withAlphaComponent(0.97), tone.text)
     }
     func srgb(_ hex: UInt32) -> NSColor {
@@ -96,7 +100,7 @@ func petNameTagColors(for tone: StatusTone) -> (background: NSColor, text: NSCol
                 green: CGFloat((hex >> 8) & 0xFF) / 255,
                 blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
     }
-    return (srgb(background), srgb(0x4E3B28))
+    return (srgb(background), srgb(text))
 }
 
 struct Animation {
