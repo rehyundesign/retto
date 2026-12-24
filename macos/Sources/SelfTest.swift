@@ -861,11 +861,11 @@ func runSelfTest() -> Int32 {
     defer { try? FileManager.default.removeItem(at: branchRoot) }
     let petTagOK = gitBranchName(at: branchRoot.appendingPathComponent("repo/sub").path) == "rehyundesign/etc"
         && gitBranchName(at: branchRoot.appendingPathComponent("wt").path) == "retto/tag-test"
-        && petTagLabel(tagPayload(#"{"state":"working","client":"orca","cwd":"/x/etc"}"#)) { _ in "rehyundesign/etc" } == "Orca, rehyundesign/etc"
-        && petTagLabel(tagPayload(#"{"state":"working","client":"vscode","cwd":"/x/etc"}"#)) { _ in nil } == "VS Code, etc"
-        && petTagLabel(tagPayload(#"{"state":"waving","source":"slack","senderName":"민지"}"#)) { _ in nil } == "민지"
-        && petTagLabel(tagPayload(#"{"state":"waving","source":"slack"}"#)) { _ in nil } == "Slack"
-        && petTagLabel(tagPayload(#"{"state":"working","source":"codex"}"#)) { _ in nil } == "Codex"
+        && petTagLabel(tagPayload(#"{"state":"working","client":"orca","cwd":"/x/etc"}"#)) { _ in "rehyundesign/etc" } == ("Orca", "rehyundesign/etc")
+        && petTagLabel(tagPayload(#"{"state":"working","client":"vscode","cwd":"/x/etc"}"#)) { _ in nil } == ("VS Code", "etc")
+        && petTagLabel(tagPayload(#"{"state":"waving","source":"slack","senderName":" 민지 "}"#)) { _ in nil } == ("Slack", "민지")
+        && petTagLabel(tagPayload(#"{"state":"waving","source":"slack"}"#)) { _ in nil } == ("Slack", "")
+        && petTagLabel(tagPayload(#"{"state":"working","source":"codex"}"#)) { _ in nil } == ("Codex", "")
 
     let ok = petTagOK && sixFrameThinkingTimingOK && christmasOK && claudeRowOK && fallbackOK && cornerOK && lookingOK && sleepRowOK && displayOK && dozeOK && sleepOK && ancientOK && viewedOK && haloOK && assetOK && skinsOK && dragRunOK && behaviorsOK && statesOK && deepLinkOK && clientRoutingOK && codexMenuOK && integrationOK && setupOK && legacyOK && transcriptShapesOK && scalesOK && baselineOK && decoupledOK && fontOK && priorityOK && registryOK && titleOK && badgeLayoutOK && clickRoutingOK && gazeStatesOK && expandOK && lineBudgetOK && typefaceOK && textDeltaOK && independentChatOK && tonesOK && folderFoldOK && labelOK && doneStaysOK && bubbleShapeOK && seenOK && staleOK && personalV2LayoutOK && codexTitleRefreshOK && codexCompletionRefreshOK && codexStateReconciliationOK && rolloutDiscoveryPayloadOK && unnamedTitleOK && orcaOK && orcaChatStatusOK
     print("{\"ok\":\(ok),\"petTag\":\(petTagOK),\"asset\":\"\(Int(image.size.width))x\(Int(image.size.height))\",\"skins\":\(PetSkin.selectableCases.count),\"skinsOK\":\(skinsOK),\"christmasEffects\":\(christmasOK),\"dragRun\":\(dragRunOK),\"canJoinAllSpaces\":\(behaviorsOK),\"states\":\(animationCatalog.count),\"deepLink\":\(deepLinkOK),\"clientRouting\":\(clientRoutingOK),\"codexMenu\":\(codexMenuOK),\"integration\":\(integrationOK),\"setup\":\(setupOK),\"legacy\":\(legacyOK),\"transcriptShapes\":\(transcriptShapesOK),\"sizePresets\":\(supportedScales.count),\"baselineLayout\":\(baselineOK),\"scaleDecoupled\":\(decoupledOK),\"badgePlacement\":\(badgeLayoutOK),\"ribbonExpand\":\(expandOK),\"lineBudget\":\(lineBudgetOK),\"typefaces\":\(PetTypeface.allCases.count),\"typefaceOK\":\(typefaceOK),\"textDelta\":\(textDeltaOK),\"independentChat\":\(independentChatOK),\"tones\":\(tonesOK),\"folderFold\":\(folderFoldOK),\"doneStays\":\(doneStaysOK),\"bubbleShape\":\(bubbleShapeOK),\"seenRule\":\(seenOK),\"staleWorking\":\(staleOK),\"headroomClean\":\(haloOK),\"viewedElsewhere\":\(viewedOK),\"ancientNews\":\(ancientOK),\"sleeps\":\(sleepOK),\"sleepRow\":\(sleepRow),\"dozes\":\(dozeOK),\"displayState\":\(displayOK),\"seenByLooking\":\(lookingOK),\"corners\":\(cornerOK),\"appFallback\":\(fallbackOK),\"haloRows\":\(halo.rows),\"haloDeepest\":\(halo.deepest),\"haloFaint\":\(haloFaintPixels),\"claudeRow\":\(claudeRowOK),\"font\":\"\(rettoHandwritingFontName)\",\"fontLoaded\":\(fontOK),\"multiSession\":\(registryOK),\"sessionTitleFallback\":\(titleOK),\"prioritySelection\":\(priorityOK),\"badgeLayout\":\(badgeLayoutOK),\"clickRouting\":\(clickRoutingOK),\"sleepRowOK\":\(sleepRowOK),\"assetOK\":\(assetOK),\"statesOK\":\(statesOK),\"scales\":\(scalesOK),\"gazeStates\":\(gazeStatesOK),\"label\":\(labelOK),\"personalV2Layout\":\(personalV2LayoutOK),\"codexTitleRefresh\":\(codexTitleRefreshOK),\"codexCompletionRefresh\":\(codexCompletionRefreshOK),\"codexStateReconciliation\":\(codexStateReconciliationOK),\"rolloutDiscoveryPayload\":\(rolloutDiscoveryPayloadOK),\"sixFrameThinkingTiming\":\(sixFrameThinkingTimingOK),\"unnamedTitle\":\(unnamedTitleOK),\"orca\":\(orcaOK),\"orcaChatStatus\":\(orcaChatStatusOK)}")
@@ -877,9 +877,14 @@ func renderPreview(to path: String, skin: PetSkin = .classic, chatFonts: Bool = 
     registerRettoFont()
     guard let imageURL = Bundle.main.url(forResource: skin.resourceName, withExtension: "webp"),
           let spriteSheet = NSImage(contentsOf: imageURL) else { return 1 }
-    let scales: [CGFloat] = chatFonts ? [0.5, 0.5, 0.5, 0.5] : [0.39, 0.5, 0.65, 1.0, 1.4]
+    let scales: [CGFloat] = chatFonts ? [0.5, 0.5, 0.5, 0.5] : [0.39, 0.5, 0.65, 0.8, 1.0, 1.4]
     // 칸마다 다른 상태로 그려 색 넷이 한 장에서 비교되게 한다.
-    let previewStates = ["idle", "running", "waiting", "sleeping", "failed"]
+    let previewStates = ["idle", "running", "waiting", "waving", "sleeping", "failed"]
+    let nameTagFixtures = [
+        "running": ["client": "orca", "cwd": "/preview/layout-preview"],
+        "waiting": ["client": "vscode", "cwd": "/preview/fix-login-redirect"],
+        "waving": ["source": "slack", "senderName": "민지"]
+    ]
     // 배지 모서리 네 곳을 한 장에서 다 보이게 돌려 쓴다.
     let gap: CGFloat = 24
     // 마지막 칸은 말풍선을 펼친 모습으로 그린다.
@@ -913,10 +918,15 @@ func renderPreview(to path: String, skin: PetSkin = .classic, chatFonts: Bool = 
             view.chatFontSize = ChatFontSize.allCases[index]
             view.typeface = bandIndex == 0 ? .handwriting : .system
         }
-        let petState = chatFonts ? "waiting" : previewStates[min(index, previewStates.count - 1)]
+        let petState = chatFonts ? "waiting" : previewStates[index]
         let body = "그 파란 숫자의 정체를 코드에서 확인하고 맞췄어. Claude Code 확장이 세션 목록 뷰에 붙이는 배지고, 기준 상태는 waiting_input 이야. 권한 요청만이 아니라 턴이 끝나 답을 기다리는 상태까지 포함해."
-        let fixture = "{\"state\":\"\(petState)\",\"sessionId\":\"preview\",\"projectName\":\"platform-web-next\",\"displayTitle\":\"백오피스 조직별 화면 목업 다시 봐줘\",\"lastAssistantMessage\":\"\(body)\"}".data(using: .utf8)!
-        guard let payload = try? JSONDecoder().decode(StatePayload.self, from: fixture) else { continue }
+        var fixture = ["state": petState, "sessionId": "preview", "projectName": "platform-web-next",
+                       "displayTitle": "백오피스 조직별 화면 목업 다시 봐줘", "lastAssistantMessage": body]
+        if !chatFonts, let nameTagFixture = nameTagFixtures[petState] {
+            fixture.merge(nameTagFixture) { _, preview in preview }
+        }
+        guard let data = try? JSONSerialization.data(withJSONObject: fixture),
+              let payload = try? JSONDecoder().decode(StatePayload.self, from: data) else { continue }
         view.apply(payload, sessionCount: 3, attentionCount: 2, attentionState: .waiting, isPinned: true)
         view.setExpandedForPreview(expandedFlags[index])
         view.settleAnimations()
