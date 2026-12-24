@@ -133,6 +133,12 @@ code{font:16px/1.55 ui-monospace,Menlo,monospace}.bub :not(pre)>code{background:
 .now .who{left:42px;top:-20px;height:36px;line-height:36px;padding:0 21px;border-radius:18px;font-size:17.3px}.now .who svg{width:18px;height:18px;top:-8px}.now .who svg:first-child{left:7px}.now .who svg:nth-child(2){right:7px}
 .now strong{color:#B3553A}.live .bub{cursor:pointer}
 .done .bub:before{animation:jig .6s var(--spring)}@keyframes jig{30%{transform:scale(1.018,.965)}60%{transform:scale(.994,1.015)}}
+/* 허락 카드 */
+.rowb.wait .st{background:#E39C3B!important;animation:none}
+.askc{align-self:stretch;margin-top:14px;padding:13px 16px 15px;background:#FFF4DC;border-radius:18px;box-shadow:0 0 0 2px #E9B96A;font-size:16px;line-height:1.45;color:#4A3827}
+.askc h3{margin:0 0 7px;font-size:17.3px;font-weight:700}.askc p{margin:0 0 9px;font-size:15px;overflow-wrap:anywhere}
+.askc pre{margin:0 0 8px;padding:7px 11px;background:#F1E7CB;border-radius:9px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:190px;overflow-y:auto;font:14.7px/1.4 ui-monospace,Menlo,monospace;-webkit-user-select:text;user-select:text}
+.askc div{display:flex;flex-wrap:wrap;gap:7px}.askc button{padding:5px 14px 6px;border-radius:11px;font-size:15.3px;font-weight:600;background:#F3E4BF;color:#4A3827;box-shadow:0 2px 0 #E0CB9B}.askc button:disabled{opacity:.55}.askc .yes{background:#A9CF86;color:#2F4A1C;box-shadow:0 2px 0 #8DB266}
 /* 작업 줄 */
 details{align-self:flex-start;margin:14px 0 2px 8px;font-size:16px;max-width:90%}
 summary{cursor:pointer;list-style:none;display:flex;gap:9px;align-items:center}summary::-webkit-details-marker{display:none}
@@ -347,18 +353,18 @@ function diff(t){return String(t).split('\n').map(l=>l.startsWith('+ ')?`<span c
 // 왼쪽 목록. 묶기, 정렬, 줄 모양은 목록 머리 옵션(…)에서 고름. 목업 board.html 의 왼쪽 목록과 같은 규칙.
 const LN={only:false,fold:new Set()};let renaming=null,renameTitle=false,listLater=false;
 const lsv=p=>`<svg viewBox="0 0 16 16" aria-hidden="true">${p}</svg>`;
-const ST={fail:['오류로 멈춤',lsv('<circle cx="8" cy="8" r="7" fill="#C4523F"/><path d="M5.600 5.600l4.800 4.800M10.400 5.600l-4.800 4.800" stroke="#fff" stroke-width="1.800" stroke-linecap="round"/>')],run:['답하는 중',lsv('<circle cx="8" cy="8" r="5.500" fill="none" stroke="#D7E3C3" stroke-width="2.400"/><path class="spin" d="M8 2.500a5.500 5.500 0 0 1 5.500 5.500" fill="none" stroke="#5F8A3A" stroke-width="2.400" stroke-linecap="round"/>')],new:['안 읽은 답',lsv('<circle cx="8" cy="8" r="4" fill="#D9774F"/>')],'':['끝남','']};
-const stat=c=>c.busy?'run':c.fail?'fail':c.un?'new':'';
-const needs=c=>{const x=stat(c);return x==='new'||(x==='fail'&&!c.seen)};
+const ST={ask:['허락 기다리는 중',lsv('<circle cx="8" cy="8" r="7" fill="#E59A3A"/><path d="M8 4.300v4.600" stroke="#fff" stroke-width="1.900" stroke-linecap="round"/><circle cx="8" cy="11.500" r="1.100" fill="#fff"/>')],fail:['오류로 멈춤',lsv('<circle cx="8" cy="8" r="7" fill="#C4523F"/><path d="M5.600 5.600l4.800 4.800M10.400 5.600l-4.800 4.800" stroke="#fff" stroke-width="1.800" stroke-linecap="round"/>')],run:['답하는 중',lsv('<circle cx="8" cy="8" r="5.500" fill="none" stroke="#D7E3C3" stroke-width="2.400"/><path class="spin" d="M8 2.500a5.500 5.500 0 0 1 5.500 5.500" fill="none" stroke="#5F8A3A" stroke-width="2.400" stroke-linecap="round"/>')],new:['안 읽은 답',lsv('<circle cx="8" cy="8" r="4" fill="#D9774F"/>')],'':['끝남','']};
+const stat=c=>c.ask?'ask':c.busy?'run':c.fail?'fail':c.un?'new':'';
+const needs=c=>{const x=stat(c);return x==='ask'||x==='new'||(x==='fail'&&!c.seen)};
 const ago=t=>{const m=Math.floor((Date.now()-t)/60000);return m<1?'방금':m<60?m+'분':m<1440?Math.floor(m/60)+'시간':Math.floor(m/1440)+'일'};
-const RANK={fail:1,new:2,run:3,'':4};
+const RANK={ask:0,fail:1,new:2,run:3,'':4};
 const repos=c=>c.repo?c.repo.split(', '):[];
 const inScope=c=>S.scope==null?true:S.scope===''?!c.repo:repos(c).includes(S.scope);
 function groups(){const ln=S.ln||{};let v=S.items.filter(inScope);if(LN.only)v=v.filter(needs);
  const quiet=c=>ln.hide&&!LN.only&&!stat(c)&&!c.pin&&c.id!==S.cur&&!c.q,hid=v.filter(quiet).length;v=v.filter(c=>!quiet(c));
  const order=(a,b)=>(ln.sort==='need'?RANK[stat(a)]-RANK[stat(b)]:0)||b.up-a.up,pins=v.filter(c=>c.pin).sort((a,b)=>a.pinAt-b.pinAt),rest=v.filter(c=>!c.pin).sort(order),out=new Map(),d0=new Date().setHours(0,0,0,0);
  if(pins.length)out.set('고정',pins);const keys=LN.only?['확인 필요']:ln.group==='status'?['확인 필요','답하는 중','끝남']:['오늘','어제','이전'];const m=new Map(keys.map(k=>[k,[]]));
- rest.forEach(c=>{const x=stat(c),k=LN.only?'확인 필요':ln.group==='status'?(x==='run'?'답하는 중':needs(c)||x==='fail'?'확인 필요':'끝남'):(c.up>=d0?'오늘':c.up>=d0-864e5?'어제':'이전');m.get(k).push(c)});
+ rest.forEach(c=>{const x=stat(c),k=LN.only?'확인 필요':ln.group==='status'?(x==='run'?'답하는 중':x==='ask'?'확인 필요':needs(c)||x==='fail'?'확인 필요':'끝남'):(c.up>=d0?'오늘':c.up>=d0-864e5?'어제':'이전');m.get(k).push(c)});
  m.forEach((cs,k)=>{if(cs.length)out.set(k,cs)});return{out,hid}}
 function row(c){const ln=S.ln||{},x=stat(c),on=c.id===S.cur,sub=[S.scope!=null?'':c.repo||'레포 없음',c.br?c.br.replace(/^retto\//,''):'',c.files?`파일 ${c.files}개`:'',c.eng].filter(Boolean).join(', ');
  return `<button class="rowb${on?' on':''}${x==='new'?' un':''}${x==='run'?' busy':''}" data-id="${esc(c.id)}" title="${esc(c.t)}"${c.pin?' draggable="true"':''}${on?' aria-current="true"':''} aria-label="${esc(c.t)}, ${ST[x][0]}, ${ago(c.up)}${c.q?`, 이어서 보낼 말 ${c.q}개`:''}"><span class="stx">${ST[x][1]}</span><span class="ini">${esc([...c.t][0]||'?')}</span><span class="tx"><span class="nm">${esc(c.t)}</span>${ln.two?`<small>${esc(sub)}</small>`:''}</span>${c.q?`<em class="qn">+${c.q}</em>`:''}<time>${ago(c.up)}</time></button>`}
@@ -427,7 +433,7 @@ const nearBottom=()=>log.scrollHeight-log.scrollTop-log.clientHeight<60;
 const end=()=>{log.scrollTop=log.scrollHeight;$('latest').hidden=true};
 log.addEventListener('scroll',()=>{follow=nearBottom();if(follow)$('latest').hidden=true});
 $('latest').onclick=()=>{follow=true;end()};
-function home(){return `<div class="hi"><h2>오늘은 뭐부터 해 볼까요?</h2><p>개인 레포는 고칠 수 있고, GitHub 전체는 읽을 수 있어요.</p><div class="let">${[['pr','내 레포에 열린 PR 있어?'],['list','어제 한 일을 커밋으로 정리해 줘'],['find','최근에 고친 레포 알려 줘']].map(([k,q])=>`<button class="clay" data-q="${esc(q)}"><span class="t">${ICON[k]||''}</span><span>${esc(q)}</span></button>`).join('')}</div></div>`}
+function home(){return `<div class="hi"><h2>오늘은 뭐부터 해 볼까요?</h2><p>개인 레포는 바로 고치고, 다른 폴더나 GitHub에 올리는 일은 물어보고 해요.</p><div class="let">${[['pr','내 레포에 열린 PR 있어?'],['list','어제 한 일을 커밋으로 정리해 줘'],['find','최근에 고친 레포 알려 줘']].map(([k,q])=>`<button class="clay" data-q="${esc(q)}"><span class="t">${ICON[k]||''}</span><span>${esc(q)}</span></button>`).join('')}</div></div>`}
 function bubble(e,i,o){const d=document.createElement('div');d.className='msg '+(e.r==='me'?'me':'ai')+(o.now?' now':'')+(o.old?' old':'')+(o.done?' done':'');
  let h='<div class="bub clay">';
  if(e.r==='me'){h=`<div class="bub clay" data-raw="${esc(e.x)}">`+esc(e.x).replace(/\n/g,'<br>');(e.files||[]).forEach(f=>{h+=f.thumb?`<img class="thumb" src="${esc(f.thumb)}" alt="${esc(f.name)}">`:(f.p?`<a href="#" class="file clay flink" data-fl="${esc(f.p)}">`:'<span class="file clay">')+`<i></i><span><b>${esc(f.name)}</b>${esc(f.kind)}</span>`+(f.p?'</a>':'</span>')})}
@@ -487,6 +493,12 @@ function chat(d){
  if(d.running&&!liveOnEntry){const b=document.createElement('div');b.className='msg ai now live'+(hadLive?' old':'');b.id='live';b.innerHTML='<div class="bub clay">'+tag(L.state,'go')+'<div class="body"></div></div>';col.append(b);paintLive()}
  hadLive=!!d.running;
  if(!d.running&&!stopped&&nowIdx>=0&&d.picks&&d.picks.length){const p=document.createElement('div');p.className='picks';d.picks.forEach(t=>{const b=document.createElement('button');b.className='toy clay';b.dataset.q=t;b.textContent=t;p.append(b)});col.append(p)}
+ // 허락 카드. 새 카드는 놓치지 않게 맨 아래로 내린다.
+ if(d.running&&d.ask){const a=d.ask,b=document.createElement('div');b.className='askc';b.setAttribute('role','group');b.setAttribute('aria-label','허락 필요');
+  b.innerHTML=`<h3>${esc(a.title)}</h3>${a.details.length?`<pre>${esc(a.details.join('\n'))}</pre>`:''}<p>실행할 명령</p><pre>${esc(a.cmd)}</pre>${a.why?`<p>레토가 적은 까닭: ${esc(a.why)}</p>`:''}${a.always?`<p>"계속 허용"은 이 대화에서 ${esc(a.always)}에만 적용돼요.</p>`:''}<div><button class="yes" data-ask="yes">허용</button>${a.always?'<button data-ask="always">이 대화에서 계속 허용</button>':''}<button data-ask="no">거절</button></div>`;
+  col.append(b);if(askId!==a.id){askId=a.id;askAt=Date.now();follow=true}
+  // 앞 카드를 두 번 눌러 새 카드까지 누르는 일이 없게 잠깐 꺼 둔다.
+  const bs=b.querySelectorAll('button'),left=600-(Date.now()-askAt);if(left>0){bs.forEach(x=>x.disabled=true);setTimeout(()=>bs.forEach(x=>x.disabled=false),left)}}
  if(follow)end();else{log.scrollTop=keep;if(log.scrollHeight-log.clientHeight-keep>60)$('latest').hidden=false}}
 
 // 써지는 중인 답: 한 글자씩, 문장 끝에서 쉬고, 눌렀거나 "동작 줄이기"면 바로 다 보인다.
@@ -503,7 +515,9 @@ function tick(){timer=null;const t=L.text;if(!$('live')||shown>=t.length)return;
  if(shown<t.length)timer=setTimeout(tick,delay)}
 function live(d){if(L.text.startsWith(d.text))shown=Math.min(shown,d.text.length);else if(!d.text.startsWith(L.text.slice(0,shown)))shown=0;L=d;if(reduce.matches||!P.typing)shown=L.text.length;paintLive();if(!timer)timer=setTimeout(tick,26)}
 
+let askId=null,askAt=0;
 col.addEventListener('click',e=>{const t=e.target,lv=$('live');
+ const ak=t.closest('[data-ask]');if(ak){ak.closest('.askc').querySelectorAll('button').forEach(b=>b.disabled=true);post('ask',{id:askId,v:ak.dataset.ask});return}
  if(lv&&lv.contains(t)&&L.text&&shown<L.text.length){shown=L.text.length;paintLive()}
  const cr=t.closest('button.chgr.flink');if(cr){e.preventDefault();hideHov();if(e.metaKey)post('way',{p:cr.dataset.fl,w:'web'});else{openSide(cr.dataset.fl);pview='diff';drawPane()}return}
  const fa=t.closest('a.flink');if(fa){e.preventDefault();hideHov();if(e.metaKey)post('way',{p:fa.dataset.fl,w:'web'});else if(fa.dataset.ln)openAt(fa.dataset.fl,+fa.dataset.ln);else openSide(fa.dataset.fl);return}
@@ -719,7 +733,7 @@ function drawGit(c){const o=$('pbody'),g=gitOf(c);if(!g.repos&&!g.asked){g.asked
  const head=`<div class="tbar"><span class="grow">이 대화 작업 폴더의 바뀐 파일과 커밋</span><button data-gt="refresh">새로고침</button></div>`+(g.note?`<div class="tnote${g.note.ok?'':' bad'}">${esc(g.note.t)}</div>`:'');
  if(!g.repos){o.innerHTML=head+'<div class="pempty"><b>불러오는 중</b></div>';return}
  if(!g.repos.length){o.innerHTML=head+'<div class="pempty"><b>이 대화에는 작업 폴더가 없어요</b>레토가 레포를 고치기 시작하면 바뀐 파일이 여기에 보여요. 터미널 탭에서 직접 명령을 실행할 수도 있어요.</div>';return}
- o.innerHTML=head+'<div class="tscroll">'+g.repos.map((r,ri)=>`<section class="grepo"><header><b>${esc(r.name)}</b><small title="${esc(r.root)}">${esc(r.br)}${r.base?` (기본 ${esc(r.base)})`:''}</small></header>`+
+ o.innerHTML=head+'<div class="tscroll">'+g.repos.map((r,ri)=>r.err?`<section class="grepo"><header><b>${esc(r.name)}</b></header><div class="tnote bad">${esc(r.err)}</div></section>`:`<section class="grepo"><header><b>${esc(r.name)}</b><small title="${esc(r.root)}">${esc(r.br)}${r.base?` (기본 ${esc(r.base)})`:''}</small></header>`+
   (r.files.length?r.files.map((f,fi)=>{const [lab,cls]=GS(f.s),gone=/D/.test(f.s);return `<div class="gfile"><input type="checkbox" class="gk" data-gk="${ri}:${fi}" aria-label="${esc(f.r)} 커밋에 담기"${gSkip(g,r.root).has(f.r)?'':' checked'}><span class="gs ${cls}">${lab}</span><button class="gn" data-gf="${ri}:${fi}"${gone?' disabled':''} title="${esc(f.r)}">${esc(f.r)}</button>${f.a?`<em>+${f.a}</em>`:''}${f.d?`<i>-${f.d}</i>`:''}<button class="gu" data-gu="${ri}:${fi}">되돌리기</button></div>`}).join(''):'<p class="gnone">커밋 안 된 변경이 없어요</p>')+
   `<div class="gcm"><textarea data-gm="${ri}" aria-label="${esc(r.name)} 커밋 메시지" placeholder="커밋 메시지">${esc(g.msg[r.root]||'')}</textarea>${(()=>{const n=gPick(g,r).length;return `<button data-gc="${ri}"${n?'':' disabled'}>${n===r.files.length?'모두 커밋':`고른 ${n}개 커밋`}</button>`})()}</div>`+
   (r.commits.length?`<h4>기본 브랜치보다 앞선 커밋 ${r.commits.length}개</h4>`+r.commits.map(x=>`<div class="gci"><code>${esc(x.h)}</code><span title="${esc(x.t)}">${esc(x.t)}</span><small>${esc(x.w)}</small></div>`).join('')+`<button class="gpush" data-gp="${ri}">push 명령을 터미널에 넣기</button>`:'')+'</section>').join('')+'</div>';

@@ -263,13 +263,75 @@ final class AssistantToolbox {
 
     // MARK: git
 
+    /// AI 가 쓸 수 있는 대화 작업 폴더 자리와, 작업 폴더가 가리켜도 되는 원래 레포의 .git 자리. main 에서 바뀌고 git 큐에서 읽음.
+    private let trustLock = NSLock()
+    private var trustSpace = ""
+    private var trustGitDirs: [String] = []
+    /// 미리보기 전용: 예시 레포의 .git 자리.
+    static var previewGitDirs: [String] = []
+    func trust(worktrees: String, gitDirs: [String]) {
+        trustLock.lock(); defer { trustLock.unlock() }
+        trustSpace = Self.real(worktrees) ?? worktrees
+        trustGitDirs = gitDirs.compactMap(Self.real)
+    }
+
+    private static func real(_ path: String) -> String? {
+        guard let pointer = realpath(path, nil) else { return nil }
+        defer { free(pointer) }
+        return String(cString: pointer)
+    }
+
+    private static func kind(_ path: String) -> FileAttributeType? {
+        (try? FileManager.default.attributesOfItem(atPath: path))?[.type] as? FileAttributeType
+    }
+
+    /// 대화 작업 폴더는 AI 가 .git 파일과 작업 폴더별 설정을 바꿀 수 있어, 그대로 git 을 돌리면 설정에 적힌 프로그램이
+    /// 샌드박스 밖에서 돎. 그래서 .git 이 원래 레포에 등록된 자리를 정확히 가리킬 때만 그 자리로 고정해서 돌림.
+    /// 작업 폴더 자리 밖(내 레포 원본)은 빈 값(고정 없음). 확인에 실패하면 nil(돌리지 않음).
+    private func pin(_ folder: URL) -> [String: String]? {
+        trustLock.lock()
+        let (space, dirs) = (trustSpace, trustGitDirs + Self.previewGitDirs.compactMap(Self.real))
+        trustLock.unlock()
+        guard let real = Self.real(folder.path) else { return nil }
+        guard !space.isEmpty, real == space || real.hasPrefix(space + "/") else { return [:] }
+        guard real != space, let name = real.dropFirst(space.count + 1).split(separator: "/").first else { return nil }
+        // 대화 폴더(<id>) 아래 한 단계가 작업 폴더.
+        let parts = real.dropFirst(space.count + 1).split(separator: "/")
+        guard parts.count >= 2 else { return nil }
+        let top = space + "/" + name + "/" + parts[1]
+        guard Self.kind(top + "/.git") == .typeRegular,
+              let link = try? String(contentsOfFile: top + "/.git", encoding: .utf8), link.hasPrefix("gitdir: ") else { return nil }
+        let entry = link.dropFirst("gitdir: ".count).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let common = dirs.first(where: { entry.hasPrefix($0 + "/worktrees/") }) else { return nil }
+        let id = entry.dropFirst((common + "/worktrees/").count)
+        guard !id.isEmpty, !id.contains("/"), id != ".", id != "..", Self.kind(entry) == .typeDirectory, Self.real(entry) == entry,
+              let back = try? String(contentsOfFile: entry + "/gitdir", encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines),
+              back.hasSuffix("/.git"), Self.real(String(back.dropLast(5))) == top else { return nil }
+        // 작업 폴더별 설정(AI 가 쓸 수 있는 자리)은 프로그램을 돌리지 않는 항목만 받음.
+        let extra = entry + "/config.worktree"
+        if FileManager.default.fileExists(atPath: extra) {
+            let keys = runGitRaw(URL(fileURLWithPath: "/"), ["config", "--file", extra, "--name-only", "--list"], env: [:]).1
+                .lowercased().split(separator: "\n")
+            let harmless = ["core.sparsecheckout", "core.bare", "core.worktree", "index.sparse", "user."]
+            guard keys.allSatisfy({ key in harmless.contains { key.hasPrefix($0) } }) else { return nil }
+        }
+        return ["GIT_DIR": entry, "GIT_COMMON_DIR": common, "GIT_WORK_TREE": top]
+    }
+
+    private static let refused = "이 작업 폴더의 git 연결이나 설정이 보통과 달라서 git 을 돌리지 않았어요. 터미널에서 직접 확인해 주세요."
+
     private func runGit(_ folder: URL, _ arguments: [String], limit: Int = 8_000_000) -> (Int32, String, String) {
+        guard let fixed = pin(folder) else { return (1, "", Self.refused) }
+        return runGitRaw(folder, ["-c", "core.fsmonitor=false"] + arguments, env: fixed, limit: limit)
+    }
+
+    private func runGitRaw(_ folder: URL, _ arguments: [String], env extra: [String: String], limit: Int = 8_000_000) -> (Int32, String, String) {
         guard let git else { return (127, "", "git 을 찾지 못했어요") }
         let process = Process()
         process.executableURL = git
         process.arguments = ["-C", folder.path] + arguments
         // 경로 인자를 글자 그대로 읽게 함. 없으면 "app/[id]" 가 "app/i" 까지 맞음.
-        var env = environment
+        var env = environment.merging(extra) { _, new in new }
         env["GIT_LITERAL_PATHSPECS"] = "1"
         process.environment = env
         process.standardInput = FileHandle.nullDevice
@@ -307,7 +369,12 @@ final class AssistantToolbox {
         gitQueue.async { [weak self] in
             guard let self else { return }
             var repos: [[String: Any]] = []
-            for root in roots where self.isRepo(root) {
+            for root in roots {
+                if self.pin(root) == nil {
+                    repos.append(["root": root.path, "name": root.lastPathComponent, "br": "", "base": "", "files": [], "commits": [], "err": Self.refused])
+                    continue
+                }
+                guard self.isRepo(root) else { continue }
                 let branch = self.runGit(root, ["rev-parse", "--abbrev-ref", "HEAD"]).1.trimmingCharacters(in: .whitespacesAndNewlines)
                 let base = self.baseBranch(root)
                 var counts: [String: (Int, Int)] = [:]
@@ -367,8 +434,16 @@ final class AssistantToolbox {
             } ?? []
             let added = paths != nil && addable.count == 1 ? (0, "", "") : self.runGit(root, ["add", "-A"] + addable)
             var result = added
-            if added.0 == 0 { result = self.runGit(root, ["commit", "-m", message] + only) }
-            let text = (result.1 + result.2).trimmingCharacters(in: .whitespacesAndNewlines)
+            // 훅 폴더가 작업 폴더 안(.githooks 등, AI 가 쓸 수 있는 자리)이면 커밋 훅을 돌리지 않음.
+            var hookNote = ""
+            if added.0 == 0 {
+                let hooks = self.runGit(root, ["rev-parse", "--git-path", "hooks"]).1.trimmingCharacters(in: .whitespacesAndNewlines)
+                let here = Self.real(root.path) ?? root.path, place = Self.real(hooks) ?? hooks
+                let inside = !hooks.hasPrefix("/") || place == here || place.hasPrefix(here + "/")
+                if inside { hookNote = "\n(작업 폴더 안의 훅은 돌리지 않았어요)" }
+                result = self.runGit(root, (inside ? ["-c", "core.hooksPath=/dev/null"] : []) + ["commit", "-m", message] + only)
+            }
+            let text = (result.1 + result.2).trimmingCharacters(in: .whitespacesAndNewlines) + hookNote
             DispatchQueue.main.async {
                 self.send("gitDone", ["k": key, "ok": result.0 == 0, "t": String(text.suffix(4000))])
                 self.status(key: key, roots: roots)
@@ -395,6 +470,8 @@ final class AssistantToolbox {
     func discard(key: String, root: URL, rel: String, old: String?, roots: [URL], done: @escaping (Bool) -> Void) {
         gitQueue.async { [weak self] in
             guard let self else { return }
+            // 연결을 믿을 수 없으면 아무것도 하지 않음(커밋된 파일을 새 파일로 잘못 보고 휴지통에 넣지 않게).
+            guard self.pin(root) != nil else { DispatchQueue.main.async { done(false) }; return }
             var ok: Bool
             if self.isFileInHead(root, rel) {
                 ok = self.runGit(root, ["restore", "--source=HEAD", "--staged", "--worktree", "--", rel]).0 == 0
