@@ -1870,5 +1870,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         clearDefaultsIfUninstalling()
     }
 
-    @objc private func quit() { NSApp.terminate(nil) }
+    @objc private func quit() {
+        if assistantWindow?.isAskingToQuit() == true { return }
+        NSApp.terminate(nil)
+    }
 }
