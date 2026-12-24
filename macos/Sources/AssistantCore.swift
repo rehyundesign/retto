@@ -84,6 +84,10 @@ struct AssistantConversation: Codable, Equatable {
     var toldRepoPath: String? = nil
     /// AI 가 실제로 쓴 모델 ID(Claude 시작 줄에서 읽음). 고른 모델(model)과 따로 둔다.
     var confirmedModel: String? = nil
+    /// 같은 작업 폴더(브랜치)를 함께 쓰는 첫 대화의 id. 비면 이 대화가 작업 폴더 주인.
+    var workspace: String? = nil
+    /// 작업 폴더 묶음 열쇠: 주인 대화 id.
+    var workspaceKey: String { workspace ?? id }
 }
 
 // MARK: - 저장
@@ -100,7 +104,8 @@ final class AssistantStore {
 
     /// 대화 전용 작업 폴더(worktree)들이 생기는 자리. 레포마다 하위 폴더 하나.
     func worktreesURL(_ conversation: AssistantConversation) -> URL {
-        worktreesURL.appendingPathComponent(String(conversation.id.prefix(8)))
+        // 같은 작업 폴더를 쓰는 대화는 주인 대화의 자리를 함께 씀.
+        worktreesURL.appendingPathComponent(String(conversation.workspaceKey.prefix(8)))
     }
 
     /// 이 대화가 만든 작업 폴더 목록.

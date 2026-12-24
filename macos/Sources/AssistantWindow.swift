@@ -940,6 +940,36 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
     private var runs: [String: AssistantActiveRun] = [:]
     private static let maxRuns = 4
     private func isRunning(_ id: String?) -> Bool { id.map { runs[$0] != nil } ?? false }
+    /// 그 작업 폴더를 쓰는 대화 하나(주인을 지웠어도 남은 대화로 찾음).
+    private func workspaceMember(_ key: String) -> AssistantConversation? {
+        conversations.first { $0.id == key } ?? conversations.first { $0.workspaceKey == key }
+    }
+
+    /// 새 대화(아직 보내기 전)를 만들 때 고른 레포, 시작 브랜치, 작업 폴더를 넣고 비움.
+    private func createDraftConversation() -> AssistantConversation {
+        var conversation = store.create(engine: draftEngine)
+        conversation.model = AssistantModelDefaults.model(draftEngine)
+        conversation.effort = AssistantModelDefaults.effort(draftEngine)
+        conversation.repoPath = draftRepoPath
+        conversation.baseRef = draftBaseRef
+        // 이미 있는 작업 폴더에서 연 새 대화: 그 폴더, 브랜치, 레포를 함께 씀.
+        if let key = draftWorkspace, let member = workspaceMember(key) {
+            conversation.workspace = key
+            conversation.branch = member.branch
+            conversation.repoPath = member.repoPath
+            conversation.baseRef = member.baseRef
+        }
+        draftRepoPath = nil
+        draftBaseRef = nil
+        draftWorkspace = nil
+        return conversation
+    }
+
+    /// 같은 작업 폴더를 쓰는 다른 대화가 답하는 중인지. 같은 폴더에서 두 대화가 동시에 파일을 고치거나 커밋하지 않게 함.
+    private func workspaceBusy(_ id: String) -> Bool {
+        guard let key = conversations.first(where: { $0.id == id })?.workspaceKey ?? (current?.id == id ? current?.workspaceKey : nil) else { return false }
+        return runs.keys.contains { other in other != id && conversations.first { $0.id == other }?.workspaceKey == key }
+    }
     private var currentRun: AssistantActiveRun? { current.flatMap { runs[$0.id] } }
     /// 답을 만들고 있는 대화가 하나라도 있는지. ⌘Q 가 묻기 전에 봄.
     private var isAnswering: Bool { !runs.isEmpty }
@@ -973,6 +1003,8 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
     /// 새 대화에서 고른 레포와 시작 브랜치. 보내면 대화로 옮기고 자동으로 돌아간다.
     private var draftRepoPath: String?
     private var draftBaseRef: String?
+    /// 새 대화를 이미 있는 작업 폴더(주인 대화 id)에서 열 때. 보내면 그 폴더와 브랜치를 함께 씀.
+    private var draftWorkspace: String?
     /// 아래 줄에 보일 레포별 기본 브랜치 이름.
     private var defaultBranchCache: [String: String] = [:]
     private let searchPath = assistantSearchPath(inherited: ProcessInfo.processInfo.environment["PATH"])
@@ -1514,6 +1546,16 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
             case "copyMarkdown": copyCurrentMarkdown()
             case "usage": showUsage(spot: (message["r"] as? [NSNumber])?.map(\.doubleValue))
             case "dash": openRelayDashboard()
+            case "closeWin": if !isAsking { window.performClose(nil) }
+            case "newIn":
+                // 이미 있는 작업 폴더(브랜치)에서 새 대화. 보내면 같은 폴더와 브랜치를 씀.
+                guard let key = message["ws"] as? String, let owner = workspaceMember(key) else { return }
+                showEmpty()
+                draftWorkspace = key
+                draftRepoPath = owner.repoPath
+                draftBaseRef = owner.baseRef
+                updateChrome()
+                window.makeFirstResponder(input)
             case "showquiet":
                 AssistantPrefs.set("listHide", "off")
                 pushList()
@@ -1664,7 +1706,10 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
                 "repo": folders.isEmpty ? (conversation.repoPath.map(repoTitle) ?? "") : folders.map(\.lastPathComponent).joined(separator: ", "),
                 "pin": conversation.pinned == true, "pinAt": conversation.pinnedAt ?? conversation.updatedAt,
             ]
-            if let branch = conversation.branch, !folders.isEmpty { item["br"] = branch }
+            if let branch = conversation.branch, !folders.isEmpty {
+                item["br"] = branch
+                item["ws"] = conversation.workspaceKey
+            }
             return item
         }
         var payload: [String: Any] = ["items": items, "cur": current?.id ?? NSNull(), "scope": listScope ?? NSNull(),
@@ -1832,6 +1877,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
     }
 
     @objc private func newConversation() {
+        draftWorkspace = nil
         showEmpty()
         window.makeFirstResponder(input)
     }
@@ -1894,6 +1940,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         export.submenu?.addItem(menuItem("마크다운 파일로 저장…", #selector(exportConversation(_:)), id, value: "file"))
         menu.addItem(export)
         menu.addItem(.separator())
+        menu.addItem(menuItem("이 작업 폴더에서 새 대화", #selector(newInWorkspace(_:)), id, enabled: !folders.isEmpty))
         menu.addItem(menuItem("작업 폴더 정리…", #selector(tidyWorktrees(_:)), id, enabled: !folders.isEmpty && !busy))
         menu.addItem(menuItem("목록에서 지우기(기록은 남음)", #selector(removeConversation(_:)), id, enabled: !busy))
         menu.popUp(positioning: nil, at: web.convert(window.mouseLocationOutsideOfEventStream, from: nil), in: web)
@@ -1986,12 +2033,24 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         NSWorkspace.shared.open([folder], withApplicationAt: appURL, configuration: NSWorkspace.OpenConfiguration())
     }
 
+    @objc private func newInWorkspace(_ sender: NSMenuItem) {
+        guard let (target, _) = menuTarget(sender) else { return }
+        receive(["a": "cmd", "c": "newIn", "ws": target.workspaceKey])
+    }
+
     /// 작업 폴더 정리. 커밋 안 된 변경이나 합쳐지지 않은 커밋이 있으면 개수를 보여 주고 멈춤.
     /// 다 깨끗하면 작업 폴더를 지우고 retto/ 브랜치도 지움(합쳐진 것만이라 git branch -d).
     @objc private func tidyWorktrees(_ sender: NSMenuItem) {
         guard let (target, _) = menuTarget(sender) else { return }
         let folders = store.worktrees(target)
         guard !folders.isEmpty, let git = assistantExecutable("git", searchPath: searchPath) else { return }
+        // 같은 작업 폴더를 쓰는 다른 대화가 있으면 지우지 않음.
+        let sharing = conversations.filter { $0.id != target.id && $0.workspaceKey == target.workspaceKey }
+        if !sharing.isEmpty {
+            tell("작업 폴더를 지우지 않았어요", "다른 대화 \(sharing.count)개가 같은 작업 폴더를 쓰고 있어요: " + sharing.prefix(3).map(\.title).joined(separator: ", ") + (sharing.count > 3 ? " 등" : "") + ". 그 대화들을 먼저 목록에서 지운 뒤 정리해 주세요.")
+            return
+        }
+        guard !conversations.contains(where: { $0.workspaceKey == target.workspaceKey && isRunning($0.id) }) else { NSSound.beep(); return }
         func run(_ arguments: [String]) -> (Int32, String) {
             let process = Process()
             process.executableURL = git
@@ -3281,7 +3340,8 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         guard let current, show else { queueShown = nil; dockMoved(); return }
         let running = isRunning(current.id)
         queuePanel.note = held.contains(current.id) ? "멈춰 있어요. \"지금 보내기\"를 누르면 이어서 보내요"
-            : running ? "" : runs.count >= Self.maxRuns ? "다른 대화가 끝나면 보내요" : ""
+            : running ? "" : workspaceBusy(current.id) ? "같은 작업 폴더의 다른 대화가 끝나면 보내요"
+            : runs.count >= Self.maxRuns ? "다른 대화가 끝나면 보내요" : ""
         queuePanel.onNow = { [weak self] order in self?.queueNow(order) }
         queuePanel.onEdit = { [weak self] order in self?.queueEdit(order) }
         queuePanel.onRemove = { [weak self] order in _ = self?.takeQueued(order); self?.updateChrome() }
@@ -3336,6 +3396,8 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
             run.keepQueue = true
             run.stoppedByUser = true
             run.runner.stop()
+        } else if workspaceBusy(current.id) {
+            // 같은 작업 폴더의 다른 대화가 끝나면 보냄(판 안내에 표시).
         } else if runs.count >= Self.maxRuns {
             // 사람이 직접 누른 "지금 보내기"는 한꺼번에 도는 수를 넘어도 바로 시작.
             if let slot = queueIndices(current.id).first {
@@ -3408,7 +3470,8 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         // 이 맥, 작업 폴더, 브랜치
         machineButton.title = Host.current().localizedName ?? "이 맥"
         machineButton.toolTip = "이 맥에서 실행"
-        let folders = current.map { store.worktrees($0) } ?? []
+        let draftOwner = current == nil ? draftWorkspace.flatMap { workspaceMember($0) } : nil
+        let folders = current.map { store.worktrees($0) } ?? draftOwner.map { store.worktrees($0) } ?? []
         if let first = folders.first {
             folderButton.title = first.lastPathComponent + (folders.count > 1 ? " 외 \(folders.count - 1)개" : "")
             folderButton.toolTip = "작업 폴더 열기\n" + folders.map(\.path).joined(separator: "\n")
@@ -3419,7 +3482,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
             folderButton.title = "레포 자동"
             folderButton.toolTip = "레토가 대화 내용을 보고 레포를 골라요. 눌러서 직접 고르기"
         }
-        if let branch = current?.branch, !folders.isEmpty {
+        if let branch = current?.branch ?? draftOwner?.branch, !folders.isEmpty {
             branchButton.title = branch
             branchButton.toolTip = "브랜치: \(branch)"
             branchButton.isHidden = false
@@ -3477,12 +3540,16 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
 
     /// 작업 폴더가 생긴 뒤에는 Finder 로 열고, 그 전에는 레포를 고른다.
     @objc private func folderClicked() {
+        if current == nil, let key = draftWorkspace, let member = workspaceMember(key) {
+            NSWorkspace.shared.activateFileViewerSelecting(store.worktrees(member)); return
+        }
         if hasWorktree && !repoLost { openCurrentFolder(); return }
         loadContext()
         popUp(buildRepoMenu(), from: folderButton)
     }
 
     @objc private func branchClicked() {
+        if current == nil, draftWorkspace != nil { folderClicked(); return }
         guard !hasWorktree, let path = activeRepoPath else { openCurrentFolder(); return }
         popUp(buildBaseMenu(path), from: branchButton)
     }
@@ -3887,10 +3954,14 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
             return true
         }
         if commandSelector == #selector(NSResponder.cancelOperation(_:)) {
-            // Esc 로 답 멈추기
-            guard AssistantPrefs.on("escStops"), let run = currentRun else { return false }
-            run.stoppedByUser = true
-            run.runner.stop()
+            // Esc: 이 대화가 답하는 중이면 멈추고, 아니면 창을 닫음(저장 안 한 글이 있으면 물음).
+            if AssistantPrefs.on("escStops"), let run = currentRun {
+                run.stoppedByUser = true
+                run.runner.stop()
+                return true
+            }
+            guard !isAsking, !textView.hasMarkedText() else { return false }
+            window.performClose(nil)
             return true
         }
         if commandSelector == #selector(NSResponder.insertTab(_:)) {
@@ -3944,13 +4015,11 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
     private func send() {
         let text = input.string.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty || !pending.isEmpty else { return }
-        if currentRun != nil || (runs.count >= Self.maxRuns) {
+        if currentRun != nil || runs.count >= Self.maxRuns || current.map({ workspaceBusy($0.id) }) == true {
             // 이 대화가 답하는 중이면(또는 한꺼번에 돌 수 있는 수가 찼으면) 버리지 않고 이어서 보낼 말로 넣어 둠.
             var target: AssistantConversation
             if let current { target = current } else {
-                target = store.create(engine: draftEngine)
-                target.model = AssistantModelDefaults.model(draftEngine)
-                target.effort = AssistantModelDefaults.effort(draftEngine)
+                target = createDraftConversation()
                 target.title = assistantTitle(from: text.isEmpty ? "첨부한 파일을 봐 줘." : text)
                 store.save(target)
                 current = target
@@ -4000,7 +4069,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         queue.removeAll { conversation($0.conversationId) == nil }
         let order = (preferred.map { [$0] } ?? []) + conversations.map(\.id)
         var started = Set<String>()
-        for id in order where runs.count < Self.maxRuns && !started.contains(id) && !isRunning(id) && !held.contains(id) {
+        for id in order where runs.count < Self.maxRuns && !started.contains(id) && !isRunning(id) && !held.contains(id) && !workspaceBusy(id) {
             guard let index = queueIndices(id).first else { continue }
             started.insert(id)
             let next = queue.remove(at: index)
@@ -4012,20 +4081,14 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
     /// 한 턴 시작. conversationId 가 nil 이면 새 대화를 만듦. 보고 있지 않은 대화면 화면은 그대로 둠.
     private func startTurn(conversationId: String?, text: String, items: [PendingAttachment], promptPrefix: String = "") {
         // 같은 대화가 이미 답하는 중이면 겹쳐 돌리지 않고 줄 세움.
-        if let conversationId, isRunning(conversationId) {
+        if let conversationId, isRunning(conversationId) || workspaceBusy(conversationId) {
             queue.append(QueuedSend(conversationId: conversationId, text: text, items: items))
             updateChrome()
             return
         }
         var conversation: AssistantConversation
         if let conversationId, let found = self.conversation(conversationId) { conversation = found } else {
-            conversation = store.create(engine: draftEngine)
-            conversation.model = AssistantModelDefaults.model(draftEngine)
-            conversation.effort = AssistantModelDefaults.effort(draftEngine)
-            conversation.repoPath = draftRepoPath
-            conversation.baseRef = draftBaseRef
-            draftRepoPath = nil
-            draftBaseRef = nil
+            conversation = createDraftConversation()
         }
         let message = text.isEmpty ? "첨부한 파일을 봐 줘." : text
         if conversation.title == "새 대화" { conversation.title = assistantTitle(from: message) }
@@ -4037,6 +4100,15 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
             callPage("toolRekey", ["from": "new", "to": conversation.id])
         }
         if conversationId == nil || conversation.id == current?.id { current = conversation }
+        conversations = sortedConversations()
+        // 같은 작업 폴더의 다른 대화가 답하는 중이면 그 대화가 끝난 뒤 보냄.
+        if workspaceBusy(conversation.id) {
+            queue.append(QueuedSend(conversationId: conversation.id, text: text, items: items))
+            reloadConversations()
+            pushChat()
+            updateChrome()
+            return
+        }
         rowInfo[conversation.id] = nil
         userStopped.remove(conversation.id)
         seenFail.remove(conversation.id)
@@ -4230,7 +4302,9 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
     private func finishRun(conversationId: String) {
         let wasCurrent = conversationId == current?.id
         // 열려 있는 변경 탭은 다시 불러옴(AI 가 파일을 고쳤을 수 있음).
-        callPage("toolStale", conversationId)
+        // 같은 작업 폴더를 쓰는 대화의 변경 탭도 다시 불러옴.
+        let key = conversations.first { $0.id == conversationId }?.workspaceKey ?? conversationId
+        for id in Set([conversationId] + conversations.filter { $0.workspaceKey == key }.map(\.id)) { callPage("toolStale", id) }
         if let fresh = store.list().first(where: { $0.id == conversationId }), wasCurrent { current = fresh }
         let run = runs.removeValue(forKey: conversationId)
         let stoppedByUser = run?.stoppedByUser ?? false, keepQueue = run?.keepQueue ?? false
@@ -4711,6 +4785,15 @@ func renderAssistantPreview(to path: String) -> Int32 {
     // 옆 보기 미리보기용 작업 폴더 파일
     try? "# 레토\n\nAI가 일을 끝내면 알려 주는 고양이예요.\n\n## 할 수 있는 일\n\n- 화면 구석에서 세션 상태를 보여 줌\n- 더블클릭하면 레토와 대화 창이 열림\n"
         .write(to: store.worktreesURL(conversation).appendingPathComponent("retto/README.md"), atomically: true, encoding: .utf8)
+    // --ws: 같은 작업 폴더(브랜치)를 함께 쓰는 대화 하나를 더 둠(목록 작업 폴더 묶음 미리보기).
+    if CommandLine.arguments.contains("--ws") {
+        var twin = store.create(engine: .codex)
+        twin.title = "README 소개 문장 이어서"
+        twin.workspace = conversation.id
+        twin.branch = conversation.branch
+        twin.updatedAt = conversation.updatedAt - 60
+        store.save(twin)
+    }
     // --tool: 도구 탭 미리보기용으로 예시 작업 폴더를 git 레포로 만들고 고친 파일 둘을 남김.
     if CommandLine.arguments.contains("--tool") {
         // 실제 앱처럼 원래 레포를 따로 두고, 대화 작업 폴더는 거기에 딸린 작업 폴더(git worktree)로 만듦.
