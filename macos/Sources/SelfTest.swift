@@ -272,6 +272,13 @@ func runSelfTest() -> Int32 {
     let plainCode = try! JSONDecoder().decode(StatePayload.self, from: """
         {"state":"running","sessionId":"s-code","source":"claude","client":"vscode","cwd":"/tmp/ws","sessionTitle":"코드 작업"}
         """.data(using: .utf8)!)
+    // 0.11.1 이전 훅이 남긴 Orca 채팅 기록. 새 훅이 돌기 전에 눌러도 Orca 로 가야 한다.
+    let legacyOrcaChat = try! JSONDecoder().decode(StatePayload.self, from: """
+        {"state":"waving","sessionId":"s-legacy","source":"claude","client":"claude","entrypoint":"orca","cwd":"/tmp/ws","sessionTitle":"예전 기록"}
+        """.data(using: .utf8)!)
+    let desktopChat = try! JSONDecoder().decode(StatePayload.self, from: """
+        {"state":"waving","sessionId":"s-desktop","source":"claude","client":"claude","entrypoint":"claude-desktop","sessionTitle":"앱 작업"}
+        """.data(using: .utf8)!)
     var orcaCodex = discoveredCodexTask
     orcaCodex.orcaHosted = true
     let orcaOK = openApp(forClient: "orca") == .orca
@@ -290,6 +297,9 @@ func runSelfTest() -> Int32 {
         && orcaOpenRequest(for: orcaCodex) == OrcaOpenRequest(sessionId: nil, terminalHandle: nil, workspacePath: "/tmp/project", agent: "codex", codexThreadId: "thread-one")
         && orcaOpenRequest(for: plainCode) == nil
         && NewsChannel.of(client: "orca", source: nil) == .orca
+        && legacyOrcaChat.isOrca && legacyOrcaChat.effectiveClient == "orca"
+        && orcaOpenRequest(for: legacyOrcaChat) == OrcaOpenRequest(sessionId: nil, terminalHandle: nil, workspacePath: "/tmp/ws", agent: "claude")
+        && !desktopChat.isOrca && desktopChat.effectiveClient == "claude"
         && orcaRevealOutcome("{\"opened\":\"chat\"}\n") == .chat
         && orcaRevealOutcome("{\"opened\":\"workspace\"}") == .workspace
         && orcaRevealOutcome("{\"opened\":\"none\"}") == nil
@@ -855,6 +865,35 @@ func runSelfTest() -> Int32 {
     // ⚠️ ok 에 넣은 항목은 아래 print 에도 반드시 넣는다. 안 그러면 그 항목이 실패해도
     // ok:false 만 뜨고 무엇이 깨졌는지 알 수 없다 — 실제로 두 번 헤맸다.
     // scripts/check.sh 가 두 줄을 대조해서 빠진 게 있으면 막는다.
+    // VS Code 창 고르기. 여러 폴더를 묶은 작업 영역 창에서 띄운 세션도 그 창으로 가야 한다(2026-12-21).
+    // 예전에는 폴더 창만 봐서 작업 영역 창을 못 찾고, 딥링크가 앞에 있던 다른 창으로 갔다.
+    let vscodeStorage = Data("""
+        {"windowsState":{"lastActiveWindow":{"folder":"file:///p/planning"},"openedWindows":[
+        {"folder":"file:///p/planning"},
+        {"workspaceIdentifier":{"id":"w1","configURIPath":"file:///ws/untitled/workspace.json"}},
+        {"workspaceIdentifier":{"id":"w2","configURIPath":"file:///ws/saved/team.code-workspace"}},
+        {"workspaceIdentifier":{"id":"w3","configURIPath":"file:///ws/missing/workspace.json"}},
+        {"folder":"vscode-remote://ssh/p/remote"}]}}
+        """.utf8)
+    let vscodeWorkspaces: [String: String] = [
+        "/ws/untitled/workspace.json": #"{"folders":[{"path":"/c/agentic"},{"path":"/o/design"}],"settings":{}}"#,
+        // 직접 저장한 작업 영역은 주석, 끝 쉼표, 상대 경로가 들어갈 수 있다.
+        "/ws/saved/team.code-workspace": "{\n // 팀 폴더\n \"folders\": [{\"path\": \"../../team/app\"}, {\"uri\": \"vscode-remote://x/y\"},],\n}"
+    ]
+    let readWorkspace: (URL) -> Data? = { url in vscodeWorkspaces[url.path].map { Data($0.utf8) } }
+    let vscodeTarget = { (path: String) in vscodeWindowTarget(containing: path, storage: vscodeStorage, readFile: readWorkspace) }
+    let vscodeWindowOK = vscodeTarget("/p/planning/.claude/worktrees/x") == "/p/planning"
+        && vscodeTarget("/o/design/docs") == "/ws/untitled/workspace.json"
+        && vscodeTarget("/c/agentic") == "/ws/untitled/workspace.json"
+        && vscodeTarget("/team/app/src") == "/ws/saved/team.code-workspace"
+        && vscodeTarget("/c/agenticx") == nil
+        && vscodeTarget("/p/remote") == nil
+        && vscodeTarget("/elsewhere") == nil
+        && vscodeTarget("") == nil
+        && vscodeWindowTarget(containing: "/p/planning", storage: Data("{}".utf8)) == nil
+        && vscodeWindowTarget(containing: "/p/planning", storage: Data("깨진".utf8)) == nil
+        && folderContains("/", "/a") && !folderContains("/a/b", "/a/bc") && normalizedFolderPath("/a/./b/") == "/a/b"
+
     // 미니챗 이름표: 앱 이름과 브랜치, 브랜치를 모르면 폴더 이름, Slack 은 보낸 사람.
     func tagPayload(_ json: String) -> StatePayload? { try? JSONDecoder().decode(StatePayload.self, from: Data(json.utf8)) }
     let branchRoot = FileManager.default.temporaryDirectory.appendingPathComponent("retto-tag-\(UUID().uuidString)")
@@ -874,8 +913,8 @@ func runSelfTest() -> Int32 {
         && petTagLabel(tagPayload(#"{"state":"waving","source":"slack"}"#)) { _ in nil } == ("Slack", "")
         && petTagLabel(tagPayload(#"{"state":"working","source":"codex"}"#)) { _ in nil } == ("Codex", "")
 
-    let ok = petTagOK && sixFrameThinkingTimingOK && christmasOK && claudeRowOK && fallbackOK && cornerOK && lookingOK && sleepRowOK && displayOK && dozeOK && sleepOK && ancientOK && viewedOK && haloOK && assetOK && skinsOK && dragRunOK && behaviorsOK && statesOK && deepLinkOK && clientRoutingOK && codexMenuOK && integrationOK && setupOK && legacyOK && transcriptShapesOK && scalesOK && baselineOK && decoupledOK && fontOK && priorityOK && registryOK && titleOK && badgeLayoutOK && clickRoutingOK && gazeStatesOK && expandOK && lineBudgetOK && typefaceOK && textDeltaOK && independentChatOK && tonesOK && folderFoldOK && labelOK && doneStaysOK && bubbleShapeOK && seenOK && staleOK && personalV2LayoutOK && codexTitleRefreshOK && codexCompletionRefreshOK && codexStateReconciliationOK && rolloutDiscoveryPayloadOK && unnamedTitleOK && orcaOK && orcaChatStatusOK
-    print("{\"ok\":\(ok),\"petTag\":\(petTagOK),\"asset\":\"\(Int(image.size.width))x\(Int(image.size.height))\",\"skins\":\(PetSkin.selectableCases.count),\"skinsOK\":\(skinsOK),\"christmasEffects\":\(christmasOK),\"dragRun\":\(dragRunOK),\"canJoinAllSpaces\":\(behaviorsOK),\"states\":\(animationCatalog.count),\"deepLink\":\(deepLinkOK),\"clientRouting\":\(clientRoutingOK),\"codexMenu\":\(codexMenuOK),\"integration\":\(integrationOK),\"setup\":\(setupOK),\"legacy\":\(legacyOK),\"transcriptShapes\":\(transcriptShapesOK),\"sizePresets\":\(supportedScales.count),\"baselineLayout\":\(baselineOK),\"scaleDecoupled\":\(decoupledOK),\"badgePlacement\":\(badgeLayoutOK),\"ribbonExpand\":\(expandOK),\"lineBudget\":\(lineBudgetOK),\"typefaces\":\(PetTypeface.allCases.count),\"typefaceOK\":\(typefaceOK),\"textDelta\":\(textDeltaOK),\"independentChat\":\(independentChatOK),\"tones\":\(tonesOK),\"folderFold\":\(folderFoldOK),\"doneStays\":\(doneStaysOK),\"bubbleShape\":\(bubbleShapeOK),\"seenRule\":\(seenOK),\"staleWorking\":\(staleOK),\"headroomClean\":\(haloOK),\"viewedElsewhere\":\(viewedOK),\"ancientNews\":\(ancientOK),\"sleeps\":\(sleepOK),\"sleepRow\":\(sleepRow),\"dozes\":\(dozeOK),\"displayState\":\(displayOK),\"seenByLooking\":\(lookingOK),\"corners\":\(cornerOK),\"appFallback\":\(fallbackOK),\"haloRows\":\(halo.rows),\"haloDeepest\":\(halo.deepest),\"haloFaint\":\(haloFaintPixels),\"claudeRow\":\(claudeRowOK),\"font\":\"\(rettoHandwritingFontName)\",\"fontLoaded\":\(fontOK),\"multiSession\":\(registryOK),\"sessionTitleFallback\":\(titleOK),\"prioritySelection\":\(priorityOK),\"badgeLayout\":\(badgeLayoutOK),\"clickRouting\":\(clickRoutingOK),\"sleepRowOK\":\(sleepRowOK),\"assetOK\":\(assetOK),\"statesOK\":\(statesOK),\"scales\":\(scalesOK),\"gazeStates\":\(gazeStatesOK),\"label\":\(labelOK),\"personalV2Layout\":\(personalV2LayoutOK),\"codexTitleRefresh\":\(codexTitleRefreshOK),\"codexCompletionRefresh\":\(codexCompletionRefreshOK),\"codexStateReconciliation\":\(codexStateReconciliationOK),\"rolloutDiscoveryPayload\":\(rolloutDiscoveryPayloadOK),\"sixFrameThinkingTiming\":\(sixFrameThinkingTimingOK),\"unnamedTitle\":\(unnamedTitleOK),\"orca\":\(orcaOK),\"orcaChatStatus\":\(orcaChatStatusOK)}")
+    let ok = vscodeWindowOK && petTagOK && sixFrameThinkingTimingOK && christmasOK && claudeRowOK && fallbackOK && cornerOK && lookingOK && sleepRowOK && displayOK && dozeOK && sleepOK && ancientOK && viewedOK && haloOK && assetOK && skinsOK && dragRunOK && behaviorsOK && statesOK && deepLinkOK && clientRoutingOK && codexMenuOK && integrationOK && setupOK && legacyOK && transcriptShapesOK && scalesOK && baselineOK && decoupledOK && fontOK && priorityOK && registryOK && titleOK && badgeLayoutOK && clickRoutingOK && gazeStatesOK && expandOK && lineBudgetOK && typefaceOK && textDeltaOK && independentChatOK && tonesOK && folderFoldOK && labelOK && doneStaysOK && bubbleShapeOK && seenOK && staleOK && personalV2LayoutOK && codexTitleRefreshOK && codexCompletionRefreshOK && codexStateReconciliationOK && rolloutDiscoveryPayloadOK && unnamedTitleOK && orcaOK && orcaChatStatusOK
+    print("{\"ok\":\(ok),\"petTag\":\(petTagOK),\"asset\":\"\(Int(image.size.width))x\(Int(image.size.height))\",\"skins\":\(PetSkin.selectableCases.count),\"skinsOK\":\(skinsOK),\"christmasEffects\":\(christmasOK),\"dragRun\":\(dragRunOK),\"canJoinAllSpaces\":\(behaviorsOK),\"states\":\(animationCatalog.count),\"deepLink\":\(deepLinkOK),\"clientRouting\":\(clientRoutingOK),\"codexMenu\":\(codexMenuOK),\"integration\":\(integrationOK),\"setup\":\(setupOK),\"legacy\":\(legacyOK),\"transcriptShapes\":\(transcriptShapesOK),\"sizePresets\":\(supportedScales.count),\"baselineLayout\":\(baselineOK),\"scaleDecoupled\":\(decoupledOK),\"badgePlacement\":\(badgeLayoutOK),\"ribbonExpand\":\(expandOK),\"lineBudget\":\(lineBudgetOK),\"typefaces\":\(PetTypeface.allCases.count),\"typefaceOK\":\(typefaceOK),\"textDelta\":\(textDeltaOK),\"independentChat\":\(independentChatOK),\"tones\":\(tonesOK),\"folderFold\":\(folderFoldOK),\"doneStays\":\(doneStaysOK),\"bubbleShape\":\(bubbleShapeOK),\"seenRule\":\(seenOK),\"staleWorking\":\(staleOK),\"headroomClean\":\(haloOK),\"viewedElsewhere\":\(viewedOK),\"ancientNews\":\(ancientOK),\"sleeps\":\(sleepOK),\"sleepRow\":\(sleepRow),\"dozes\":\(dozeOK),\"displayState\":\(displayOK),\"seenByLooking\":\(lookingOK),\"corners\":\(cornerOK),\"appFallback\":\(fallbackOK),\"haloRows\":\(halo.rows),\"haloDeepest\":\(halo.deepest),\"haloFaint\":\(haloFaintPixels),\"claudeRow\":\(claudeRowOK),\"font\":\"\(rettoHandwritingFontName)\",\"fontLoaded\":\(fontOK),\"multiSession\":\(registryOK),\"sessionTitleFallback\":\(titleOK),\"prioritySelection\":\(priorityOK),\"badgeLayout\":\(badgeLayoutOK),\"clickRouting\":\(clickRoutingOK),\"sleepRowOK\":\(sleepRowOK),\"assetOK\":\(assetOK),\"statesOK\":\(statesOK),\"scales\":\(scalesOK),\"gazeStates\":\(gazeStatesOK),\"label\":\(labelOK),\"personalV2Layout\":\(personalV2LayoutOK),\"codexTitleRefresh\":\(codexTitleRefreshOK),\"codexCompletionRefresh\":\(codexCompletionRefreshOK),\"codexStateReconciliation\":\(codexStateReconciliationOK),\"rolloutDiscoveryPayload\":\(rolloutDiscoveryPayloadOK),\"sixFrameThinkingTiming\":\(sixFrameThinkingTimingOK),\"unnamedTitle\":\(unnamedTitleOK),\"orca\":\(orcaOK),\"orcaChatStatus\":\(orcaChatStatusOK),\"vscodeWindow\":\(vscodeWindowOK)}")
     return ok ? 0 : 1
 }
 

@@ -124,6 +124,18 @@ let orcaRevealScript = #"""
 const request = JSON.parse(process.env.RETTO_ORCA_REQUEST || '{}');
 const print = (value) => process.stdout.write(JSON.stringify(value) + '\n');
 const pathOf = (worktree) => String(worktree || '').split('::').slice(1).join('::');
+const trim = (path) => { const value = String(path || ''); return value.length > 1 && value.endsWith('/') ? value.slice(0, -1) : value; };
+// 세션 폴더를 담은 워크스페이스들. 깊은 것부터. 세션이 워크스페이스의 하위 폴더에서 시작했어도 찾는다.
+// 열기가 실패하면 다음 후보로 넘어간다.
+const workspacesFor = (snapshots, path) => {
+  const target = trim(path);
+  if (!target) return [];
+  return snapshots
+    .map((snapshot) => ({ snapshot, root: trim(pathOf(snapshot.worktree)) }))
+    .filter(({ root }) => root && (target === root || target.startsWith(root === '/' ? '/' : root + '/')))
+    .sort((a, b) => b.root.length - a.root.length)
+    .map(({ snapshot }) => snapshot);
+};
 (async () => {
   const { RuntimeClient } = require(request.clientPath);
   const client = new RuntimeClient(undefined, undefined, null, null);
@@ -133,6 +145,9 @@ const pathOf = (worktree) => String(worktree || '').split('::').slice(1).join(':
     return response.result;
   };
   const snapshots = ((await call('session.tabs.listAll', {})) || {}).snapshots || [];
+  // 탭 목록에는 지운 워크트리도 남는다(2026-12-21, Orca 1.4.311 에서 23개 중 8개). 폴더가 디스크에 있는 것만
+  // 워크스페이스 후보로 쓴다. 워크트리 목록(worktree.list)으로 거르면 폴더만 연 워크스페이스가 빠질 수 있다.
+  const exists = (snapshot) => { try { return require('node:fs').existsSync(pathOf(snapshot.worktree)); } catch { return true; } };
   const chats = [];
   for (const snapshot of snapshots) {
     for (const tab of snapshot.tabs || []) {
@@ -164,17 +179,23 @@ const pathOf = (worktree) => String(worktree || '').split('::').slice(1).join(':
       }
     } catch {}
   }
-  if (!chat && !request.sessionId && request.workspacePath) {
-    const candidates = chats.filter((item) => pathOf(item.worktree) === request.workspacePath
+  const homes = workspacesFor(snapshots.filter(exists), request.workspacePath);
+  // ID 없는 채팅은 폴더가 정확히 같은 워크스페이스에서만 고른다. 상위 워크스페이스의 다른 채팅으로 가지 않게.
+  if (!chat && !request.sessionId && homes.length && trim(pathOf(homes[0].worktree)) === trim(request.workspacePath)) {
+    const candidates = chats.filter((item) => item.worktree === homes[0].worktree
       && (!request.agent || item.agent === request.agent));
     // 같은 워크스페이스에 같은 종류 채팅이 여럿이면 어느 것인지 모른다. 워크스페이스까지만 연다.
     if (candidates.length === 1) chat = candidates[0];
   }
   if (!chat) {
-    const workspace = snapshots.find((snapshot) => pathOf(snapshot.worktree) === request.workspacePath);
-    if (!workspace) return print({ opened: 'none' });
-    await call('worktree.activate', { worktree: 'id:' + workspace.worktree, navigation: 'host' });
-    return print({ opened: 'workspace' });
+    // 탭을 닫았거나 못 찾은 세션. 세션 폴더를 담은 워크스페이스까지만 연다.
+    for (const home of homes) {
+      try {
+        await call('worktree.activate', { worktree: 'id:' + home.worktree, navigation: 'host' });
+        return print({ opened: 'workspace' });
+      } catch {}
+    }
+    return print({ opened: 'none' });
   }
   const worktree = 'id:' + chat.worktree;
   await call('worktree.activate', { worktree, navigation: 'host' });

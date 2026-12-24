@@ -138,3 +138,54 @@ test('old news is already read on the very first pass, so Retto does not wave at
   assert.equal(view.pose, 'sleeping');
   assert.equal(view.selected.visibleState, 'idle');
 });
+
+test('VS Code 창 고르기 — 여러 폴더를 묶은 작업 영역 창에서 띄운 세션도 그 창으로 간다', () => {
+  const storage = JSON.stringify({ windowsState: {
+    lastActiveWindow: { folder: 'file:///p/planning' },
+    openedWindows: [
+      { folder: 'file:///p/planning' },
+      { workspaceIdentifier: { id: 'w1', configURIPath: 'file:///ws/untitled/workspace.json' } },
+      { workspaceIdentifier: { id: 'w2', configURIPath: 'file:///ws/saved/team.code-workspace' } },
+      { workspaceIdentifier: { id: 'w3', configURIPath: 'file:///ws/missing/workspace.json' } },
+      { folder: 'vscode-remote://ssh/p/remote' }
+    ]
+  } });
+  const files = {
+    '/ws/untitled/workspace.json': '{"folders":[{"path":"/c/agentic"},{"path":"/o/design"}],"settings":{}}',
+    // 직접 저장한 작업 영역은 주석, 끝 쉼표, 상대 경로가 들어갈 수 있다. 문자열 안의 // 는 주석이 아니다.
+    '/ws/saved/team.code-workspace': '{\n // 팀 폴더\n "folders": [{"path": "../../team/app"}, {"uri": "vscode-remote://x/y"},],\n "settings": {"a": "http://x"},\n}'
+  };
+  const read = (file) => { if (!(file in files)) throw new Error('ENOENT'); return files[file]; };
+  const target = (cwd) => core.vscodeWindowTarget(cwd, storage, read, 'darwin');
+  assert.deepEqual(target('/p/planning/.claude/worktrees/x'), { kind: 'folder', path: '/p/planning' });
+  assert.deepEqual(target('/o/design/docs'), { kind: 'workspace', path: '/ws/untitled/workspace.json' });
+  assert.deepEqual(target('/c/agentic'), { kind: 'workspace', path: '/ws/untitled/workspace.json' });
+  assert.deepEqual(target('/team/app/src'), { kind: 'workspace', path: '/ws/saved/team.code-workspace' });
+  assert.equal(target('/c/agenticx'), null);
+  assert.equal(target('/p/remote'), null);
+  assert.equal(target('/elsewhere'), null);
+  assert.equal(target(''), null);
+  assert.equal(core.vscodeWindowTarget('/p/planning', '{}', read, 'darwin'), null);
+  assert.equal(core.vscodeWindowTarget('/p/planning', '깨진', read, 'darwin'), null);
+
+  // Windows 는 드라이브 글자의 : 까지 인코딩해 적고, 대소문자를 가리지 않는다.
+  const winStorage = JSON.stringify({ windowsState: { openedWindows: [
+    { folder: 'file:///c%3A/Work/Planning' },
+    { workspaceIdentifier: { id: 'w', configURIPath: 'file:///c%3A/Users/me/AppData/Roaming/Code/Workspaces/1/workspace.json' } }
+  ] } });
+  const winFiles = { 'c:\\Users\\me\\AppData\\Roaming\\Code\\Workspaces\\1\\workspace.json': '{"folders":[{"path":"D:\\\\레토 작업\\\\design"}]}' };
+  const winTarget = (cwd) => core.vscodeWindowTarget(cwd, winStorage, (file) => winFiles[file], 'win32');
+  assert.deepEqual(winTarget('C:\\work\\planning\\sub'), { kind: 'folder', path: 'c:\\Work\\Planning' });
+  assert.deepEqual(winTarget('d:\\레토 작업\\design\\docs'), { kind: 'workspace', path: 'c:\\Users\\me\\AppData\\Roaming\\Code\\Workspaces\\1\\workspace.json' });
+  assert.equal(winTarget('C:\\Work\\PlanningX'), null);
+  assert.equal(core.vscodeFileUrl('c:\\Users\\me\\workspace.json'), 'vscode://file/c:/Users/me/workspace.json');
+});
+
+test('VS Code CLI 경로와 작업 영역 파일 읽기 — code.cmd 에서 cli.js 를 읽고, 문자열 안 쉼표와 BOM 을 지킨다', () => {
+  assert.equal(core.vscodeCliScript('@echo off\nset ELECTRON_RUN_AS_NODE=1\n"%~dp0..\\Code.exe" "%~dp0..\\resources\\app\\out\\cli.js" %*\n'), 'resources\\app\\out\\cli.js');
+  assert.equal(core.vscodeCliScript('"%~dp0..\\Code.exe" "%~dp0..\\0a1b2c3d\\resources\\app\\out\\cli.js" %*'), '0a1b2c3d\\resources\\app\\out\\cli.js');
+  assert.equal(core.vscodeCliScript('"%~dp0..\\Code.exe" "%~dp0..\\..\\evil\\cli.js" %*'), null);
+  assert.equal(core.vscodeCliScript(''), null);
+  const text = '﻿{"folders":[{"path":"/x/a,]"}, // 주석\n{"path":"/y"},\n/* 끝 */],"s":"http://x",}';
+  assert.deepEqual(JSON.parse(core.stripJsonComments(text)), { folders: [{ path: '/x/a,]' }, { path: '/y' }], s: 'http://x' });
+});

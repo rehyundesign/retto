@@ -81,7 +81,7 @@ final class ClaudeNativeStatusReader {
     }
 
     func status(for payload: StatePayload) -> ClaudeNativeStatus? {
-        if let raw = payload.client, !raw.isEmpty {
+        if let raw = payload.effectiveClient, !raw.isEmpty {
             guard let client = normalizedClaudeClient(raw) else { return nil }
             return clientStatuses[ClaudeNativeSessionKey(sessionID: payload.navigationSessionId, client: client)]
         }
@@ -168,7 +168,7 @@ func applyClaudeNativeStatus(_ native: ClaudeNativeStatus?, to payload: StatePay
     guard !payload.isClosed, payload.source != "slack", payload.source != "codex", payload.client != "codex" else { return payload }
     var result = payload
     let matchedNative = native.flatMap { status -> ClaudeNativeStatus? in
-        if let client = status.client, let requested = payload.client, !requested.isEmpty,
+        if let client = status.client, let requested = payload.effectiveClient, !requested.isEmpty,
            normalizedClaudeClient(requested) != client { return nil }
         return status
     }
