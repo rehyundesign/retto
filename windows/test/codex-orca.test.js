@@ -213,3 +213,22 @@ test('Orca 의 Codex 질문은 뒤이은 사용자 메시지로 풀린다 — Co
     indexTitle: () => undefined, transcript: () => later, chatStatus: () => undefined });
   assert.notEqual(out.stateSource, 'unavailable', '지난 질문 때문에 회색 대기로 내려가지 않는다');
 });
+
+test('Orca 워크스페이스 찾기 — 하위 폴더 세션도 그 폴더를 담은 가장 깊은 워크스페이스로 간다', () => {
+  const snapshots = [
+    { worktree: 'r1::/w/app' }, { worktree: 'r1::/w/app/pkg' }, { worktree: 'r3::/w' }, { worktree: 'r4::' }
+  ];
+  const roots = (cwd, platform = 'darwin', list = snapshots) => orca.workspacesFor(list, cwd, platform).map((s) => s.worktree);
+  assert.deepEqual(roots('/w/app'), ['r1::/w/app', 'r3::/w']);
+  assert.deepEqual(roots('/w/app/src/x'), ['r1::/w/app', 'r3::/w']);
+  assert.deepEqual(roots('/w/app/pkg/a'), ['r1::/w/app/pkg', 'r1::/w/app', 'r3::/w']);
+  assert.deepEqual(roots('/w/app/'), ['r1::/w/app', 'r3::/w']);
+  // 이름이 앞부분만 같은 폴더는 담지 않는다.
+  assert.deepEqual(roots('/w/apple'), ['r3::/w']);
+  assert.deepEqual(roots('/other'), []);
+  assert.deepEqual(roots(null), []);
+  // Windows 는 대소문자와 끝 구분자를 가리지 않는다.
+  const win = [{ worktree: 'a::C:\\Work\\App' }, { worktree: 'b::C:\\Work' }];
+  assert.deepEqual(roots('c:\\work\\app\\src', 'win32', win), ['a::C:\\Work\\App', 'b::C:\\Work']);
+  assert.deepEqual(roots('C:\\Work\\Apple', 'win32', win), ['b::C:\\Work']);
+});

@@ -183,6 +183,7 @@ func runCodexInputSelfTest() -> Int32 {
     checkNativeTaskStatus(check)
     checkCodexFrameMetadata(check)
     checkStatusReliability(check)
+    checkOrcaReadReceipts(check)
     print("Codex input self-test: \(checks) checks, \(failures.count) failures")
     for failure in failures { print("FAIL: \(failure)") }
     if CommandLine.arguments.contains("--native-claude-status") {

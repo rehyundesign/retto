@@ -74,6 +74,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let orcaCodexOriginReader = OrcaCodexOriginReader()
     private let orcaChatStatusReader = OrcaChatStatusReader()
     private let orcaCodexThreadIndex = OrcaCodexThreadIndex()
+    private let orcaReadReceiptReader = OrcaReadReceiptReader()
     private let orcaNavigator = OrcaNavigator()
     private let taskStatusDiagnostics = TaskStatusDiagnostics()
     /// 세션이 없을 때 쓰는 빈 껍데기. 상태·이름·멘트는 넘겨 주는 값으로 덮는다.
@@ -688,10 +689,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             .map(\.payload)
         // 턴 도중·대기 중이거나 막 끝난 Orca 의 Codex 채팅만 Orca 에 묻는다(orcaChatNeedsWatching).
         let watchNowMs = Date().timeIntervalSince1970 * 1000
-        orcaChatStatusReader.track(Set(sessions.filter {
+        orcaChatStatusReader.track(Dictionary(sessions.filter {
             !$0.isClosed && $0.orcaHosted == true && orcaChatNeedsWatching(state: $0.petState,
                 lastActivityMs: max($0.updatedAtMs ?? 0, transcriptModifiedAtMs(path: $0.transcriptPath) ?? 0), nowMs: watchNowMs)
-        }.map(\.navigationSessionId)))
+        }.map { ($0.navigationSessionId, OrcaWatchedChat(transcriptPath: $0.transcriptPath ?? "",
+            unfinished: ![.idle, .waving, .failed].contains($0.petState))) }, uniquingKeysWith: { first, _ in first }))
         let openSessions = sessions.filter { !$0.isClosed }
         let attentionSessions = openSessions.filter { self.needsAttention($0) }
         if let pinnedSessionId,
@@ -967,30 +969,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         applyPinnedCorner()
     }
 
-    /// VS Code 가 지금 열어 둔 창들의 폴더. 세션의 작업 폴더가 창 폴더의 하위일 때가 많아서,
-    /// 그 하위 폴더를 그대로 열라고 하면 새 창이 생긴다. 그래서 조상이 되는 창 폴더로 바꿔 연다.
+    /// 세션의 작업 폴더를 담은 VS Code 창. 폴더 창이면 그 폴더, 작업 영역 창이면 작업 영역 파일.
+    /// 세션의 작업 폴더가 창 폴더의 하위일 때가 많아서, 그 하위 폴더를 그대로 열라고 하면 새 창이 생긴다.
+    /// 그래서 그 폴더를 담은 창을 찾아 그 창으로 보낸다(`vscodeWindowTarget`).
     /// 방금 연 창은 이 기록에 빠져 있을 수 있고, 그때는 nil 로 떨어져 폴더를 열지 않는다.
     private func editorWindowFolder(containing path: String) -> String? {
         let storage = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Application Support/Code/User/globalStorage/storage.json")
-        guard let data = try? Data(contentsOf: storage),
-              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let windows = root["windowsState"] as? [String: Any] else { return nil }
-
-        var folders: [String] = []
-        func collect(_ candidate: Any?) {
-            guard let window = candidate as? [String: Any],
-                  let folder = window["folder"] as? String,
-                  let url = URL(string: folder),
-                  url.isFileURL else { return }
-            folders.append(url.path)
-        }
-        collect(windows["lastActiveWindow"])
-        (windows["openedWindows"] as? [[String: Any]])?.forEach(collect)
-
-        return folders
-            .filter { path == $0 || path.hasPrefix($0.hasSuffix("/") ? $0 : $0 + "/") }
-            .max(by: { $0.count < $1.count })
+        guard let data = try? Data(contentsOf: storage) else { return nil }
+        return vscodeWindowTarget(containing: path, storage: data)
     }
 
     /// 목표 앱이 화면 맨 앞에 올 때까지 기다린다. 제한 시간을 넘기면 그냥 넘어간다 —
@@ -1076,8 +1063,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     NSWorkspace.shared.openApplication(at: editorURL, configuration: configuration) { _, error in
                         handler(error, true)
                     }
-                } else {
+                } else if isDirectory(folder) {
                     NSWorkspace.shared.open([URL(fileURLWithPath: folder)], withApplicationAt: editorURL, configuration: configuration) { _, error in
+                        handler(error, true)
+                    }
+                } else {
+                    // 작업 영역 파일은 바깥에서 열면 VS Code 가 작업 영역이 아니라 JSON 파일 탭으로 연다
+                    // (`open-file` 은 `.code-workspace` 확장자만 작업 영역으로 본다). 창을 특정 못 한 것과 같이 앱만 앞으로 보낸다.
+                    NSWorkspace.shared.openApplication(at: editorURL, configuration: configuration) { _, error in
                         handler(error, true)
                     }
                 }
@@ -1605,6 +1598,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 recordSeenFromAccess(payload)
             }
         }
+        // Orca 에서 직접 열어 본 채팅은 Orca 의 확인 기록으로 읽음 처리함. 창 제목 권한이 없어도 됨.
+        let unreadOrca = sessions.filter { $0.isOrca && [.waving, .failed].contains($0.petState) && needsAttention($0) }
+        if !unreadOrca.isEmpty {
+            orcaReadReceiptReader.refresh()
+            for payload in unreadOrca where orcaConfirmsRead(orcaReadReceiptReader.receipts, payload: payload) {
+                recordSeenFromAccess(payload)
+            }
+        }
         let now = ProcessInfo.processInfo.systemUptime * 1000
         guard !slack.notices.isEmpty || sessions.contains(where: { $0.petState != .waiting && needsAttention($0) }),
               let front = NSWorkspace.shared.frontmostApplication,
@@ -1809,6 +1810,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         isUninstalling = true
         stateMonitor?.stop()
         taskStatusDiagnostics.stop()
+        codexTranscriptStatusReader.stopSaving()
         panel.setFrameAutosaveName("")
 
         // 훅 등록·상태 파일·자동 실행. 실제 작업은 `--uninstall` 과 같은 코드를 쓴다.
@@ -1866,6 +1868,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         codexLiveStatusReader.stop()
         orcaChatStatusReader.stop()
+        codexTranscriptStatusReader.flush()
         assistantWindow?.killTools()
         clearDefaultsIfUninstalling()
     }

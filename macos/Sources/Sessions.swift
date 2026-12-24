@@ -155,12 +155,21 @@ struct StatePayload: Decodable, Equatable {
     var orcaHosted: Bool? = nil
     /// Slack 알림이면 보낸 사람 이름. 미니챗 이름표에 쓴다.
     var senderName: String? = nil
+    /// 훅이 그대로 적어 둔 `CLAUDE_CODE_ENTRYPOINT`.
+    var entrypoint: String? = nil
 
     var petState: PetState { PetState(rawValue: state) ?? .idle }
     /// Orca 에서 띄운 세션인가. 누르면 Orca 의 그 탭으로 간다.
+    ///
+    /// 0.11.1 이전 훅은 Orca 채팅을 `client: claude` 로 적었다. 새 훅이 그 세션에서 한 번 돌기 전까지는
+    /// 그 기록이 남아 있어서, entrypoint `orca` 도 함께 본다. 안 보면 그런 세션을 누를 때 Claude 앱이 열렸다.
     var isOrca: Bool {
-        client == "orca" || orcaHosted == true
+        effectiveClient == "orca" || orcaHosted == true
             || !(orcaSessionId ?? "").isEmpty || !(orcaTerminalHandle ?? "").isEmpty
+    }
+    /// 클릭·상태 판정에 쓰는 클라이언트. 이전 훅이 남긴 `claude` + entrypoint `orca` 는 `orca` 로 읽는다.
+    var effectiveClient: String? {
+        entrypoint == "orca" && client == "claude" ? "orca" : client
     }
     var id: String { sessionId ?? "" }
     /// 레지스트리에서는 제품별 접두어를 붙이지만 딥링크에는 원래 세션 id가 들어간다.
@@ -749,6 +758,8 @@ final class CodexTranscriptStatusReader {
 
     private var cache: [String: CachedStatus] = [:]
     private let lifecycleIndex = CodexLifecycleIndex()
+    func flush() { lifecycleIndex.flush() }
+    func stopSaving() { lifecycleIndex.stopSaving() }
     private(set) var unreadablePaths: Set<String> = []
     private var trackedPaths: Set<String> = []
     var connectionIssue: String? {
@@ -826,6 +837,11 @@ final class CodexLifecycleIndex {
     private let scanQueue = DispatchQueue(label: "retto.codex-lifecycle.scan", qos: .utility, autoreleaseFrequency: .workItem)
     private var entries: [String: Entry]
     private var pending: Set<String> = []
+    private static let saveDelay: TimeInterval = 5
+    /// 인코딩과 파일 쓰기는 따로 돌림. stateQueue 에서 하면 상태를 묻는 메인 스레드가 그동안 멈춤.
+    private let saveQueue = DispatchQueue(label: "retto.codex-lifecycle.save", qos: .utility, autoreleaseFrequency: .workItem)
+    private var saveScheduled = false
+    private var savingStopped = false
 
     init() {
         let stored = (try? Data(contentsOf: storeURL))
@@ -853,7 +869,7 @@ final class CodexLifecycleIndex {
             self.stateQueue.sync {
                 self.entries[path] = Entry(size: size, modifiedAtMs: modifiedAtMs, status: scanned)
                 self.pending.remove(path)
-                self.save()
+                self.scheduleSave()
             }
         }
     }
@@ -878,12 +894,36 @@ final class CodexLifecycleIndex {
         return previous.merged(with: codexTranscriptStatus(from: handle, skippingFirstLine: offset > 0))
     }
 
-    private func save() {
+    /// 색인 전체(2.5MB)를 다시 쓰는 일이라 바뀔 때마다 하지 않고 5초 동안의 변경을 모아 한 번에 씀.
+    /// 그 사이 앱이 꺼져도 잃는 것은 없음. 다음 실행 때 지난 위치부터 롤아웃을 다시 읽음.
+    /// stateQueue 안에서만 부름.
+    private func scheduleSave() {
+        guard !saveScheduled, !savingStopped else { return }
+        saveScheduled = true
+        saveQueue.asyncAfter(deadline: .now() + Self.saveDelay) { [weak self] in self?.saveIfNeeded() }
+    }
+
+    private func saveIfNeeded() {
+        let snapshot = stateQueue.sync { () -> [String: Entry]? in
+            guard saveScheduled else { return nil }
+            saveScheduled = false
+            return entries
+        }
+        guard let snapshot else { return }
         let directory = storeURL.deletingLastPathComponent()
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        guard let data = try? JSONEncoder().encode(Store(entries: entries)) else { return }
+        guard let data = try? JSONEncoder().encode(Store(entries: snapshot)) else { return }
         try? data.write(to: storeURL, options: .atomic)
     }
+
+    /// 제거할 때 부름. 예약된 저장이 지운 폴더를 다시 만들지 않게, 쓰던 것만 끝내고 더는 쓰지 않음.
+    func stopSaving() {
+        stateQueue.sync { savingStopped = true; saveScheduled = false }
+        saveQueue.sync {}
+    }
+
+    /// 앱을 끄기 전에 모아 둔 변경을 씀.
+    func flush() { saveQueue.sync { saveIfNeeded() } }
 }
 
 /// 훅이 꺼져 있어도 Codex가 남긴 최근 롤아웃에서 task를 찾는다. 훅은 권한 대기·도구 실패처럼
@@ -906,13 +946,23 @@ final class CodexRolloutDiscovery {
         let transcript: CodexTranscriptStatus?
     }
     private var parsed: [String: ParsedRollout] = [:]
+    private var listed: (paths: [String], at: Date)?
+
+    /// 폴더 목록은 2초 동안 다시 씀. 화면을 갱신할 때마다(초당 몇 번) 지난 기록 폴더까지 전부 훑어 메인 스레드를 썼음.
+    /// 이미 아는 파일의 새 내용은 파일 시각으로 매번 확인하므로 늦어지지 않음.
+    private func rolloutPaths(now: Date) throws -> [String] {
+        if let listed, (0..<2).contains(now.timeIntervalSince(listed.at)) { return listed.paths }
+        let paths = try FileManager.default.subpathsOfDirectory(atPath: sessionsURL.path).filter { $0.hasSuffix(".jsonl") }
+        listed = (paths, now)
+        return paths
+    }
 
     /// `extraTitles` 는 Codex 색인에 제목이 없는 스레드의 제목이다(Orca 채팅). 색인 제목이 있으면 그쪽이 먼저다.
     func recentTasks(now: Date = Date(), extraTitles: [String: String] = [:]) -> [StatePayload] {
         let knownTitles = codexDiscoveryTitles(index: titles.allTitles(), extra: extraTitles)
         var tasks: [String: StatePayload] = [:]
         let paths: [String]
-        do { paths = try FileManager.default.subpathsOfDirectory(atPath: sessionsURL.path) }
+        do { paths = try rolloutPaths(now: now) }
         catch {
             diagnostic = "\(sessionsURL.path): \(error.localizedDescription)"
             connectionIssue = "Codex 작업 목록 읽기 실패"

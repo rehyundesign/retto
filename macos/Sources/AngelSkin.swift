@@ -28,7 +28,8 @@ enum AngelSkin {
     }
     static func animation(_ a:Animation)->Animation {
         guard let k=key(row:a.row),let m=manifest?.states[k] else{return a}
-        return Animation(row:a.row==8 ? 7:a.row,frames:16,interval:m.cycle/16,cycleLimit:a.cycleLimit,kicker:a.kicker,title:a.title,tone:a.tone)
+        // 완료(행 3)는 읽을 때까지 반복함. 읽으면 실제 상태가 idle 로 바뀌어 쉬는 포즈로 돌아감.
+        return Animation(row:a.row==8 ? 7:a.row,frames:16,interval:m.cycle/16,cycleLimit:a.row==3 ? nil:a.cycleLimit,kicker:a.kicker,title:a.title,tone:a.tone)
     }
     static func sample(row:Int,time:Double)->Int {
         guard let k=key(row:row),let m=manifest?.states[k],time.isFinite else{return 0}
@@ -63,8 +64,7 @@ enum AngelSkin {
     @discardableResult static func draw(row:Int,time:Double,in canvas:NSRect)->Bool {
         guard available,let key=key(row:row) else{return false}
         let name=String(format:"%@/%03d.png",key,sample(row:row,time:time))
-        guard let image=cache.image(at:root.appendingPathComponent(name)) else{return false}
-        image.draw(in:rect(row:row,in:canvas),from:NSRect(origin:.zero,size:image.size),operation:.sourceOver,fraction:1,respectFlipped:false,hints:[.interpolation:NSImageInterpolation.high]);return true
+        return ScaledFrameCache.draw(named:"angel/"+name,in:rect(row:row,in:canvas)){cache.image(at:root.appendingPathComponent(name))}
     }
     static func validate()->Bool {
         guard available,let m=manifest else{print("Angel resources unavailable",root.path,String(describing:manifest));return false}

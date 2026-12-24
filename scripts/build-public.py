@@ -12,7 +12,7 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = '0.12.2'
+VERSION = '0.12.3'
 CHECKS = ['--transcript-stream-self-test', '--frame-cache-self-test', '--self-test', '--self-test-all-skins', '--self-test-slack', '--self-test-codex-input',
           '--self-test-status-rendering', '--amu-approved-self-test', '--amu-approved-state-test',
           '--amu-random-state-test', '--hachuping-self-test', '--hachuping-state-self-test',
@@ -30,6 +30,11 @@ def run(args, **kwargs):
     return result.stdout
 
 
+def dev_version():
+    # 공개판과 같은 번호를 쓰면 설치된 앱이 어느 쪽인지 알 수 없어, 이 맥에서 쓰는 빌드에는 -dev 를 붙임.
+    return f'{VERSION}-dev'
+
+
 def sign_local(app, bundle_id):
     # 기본 ad hoc 서명은 빌드마다 신원이 바뀌어 macOS 폴더 접근 허용이 풀림. 이 맥에서만 쓰는 앱은 번들 ID로 고정함.
     run(['codesign', '--force', '--deep', '--sign', '-',
@@ -39,7 +44,7 @@ def sign_local(app, bundle_id):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--app-only', action='store_true')
-    parser.add_argument('--keep-build', action='store_true', help='Keep isolated build directory (always retained).')
+    parser.add_argument('--keep-build', action='store_true', help='Keep the full build directory after --install.')
     parser.add_argument('--install', action='store_true')
     args = parser.parse_args()
     work = Path(tempfile.mkdtemp(prefix='retto-public-')).resolve()
@@ -69,9 +74,10 @@ def main():
     (hook / 'hook.sh').chmod(0o755)
     revision = run(['git', '-C', ROOT, 'rev-parse', 'HEAD']).strip()
     info = plistlib.loads((ROOT / 'macos/Info.plist').read_bytes())
-    info.update(CFBundleShortVersionString=VERSION,
+    version = dev_version() if args.app_only else VERSION
+    info.update(CFBundleShortVersionString=version,
                 CFBundleVersion=run(['git', '-C', ROOT, 'rev-list', '--count', 'HEAD']).strip(),
-                RettoBuildStamp=f'{VERSION} · {revision[:9]}')
+                RettoBuildStamp=f'{version} · {revision[:9]}')
     (contents / 'Info.plist').write_bytes(plistlib.dumps(info))
     print(f'Compiling Retto {VERSION}; build directory: {work}', flush=True)
     run(['swiftc', '-O', '-whole-module-optimization', '-module-name', 'Retto',
@@ -124,6 +130,8 @@ def main():
         # Retain private art on the creator’s Mac; public artifacts stay unchanged.
         local = work / 'Retto-local.app'
         shutil.copytree(app, local)
+        info.update(CFBundleShortVersionString=dev_version(), RettoBuildStamp=f'{dev_version()} · {revision[:9]}')
+        (local / 'Contents/Info.plist').write_bytes(plistlib.dumps(info))
         for name in ['spritesheet-rilakkuma.webp', 'spritesheet-rilakkuma-cape.webp']:
             old = destination / 'Contents/Resources' / name
             if old.exists():
@@ -148,6 +156,13 @@ def main():
                 os.replace(backup, destination)
             raise
         run(['open', '-a', destination])
+        if not args.keep_build:
+            # 임시 폴더의 앱도 macOS 앱 목록에 올라가 레토가 여러 개로 보임. 직전 설치본만 앱이 아닌 이름으로 남김.
+            shutil.rmtree(app)
+            shutil.rmtree(work / 'module-cache', ignore_errors=True)
+            shutil.rmtree(work / f'Retto {VERSION}', ignore_errors=True)
+            if backup.exists():
+                os.replace(backup, work / 'Retto-before.bak')
     print(f'VERIFIED: {work}', flush=True)
 
 

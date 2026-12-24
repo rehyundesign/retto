@@ -5,7 +5,8 @@ import Compression
 /// Keep lossless compressed pixels and only the most recently drawn decoded frame.
 /// Main-thread callers share a strict budget that includes both retained representations.
 final class DecodedFrameCache {
-    static let angel = DecodedFrameCache(byteLimit: 48 * 1024 * 1024)
+    /// 화면에는 줄인 그림(ScaledFrameCache)을 씀. 원본은 줄일 때 한 번만 필요해 조금만 보관함.
+    static let angel = DecodedFrameCache(byteLimit: 8 * 1024 * 1024)
     private struct Entry {
         let pixels: Data
         let compressed: Bool

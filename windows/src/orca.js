@@ -14,6 +14,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
+const core = require('./core');
 
 const ID = /^[A-Za-z0-9_:.-]{1,128}$/;
 const WATCH_ACTIVE_MS = 2 * 60 * 60 * 1000;
@@ -290,13 +291,23 @@ class ChatStatusReader {
   }
 }
 
+/// 세션 폴더를 담은 워크스페이스들. 깊은 것부터(맥 orcaRevealScript workspacesFor).
+/// 세션이 워크스페이스의 하위 폴더에서 시작했어도 찾는다. 예전에는 경로가 글자까지 같아야만 찾았다.
+function workspacesFor(snapshots, workspacePath, platform = process.platform) {
+  if (!workspacePath) return [];
+  const pathOf = (worktree) => String(worktree || '').split('::').slice(1).join('::');
+  return (snapshots || [])
+    .map((snapshot) => ({ snapshot, root: pathOf(snapshot.worktree) }))
+    .filter(({ root }) => root && core.folderContains(root, workspacePath, platform))
+    .sort((a, b) => core.comparableFolder(b.root, platform).length - core.comparableFolder(a.root, platform).length)
+    .map(({ snapshot }) => snapshot);
+}
+
 /// 그 세션의 탭으로 간다(orcaRevealScript). 결과는 'chat' · 'terminal' · 'workspace' · 'app' · 'unavailable'.
 async function reveal({ sessionId, terminalHandle, workspacePath, agent, codexThreadId }) {
   const resources = runningOrcaResources() || installedOrcaResources();
   const clientPath = runtimeClientPath(resources);
   if (!clientPath) return 'unavailable';
-  const pathOf = (worktree) => String(worktree || '').split('::').slice(1).join('::');
-  const same = (a, b) => process.platform === 'win32' ? String(a).toLowerCase() === String(b).toLowerCase() : a === b;
   try {
     // 터미널 탭. 공개 CLI 의 `orca terminal switch` 가 부르는 요청과 같다.
     if (terminalHandle) {
@@ -320,16 +331,24 @@ async function reveal({ sessionId, terminalHandle, workspacePath, agent, codexTh
       } catch {}
       if (owners.length === 1) chat = owners[0];
     }
-    if (!chat && !sessionId && workspacePath) {
-      const candidates = chats.filter((item) => same(pathOf(item.worktree), workspacePath) && (!agent || item.agent === agent));
+    // 탭 목록에는 지운 워크트리도 남는다. 폴더가 디스크에 있는 것만 워크스페이스 후보로 쓴다.
+    // 워크트리 목록(worktree.list)으로 거르면 폴더만 연 워크스페이스가 빠질 수 있다.
+    const exists = (snapshot) => { try { return fs.existsSync(snapshot.worktree.split('::').slice(1).join('::')); } catch { return true; } };
+    const homes = workspacesFor(snapshots.filter(exists), workspacePath);
+    // ID 없는 채팅은 폴더가 정확히 같은 워크스페이스에서만 고른다. 상위 워크스페이스의 다른 채팅으로 가지 않게.
+    const exactHome = homes.length && core.comparableFolder(homes[0].worktree.split('::').slice(1).join('::')) === core.comparableFolder(workspacePath);
+    if (!chat && !sessionId && exactHome) {
+      const candidates = chats.filter((item) => item.worktree === homes[0].worktree && (!agent || item.agent === agent));
       // 같은 워크스페이스에 같은 종류 채팅이 여럿이면 어느 것인지 모른다. 워크스페이스까지만 연다.
       if (candidates.length === 1) chat = candidates[0];
     }
     if (!chat) {
-      const workspace = snapshots.find((snapshot) => same(pathOf(snapshot.worktree), workspacePath));
-      if (!workspace) return 'app';
-      await callOrca(clientPath, 'worktree.activate', { worktree: `id:${workspace.worktree}`, navigation: 'host' });
-      return 'workspace';
+      // 탭을 닫았거나 못 찾은 세션. 세션 폴더를 담은 워크스페이스까지만 연다. 지운 워크트리도 목록에 남아 있을 수 있어 차례로 연다.
+      for (const home of homes) {
+        const activated = await callOrca(clientPath, 'worktree.activate', { worktree: `id:${home.worktree}`, navigation: 'host' }).then(() => true, () => false);
+        if (activated) return 'workspace';
+      }
+      return 'app';
     }
     const worktree = `id:${chat.worktree}`;
     await callOrca(clientPath, 'worktree.activate', { worktree, navigation: 'host' });
@@ -353,6 +372,7 @@ function openRequest(session) {
 }
 
 module.exports = {
+  workspacesFor,
   ChatStatusReader,
   ThreadIndex,
   applyChatStatus,
