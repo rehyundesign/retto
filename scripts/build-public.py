@@ -19,7 +19,8 @@ CHECKS = ['--transcript-stream-self-test', '--frame-cache-self-test', '--self-te
           '--hana-self-test', '--hana-ground-self-test', '--hana-gaze-self-test',
           '--angel-self-test', '--angel-interactions-state-test', '--howl-state-self-test',
           '--jeanne-state-self-test', '--pichi-self-test', '--chocolat-self-test', '--classic-gaze-self-test',
-          '--self-test-assistant', '--self-test-assistant-keys', '--self-test-assistant-terminal']
+          '--self-test-assistant', '--self-test-assistant-keys', '--self-test-assistant-terminal',
+          '--self-test-assistant-fork']
 
 
 def run(args, **kwargs):

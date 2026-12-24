@@ -220,6 +220,11 @@ final class AssistantToolbox {
 
     private static let refused = "이 작업 폴더의 git 연결이나 설정이 보통과 달라서 git 을 돌리지 않았어요. 터미널에서 직접 확인해 주세요."
 
+    /// 레포에 이 이름의 로컬 브랜치가 있음.
+    func hasBranch(_ name: String, in repo: URL) -> Bool {
+        runGit(repo, ["show-ref", "--verify", "--quiet", "refs/heads/" + name]).0 == 0
+    }
+
     private func runGit(_ folder: URL, _ arguments: [String], limit: Int = 8_000_000) -> (Int32, String, String) {
         guard let fixed = pin(folder) else { return (1, "", Self.refused) }
         return runGitRaw(folder, ["-c", "core.fsmonitor=false"] + arguments, env: fixed, limit: limit)
