@@ -724,15 +724,17 @@ func runSelfTest() -> Int32 {
         && isSeen(updatedAtMs: 100, seenAtMs: 100)
         && !isSeen(updatedAtMs: 300, seenAtMs: 200)
         && !isSeen(updatedAtMs: 100, seenAtMs: nil)
-    // 이름표는 한글 12자 폭에서 접힌다. 폭이 좁은 영문은 12자를 넘어도 잘리지 않아야 한다.
-    let labelFont = NSFont(name: rettoHandwritingFontName, size: 16.5) ?? NSFont.boldSystemFont(ofSize: 16.5)
-    let labelAttributes: [NSAttributedString.Key: Any] = [.font: labelFont]
-    let labelBudgetWidth = (sectionLabelWidthSample as NSString).size(withAttributes: labelAttributes).width
-    func labelWidth(_ text: String) -> CGFloat { (text as NSString).size(withAttributes: labelAttributes).width }
-    let labelOK = sectionLabelWidthSample.count == 12
-        && labelWidth(sectionLabelWidthSample) <= labelBudgetWidth + 0.01
-        && labelWidth("session-title-abc") < labelBudgetWidth
-        && labelWidth("백오피스 조직별 화면 목업 다시 봐줘") > labelBudgetWidth
+    let labelOK = supportedScales.allSatisfy { scale in
+        let layout = petLayout(scale: scale)
+        let chromeScale = layout.chromeScale
+        let tagWidth = petNameTagMaxWidth(ribbon: layout.ribbonRect, scale: chromeScale)
+        let appFont = petFont(.system, size: 16.5 * chromeScale + layout.textDelta, bold: true)
+        let detailFont = petFont(.system, size: 15 * chromeScale + layout.textDelta)
+        let appWidth = ("VS Code" as NSString).size(withAttributes: [.font: appFont]).width
+        let detailWidth = ("\u{2002}fix/login-redirect" as NSString).size(withAttributes: [.font: detailFont]).width
+        return abs(tagWidth - (layout.ribbonRect.width - 74 * chromeScale)) < 0.01
+            && appWidth + detailWidth + 24 * chromeScale <= tagWidth
+    }
     // 세션 폴더 → 창 폴더 접기. 하위 폴더를 그대로 열면 새 창이 생기므로 조상으로 바꿔야 한다.
     let folderFixture = ["/a/planning", "/a/git-rehyundesign", "/a"]
     func deepestAncestor(_ path: String) -> String? {
@@ -922,12 +924,19 @@ func renderPreview(to path: String, skin: PetSkin = .classic, chatFonts: Bool = 
         let body = "그 파란 숫자의 정체를 코드에서 확인하고 맞췄어. Claude Code 확장이 세션 목록 뷰에 붙이는 배지고, 기준 상태는 waiting_input 이야. 권한 요청만이 아니라 턴이 끝나 답을 기다리는 상태까지 포함해."
         var fixture = ["state": petState, "sessionId": "preview", "projectName": "platform-web-next",
                        "displayTitle": "백오피스 조직별 화면 목업 다시 봐줘", "lastAssistantMessage": body]
-        if !chatFonts, let nameTagFixture = nameTagFixtures[petState] {
+        if chatFonts {
+            fixture["client"] = "vscode"
+            fixture["cwd"] = "/preview/fix-login-redirect-when-session-is-restored"
+        } else if let nameTagFixture = nameTagFixtures[petState] {
             fixture.merge(nameTagFixture) { _, preview in preview }
         }
         guard let data = try? JSONSerialization.data(withJSONObject: fixture),
               let payload = try? JSONDecoder().decode(StatePayload.self, from: data) else { continue }
-        view.apply(payload, sessionCount: 3, attentionCount: 2, attentionState: .waiting, isPinned: true)
+        let inputCount = petState == "waiting" ? (chatFonts && index == 3 ? 120 : 2) : 0
+        let attentionCount = petState == "waving" ? 1 : inputCount
+        view.apply(payload, sessionCount: 3, attentionCount: attentionCount,
+                   attentionState: attentionCount > 0 ? payload.petState : nil, attentionSource: payload.source,
+                   inputCount: inputCount, isPinned: true)
         view.setExpandedForPreview(expandedFlags[index])
         view.settleAnimations()
         if skin == .christmas { view.setChristmasTimeForPreview(0.37) }

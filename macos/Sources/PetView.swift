@@ -1342,43 +1342,27 @@ final class RettoView: NSView {
         let alpha = badgeAppearProgress
 
         var rect = attentionBadgeRect(ribbon: ribbon, scale: scale)
-        if inputCount > 0 {
-            let width = 65 * scale
-            rect.origin.x -= width - rect.width
-            rect.size.width = width
-        }
         badgeFrame = rect.insetBy(dx: -2, dy: -2)
         rect = rect.insetBy(dx: rect.width * (1 - visualScale) / 2, dy: rect.height * (1 - visualScale) / 2)
 
-        let ringWidth = chromeStrokeWidth(scale)
-        let ring = NSBezierPath(roundedRect: rect.insetBy(dx: -ringWidth, dy: -ringWidth), xRadius: rect.height / 2, yRadius: rect.height / 2)
-        NSGraphicsContext.saveGraphicsState()
-        let shadow = NSShadow()
-        shadow.shadowColor = NSColor.black.withAlphaComponent(0.18 * alpha)
-        shadow.shadowBlurRadius = 4 * scale
-        shadow.shadowOffset = NSSize(width: 0, height: -1 * scale)
-        shadow.set()
-        NSColor.white.withAlphaComponent(0.96 * alpha).setFill()
-        ring.fill()
-        NSGraphicsContext.restoreGraphicsState()
-
-        let circle = NSBezierPath(roundedRect: rect, xRadius: rect.height / 2, yRadius: rect.height / 2)
+        let circle = NSBezierPath(ovalIn: rect)
         let badgeTone = notificationTone(source: attentionSource, state: attentionState ?? .waving,
                                          fallback: attentionState == .waiting ? toneNeedsYou : toneDone)
-        badgeTone.background.withAlphaComponent(0.97 * alpha).setFill()
+        let colors = petNameTagColors(for: badgeTone)
+        colors.background.withAlphaComponent(0.97 * alpha).setFill()
         circle.fill()
         if isBadgePressed {
             NSColor.black.withAlphaComponent(0.12 * alpha).setFill()
             circle.fill()
         }
 
-        let attributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont(name: "AvenirNext-DemiBold", size: 12 * scale * visualScale) ?? NSFont.boldSystemFont(ofSize: 12 * scale * visualScale),
-            .foregroundColor: badgeTone.text.withAlphaComponent(alpha)
-        ]
         let count = inputCount > 0 ? inputCount : attentionCount
-        let number = count > 99 ? "99+" : "\(count)"
-        let label = inputCount > 0 ? "입력 \(number)" : (count > 9 ? "9+" : number)
+        let label = count > 99 ? "99+" : "\(count)"
+        let fontSize = (count > 99 ? 10.5 : 12) * scale * visualScale
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: NSFont(name: "AvenirNext-DemiBold", size: fontSize) ?? NSFont.boldSystemFont(ofSize: fontSize),
+            .foregroundColor: colors.text.withAlphaComponent(alpha)
+        ]
         let size = label.size(withAttributes: attributes)
         label.draw(at: NSPoint(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2), withAttributes: attributes)
     }
@@ -1416,11 +1400,7 @@ final class RettoView: NSView {
         ]
         let namePadding = 12 * scale
         let nameHeight = 28 * scale
-        // 한글 12자 폭이 상한이다. 영문처럼 좁은 글자는 12자를 넘어도 이 폭까지는 다 보인다.
-        let labelBudget = (sectionLabelWidthSample as NSString).size(withAttributes: nameAttributes).width
-        // 오른쪽 배지와 부딧치지 않는 선까지만 허용한다.
-        let badgeGuard = ribbonRect.width - 14 * scale - ((inputCount > 0 ? 65 : attentionBadgeSide) + 14) * scale - 10 * scale
-        let nameTextBudget = min(labelBudget, max(40 * scale, badgeGuard - namePadding * 2))
+        let nameTextBudget = petNameTagMaxWidth(ribbon: ribbonRect, scale: scale) - namePadding * 2
         let label = petTagLabel(payload) { [weak self] cwd in self?.cachedBranch(cwd) }
         let appName = fittedSingleLine(label.app, maxWidth: nameTextBudget, attributes: nameAttributes)
         let name = NSMutableAttributedString(string: appName as String, attributes: nameAttributes)
@@ -1439,7 +1419,7 @@ final class RettoView: NSView {
         let nameWidth = nameSize.width + namePadding * 2
         // 말풍선 위로 솟되 아래쪽 절반 가까이가 말풍선 안으로 들어가 한 덩어리로 붙어 보이게 한다.
         let nameRect = NSRect(
-            x: ribbonRect.minX + 14 * scale,
+            x: ribbonRect.minX + nameTagSideInset * scale,
             y: ribbonRect.maxY - nameHeight * namePillOverlap,
             width: nameWidth,
             height: nameHeight
