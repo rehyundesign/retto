@@ -25,6 +25,21 @@
 
 import AppKit
 import Foundation
+
+/// 대화 창 설정과 쓰다 만 글. 자체 검사는 완성된 앱으로도 돌아, 실제 설정을 덮지 않게 메모리에만 둠.
+let assistantDefaults: UserDefaults = CommandLine.arguments.contains { $0.hasPrefix("--self-test-assistant") }
+    ? AssistantMemoryDefaults() : .standard
+
+private final class AssistantMemoryDefaults: UserDefaults {
+    private var values: [String: Any] = [:]
+    override func object(forKey name: String) -> Any? { values[name] }
+    override func string(forKey name: String) -> String? { values[name] as? String }
+    override func stringArray(forKey name: String) -> [String]? { values[name] as? [String] }
+    override func double(forKey name: String) -> Double { values[name] as? Double ?? 0 }
+    override func set(_ value: Any?, forKey name: String) { values[name] = value }
+    override func set(_ value: Double, forKey name: String) { values[name] = value }
+    override func removeObject(forKey name: String) { values[name] = nil }
+}
 import Security
 
 enum AssistantEngine: String, Codable, CaseIterable {
@@ -291,16 +306,16 @@ enum AssistantSettings {
     private static func key(_ engine: AssistantEngine) -> String { "assistantAuth.\(engine.rawValue)" }
 
     static func auth(_ engine: AssistantEngine) -> AssistantAuth {
-        AssistantAuth(rawValue: UserDefaults.standard.string(forKey: key(engine)) ?? "") ?? .subscription
+        AssistantAuth(rawValue: assistantDefaults.string(forKey: key(engine)) ?? "") ?? .subscription
     }
 
     static func setAuth(_ auth: AssistantAuth, for engine: AssistantEngine) {
-        UserDefaults.standard.set(auth.rawValue, forKey: key(engine))
+        assistantDefaults.set(auth.rawValue, forKey: key(engine))
     }
 
     static var defaultEngine: AssistantEngine {
-        get { AssistantEngine(rawValue: UserDefaults.standard.string(forKey: "assistantEngine") ?? "") ?? .claude }
-        set { UserDefaults.standard.set(newValue.rawValue, forKey: "assistantEngine") }
+        get { AssistantEngine(rawValue: assistantDefaults.string(forKey: "assistantEngine") ?? "") ?? .claude }
+        set { assistantDefaults.set(newValue.rawValue, forKey: "assistantEngine") }
     }
 }
 

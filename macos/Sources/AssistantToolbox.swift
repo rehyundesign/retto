@@ -5,30 +5,6 @@ import Foundation
 // 사람이 직접 하는 일이라 AI 용 문지기(git, gh 감싸개)는 거치지 않는다. 화면에는 send 로만 알린다.
 // 어느 폴더에서 해도 되는지는 부르는 쪽(AssistantWindow)이 이 대화의 작업 폴더와 내 레포로 정해 넘긴다.
 
-/// UTF-8 조각을 이어 붙여 글자 중간에서 끊긴 바이트는 다음 조각과 합침.
-struct AssistantUTF8Stream {
-    private var pending = Data()
-    mutating func push(_ data: Data) -> String {
-        pending.append(data)
-        for cut in 0...min(3, pending.count) {
-            let end = pending.count - cut
-            if let text = String(data: pending.prefix(end), encoding: .utf8) {
-                pending = Data(pending.suffix(cut))
-                return text
-            }
-        }
-        // 깨진 바이트는 대체 글자로 바꾸고 비움.
-        return flush()
-    }
-
-    /// 남은 바이트를 모두 글자로(깨진 것은 대체 글자).
-    mutating func flush() -> String {
-        let text = String(decoding: pending, as: UTF8.self)
-        pending = Data()
-        return text
-    }
-}
-
 final class AssistantToolbox {
     /// 화면에 보낼 함수 이름과 값. 늘 main 에서 부름.
     var send: (String, Any) -> Void = { _, _ in }
@@ -37,14 +13,12 @@ final class AssistantToolbox {
     private let queue = DispatchQueue(label: "retto.toolbox", qos: .userInitiated, attributes: .concurrent)
     /// 상태, 커밋, 되돌리기는 한 줄로 세움(index.lock 이 겹치지 않게).
     private let gitQueue = DispatchQueue(label: "retto.toolbox.git", qos: .userInitiated)
-    private var terms: [String: Process] = [:]
-    /// 돌고 있는 명령의 입력 통로. 사람이 입력칸에서 보낸 줄을 넘김.
-    private var inputs: [String: FileHandle] = [:]
-    private var cwds: [String: String] = [:]
-    /// 새 대화에서 시작한 명령이 대화 id 를 받은 뒤에도 그 id 로 알리도록 옛 열쇠를 새 열쇠로 이음.
-    private var renamed: [String: String] = [:]
-    /// 한 명령에서 화면으로 보내는 출력 한도. 넘으면 나머지는 버리고 알림.
-    static let outputLimit = 4_000_000
+    /// 대화마다 터미널 하나. 옆 보기나 창을 닫아도 돌고, 레토를 끄면 끝남.
+    private var shells: [String: AssistantShell] = [:]
+    private var ending: [AssistantShell] = []
+    /// 새 대화에서 연 터미널이 대화 id 를 받은 뒤에도 그 id 로 알리도록 옛 열쇠를 새 열쇠로 이음.
+    private var shellKeys: [pid_t: String] = [:]
+    private let shellEnvironment: [String: String]
 
     init(searchPath: String) {
         git = assistantExecutable("git", searchPath: searchPath)
@@ -55,156 +29,82 @@ final class AssistantToolbox {
         env["GIT_TERMINAL_PROMPT"] = "0"
         env["TERM"] = "dumb"
         environment = env
+        // Finder 에서 켠 앱이 받는 것만 넘김. 레토를 띄운 앱(Orca, Claude Code, Codex)의 표시와 토큰이 셸에 안 감.
+        // 나머지는 로그인 셸이 사용자 설정 파일에서 직접 읽음.
+        let keep: Set = ["HOME", "USER", "LOGNAME", "SHELL", "TMPDIR", "SSH_AUTH_SOCK", "LANG", "ZDOTDIR", "__CF_USER_TEXT_ENCODING"]
+        var shell = ProcessInfo.processInfo.environment.filter { keep.contains($0.key) || $0.key.hasPrefix("LC_") }
+        shell["PATH"] = searchPath
+        shell["TERM"] = "xterm-256color"
+        shell["COLORTERM"] = "truecolor"
+        shell["TERM_PROGRAM"] = "Retto"
+        // Finder 에서 켠 앱에는 LANG 이 없어 셸에서 한글이 깨짐.
+        if shell["LANG"] == nil && shell["LC_ALL"] == nil { shell["LANG"] = "ko_KR.UTF-8" }
+        shellEnvironment = shell
         // 입력을 닫은 프로그램에 쓰면 앱이 꺼지지 않게 함(오류로만 받음).
         signal(SIGPIPE, SIG_IGN)
     }
 
     // MARK: 터미널
 
-    func isRunning(_ key: String) -> Bool { terms[key]?.isRunning == true }
+    /// 터미널에서 명령이 돌고 있음(셸이 다음 명령을 기다리는 중이면 false).
+    func isRunning(_ key: String) -> Bool { shells[key]?.isBusy == true }
+    func shellPid(_ key: String) -> pid_t? { shells[key]?.pid }
+    var busyCount: Int { shells.values.filter(\.isBusy).count }
 
-    private func current(_ key: String) -> String { renamed[key] ?? key }
-
-    /// 새 대화가 id 를 받으면 그 대화의 터미널과 폴더 기억을 옮김.
+    /// 새 대화가 id 를 받으면 그 대화의 터미널을 옮김.
     func rekey(from old: String, to new: String) {
-        if let process = terms.removeValue(forKey: old) { terms[new] = process; renamed[old] = new }
-        if let input = inputs.removeValue(forKey: old) { inputs[new] = input }
-        if let folder = cwds.removeValue(forKey: old) { cwds[new] = folder }
+        guard let shell = shells.removeValue(forKey: old) else { return }
+        shells[new] = shell
+        shellKeys[shell.pid] = new
     }
 
-    /// 새 대화 화면을 새로 열 때 전에 쓰던 폴더 기억을 지움.
-    func forget(_ key: String) { if !isRunning(key) { cwds[key] = nil } }
-    func cwd(_ key: String, start: URL) -> String {
-        if let saved = cwds[key], FileManager.default.fileExists(atPath: saved) { return saved }
-        return start.path
+    /// 새 대화 화면을 새로 열 때, 쓰지 않는 터미널은 닫아 다음 새 대화가 처음 폴더에서 시작하게 함.
+    func forget(_ key: String) { if !isRunning(key) { end(key) } }
+
+    /// 터미널을 끝내고 화면에서도 지움(대화를 지울 때도 씀).
+    func end(_ key: String) {
+        guard let shell = shells.removeValue(forKey: key) else { return }
+        shellKeys[shell.pid] = nil
+        shell.end()
+        // 2초 뒤 강제 종료 전에 앱을 꺼도 끝나게 잠시 기억함.
+        ending.append(shell)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in self?.ending.removeAll { $0 === shell } }
+        send("termGone", ["k": key])
     }
 
-    /// 명령 한 줄을 로그인 셸로 실행. 입력은 받지 않음(대화형 프로그램은 안 됨). 끝나면 다음 폴더를 기억.
-    func run(key: String, command: String, start: URL) {
-        guard !isRunning(key) else { return }
-        let folder = cwd(key, start: start)
-        let marker = FileManager.default.temporaryDirectory.appendingPathComponent("retto-cwd-\(UUID().uuidString)")
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/bin/zsh")
-        process.arguments = ["-lc", #"cd -- "$RETTO_START" 2>/dev/null; eval "$RETTO_CMD"; __retto_s=$?; pwd -P > "$RETTO_CWD_FILE" 2>/dev/null; exit $__retto_s"#]
-        var env = environment
-        env["RETTO_START"] = folder
-        env["RETTO_CMD"] = command
-        env["RETTO_CWD_FILE"] = marker.path
-        process.environment = env
-        process.currentDirectoryURL = URL(fileURLWithPath: folder)
-        let input = Pipe()
-        process.standardInput = input
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        process.standardError = pipe
-        var stream = AssistantUTF8Stream()
-        var sent = 0
-        var cut = false
-        // 끝 알림은 출력을 끝까지(EOF) 읽고 프로세스도 끝난 뒤 한 번만 보냄. 둘 다 main 에서 바뀜.
-        var drained = false
-        var exited: (Int32, String?)?
-        var ended = false
-        weak let box = self
-        func deliver(_ text: String) {
-            guard let self = box, !cut, !text.isEmpty else { return }
-            sent += text.utf8.count
-            if sent > Self.outputLimit {
-                cut = true
-                self.send("termOut", ["k": self.current(key), "t": "\n(출력이 너무 길어 나머지는 생략했어요)\n"])
-            } else {
-                self.send("termOut", ["k": self.current(key), "t": text])
-            }
+    func cwd(_ key: String, start: URL) -> String { shells[key]?.folder ?? start.path }
+
+    /// 터미널 탭이 화면에 뜸. 돌고 있는 셸이 있으면 이어 쓰고, 없으면 새로 띄움.
+    func openShell(key: String, start: URL, columns: Int, rows: Int) {
+        if let shell = shells[key], shell.isAlive {
+            // 화면이 새로 떠 앞 글이 없음. 쉬는 셸은 Ctrl+L 로 프롬프트를, 도는 프로그램은 크기 신호로 화면을 다시 그리게 함.
+            shell.screenReset()
+            if shell.isBusy { shell.resize(columns: columns, rows: max(1, rows - 1)) } else if shell.isAtPrompt { shell.write(Data([12])) }
+            shell.resize(columns: columns, rows: rows)
+            return
         }
-        func finish() {
-            guard let self = box, !ended, let exit = exited else { return }
-            ended = true
-            // EOF 전에 끝을 알렸다면(뒤에 띄운 프로그램) 이후 출력도 계속 받음. 터미널 앱과 같은 동작.
-            let now = self.current(key)
-            if let next = exit.1, !next.isEmpty { self.cwds[now] = next }
-            if self.terms[now] === process {
-                self.terms[now] = nil
-                if let handle = self.inputs.removeValue(forKey: now) { try? handle.close() }
-            }
-            if drained { self.renamed[key] = nil }
-            self.send("termEnd", ["k": now, "code": Int(exit.0), "cwd": self.cwds[now] ?? folder])
-        }
-        pipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
-            let data = handle.availableData
-            let text = data.isEmpty ? stream.flush() : stream.push(data)
-            if data.isEmpty { handle.readabilityHandler = nil }
-            DispatchQueue.main.async {
-                guard self != nil else { return }
-                deliver(text)
-                if data.isEmpty { drained = true; if ended { self?.renamed[key] = nil } else { finish() } }
-            }
-        }
-        process.terminationHandler = { [weak self] finished in
-            let code = finished.terminationStatus
-            let next = (try? String(contentsOf: marker, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines)
-            try? FileManager.default.removeItem(at: marker)
-            DispatchQueue.main.async {
-                guard self != nil else { return }
-                exited = (code, next)
-                if drained { finish() }
-            }
-            // 뒤에 띄운 프로그램이 출력을 붙잡고 있으면 EOF 가 오지 않으니 1초 뒤에는 끝을 알림.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { if self != nil { finish() } }
-        }
-        do {
-            try process.run()
-            terms[key] = process
-            // 막히지 않게 씀. 명령이 입력을 읽지 않아 통로가 차면 기다리지 않고 알림.
-            let fd = input.fileHandleForWriting.fileDescriptor
-            _ = fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK)
-            inputs[key] = input.fileHandleForWriting
-            send("termStart", ["k": key, "cwd": folder])
-        } catch {
-            send("termEnd", ["k": key, "code": -1, "cwd": folder, "err": "명령을 시작하지 못했어요"])
-        }
+        var pid: pid_t = 0
+        let shell = AssistantShell(folder: start.path, environment: shellEnvironment, columns: columns, rows: rows, onData: { [weak self] data in
+            guard let self, let key = self.shellKeys[pid] else { return }
+            self.send("termOut", ["k": key, "b": data.base64EncodedString()])
+        }, onExit: { [weak self] code in
+            guard let self, let key = self.shellKeys.removeValue(forKey: pid) else { return }
+            self.shells[key] = nil
+            self.send("termEnd", ["k": key, "code": Int(code)])
+        })
+        guard let shell else { send("termEnd", ["k": key, "code": -1]); return }
+        // 위 두 알림은 main 에서 나중에 오므로 여기서 번호를 넣어도 늦지 않음.
+        pid = shell.pid
+        shells[key] = shell
+        shellKeys[pid] = key
     }
 
-    /// 멈춤: 프로세스 묶음 전체(손자까지)에 Ctrl+C 를 보내고, 1.5초 뒤에도 돌면 끔.
-    /// Process 는 자식을 새 프로세스 묶음으로 띄우고, 비대화형 zsh 는 묶음을 새로 만들지 않음.
-    func stop(key: String) {
-        guard let process = terms[key], process.isRunning else { return }
-        let pid = process.processIdentifier
-        kill(-pid, SIGINT)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-            guard process.isRunning else { return }
-            kill(-pid, SIGTERM)
-        }
-    }
+    func write(_ key: String, _ text: String) { shells[key]?.write(Data(text.utf8)) }
+    func resize(_ key: String, columns: Int, rows: Int) { shells[key]?.resize(columns: columns, rows: rows) }
+    func drew(_ key: String, _ count: Int) { shells[key]?.drew(count) }
 
-    enum InputResult { case sent, closed, full }
-
-    /// 돌고 있는 명령에 한 줄을 보냄(끝에 줄바꿈). 막히지 않음: 통로가 차 있으면 full.
-    @discardableResult
-    func write(key: String, line: String) -> InputResult {
-        guard isRunning(key), let handle = inputs[key] else { return .closed }
-        let bytes = Array((line + "\n").utf8)
-        var done = 0
-        while done < bytes.count {
-            let n = bytes.withUnsafeBufferPointer { Darwin.write(handle.fileDescriptor, $0.baseAddress! + done, bytes.count - done) }
-            if n > 0 { done += n; continue }
-            if n < 0 && errno == EINTR { continue }
-            return n < 0 && errno == EAGAIN ? .full : .closed
-        }
-        return .sent
-    }
-
-    /// 입력 끝(Ctrl+D). 입력을 끝까지 읽는 프로그램이 마무리하게 함.
-    func endInput(key: String) {
-        guard let handle = inputs.removeValue(forKey: key) else { return }
-        try? handle.close()
-    }
-
-    func stopAll() { terms.keys.forEach { stop(key: $0) } }
-
-    /// 앱을 끌 때: 기다리지 않고 묶음 전체를 바로 끔.
-    func killAll() {
-        for process in terms.values where process.isRunning { kill(-process.processIdentifier, SIGTERM) }
-    }
+    /// 앱을 끌 때 모든 터미널을 끝냄.
+    func killAll() { AssistantShell.endNow(Array(shells.values) + ending) }
 
     /// 터미널 명령 버튼: 폴더의 package.json, Makefile, Package.swift, Cargo.toml, go.mod, scripts/*.sh 에서 자주 쓰는 명령.
     /// 누르면 입력칸에 넣기만 함(바로 실행하지 않음). l 은 버튼 글, c 는 명령.

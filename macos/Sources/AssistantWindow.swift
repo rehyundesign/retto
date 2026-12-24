@@ -72,30 +72,30 @@ enum AssistantPrefs {
         "listRows": ["one", "two"], "listHide": ["on", "off"],
     ]
     static func get(_ key: String) -> String {
-        var value = UserDefaults.standard.string(forKey: "assistantPref.\(key)") ?? ""
+        var value = assistantDefaults.string(forKey: "assistantPref.\(key)") ?? ""
         // 예전 저장값: 작업 줄은 open/closed 였음.
         if key == "tasks" { value = ["open": "on", "closed": "off"][value] ?? value }
         return choices[key]?.contains(value) == true ? value : defaults[key] ?? ""
     }
     static func set(_ key: String, _ value: String) {
         guard choices[key]?.contains(value) == true else { return }
-        UserDefaults.standard.set(value, forKey: "assistantPref.\(key)")
+        assistantDefaults.set(value, forKey: "assistantPref.\(key)")
     }
     static func on(_ key: String) -> Bool { get(key) == "on" }
     /// 왼쪽 목록 폭(시안 px). 200~400px, 배율 0.75 로 150~300pt.
     static var sideWidth: CGFloat {
-        get { let v = UserDefaults.standard.double(forKey: "assistantPref.sideWidth"); return v > 0 ? min(400, max(200, CGFloat(v))) : 245 }
-        set { UserDefaults.standard.set(Double(min(400, max(200, newValue))), forKey: "assistantPref.sideWidth") }
+        get { let v = assistantDefaults.double(forKey: "assistantPref.sideWidth"); return v > 0 ? min(400, max(200, CGFloat(v))) : 245 }
+        set { assistantDefaults.set(Double(min(400, max(200, newValue))), forKey: "assistantPref.sideWidth") }
     }
     /// 내 지시문. AI 지시문 끝에 붙임. 4000자까지.
     static var instructions: String {
-        get { UserDefaults.standard.string(forKey: "assistantPref.instructions") ?? "" }
-        set { UserDefaults.standard.set(String(newValue.prefix(4000)), forKey: "assistantPref.instructions") }
+        get { assistantDefaults.string(forKey: "assistantPref.instructions") ?? "" }
+        set { assistantDefaults.set(String(newValue.prefix(4000)), forKey: "assistantPref.instructions") }
     }
     /// 레포를 더 찾을 폴더(절대 경로).
     static var repoRoots: [String] {
-        get { UserDefaults.standard.stringArray(forKey: "assistantPref.repoRoots") ?? [] }
-        set { UserDefaults.standard.set(newValue, forKey: "assistantPref.repoRoots") }
+        get { assistantDefaults.stringArray(forKey: "assistantPref.repoRoots") ?? [] }
+        set { assistantDefaults.set(newValue, forKey: "assistantPref.repoRoots") }
     }
     static var instructionOptions: AssistantInstructionOptions {
         var options = AssistantInstructionOptions()
@@ -112,14 +112,14 @@ enum AssistantPrefs {
 /// 엔진별로 마지막에 고른 모델과 노력 수준. 새 대화가 이 값으로 시작한다.
 private enum AssistantModelDefaults {
     static func model(_ engine: AssistantEngine) -> String? {
-        UserDefaults.standard.string(forKey: "assistantModel.\(engine.rawValue)")
+        assistantDefaults.string(forKey: "assistantModel.\(engine.rawValue)")
     }
     static func effort(_ engine: AssistantEngine) -> String? {
-        UserDefaults.standard.string(forKey: "assistantEffort.\(engine.rawValue)")
+        assistantDefaults.string(forKey: "assistantEffort.\(engine.rawValue)")
     }
     static func set(model: String?, effort: String?, for engine: AssistantEngine) {
-        UserDefaults.standard.set(model, forKey: "assistantModel.\(engine.rawValue)")
-        UserDefaults.standard.set(effort, forKey: "assistantEffort.\(engine.rawValue)")
+        assistantDefaults.set(model, forKey: "assistantModel.\(engine.rawValue)")
+        assistantDefaults.set(effort, forKey: "assistantEffort.\(engine.rawValue)")
     }
 }
 
@@ -874,6 +874,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         return box
     }()
     private var closeAsking = false
+    private var quitProbing = false
     private var quitAsking = false
     /// 화면에 확인 창이 떠 있음. 떠 있는 동안 메뉴 단축키를 막음.
     private var dialogOpen = false
@@ -931,7 +932,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
     private var seenFail: Set<String> = []
     private var flagsMonitor: Any?
     /// 팻말에서 고른 레포. nil 이면 전체, "" 이면 레포 없는 대화.
-    private var listScope: String? = UserDefaults.standard.string(forKey: "assistantPref.listScope")
+    private var listScope: String? = assistantDefaults.string(forKey: "assistantPref.listScope")
     private var cardMaxWidth: NSLayoutConstraint!
 
     private var conversations: [AssistantConversation] = []
@@ -1042,7 +1043,6 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
 
     func windowWillClose(_ notification: Notification) {
         usagePanel.close()
-        toolbox.stopAll()
         timeTimer?.invalidate()
         timeTimer = nil
     }
@@ -1570,7 +1570,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
             tell("직접 골라야 하는 파일이 있어요", "고치는 사이에 레토가 바꾼 파일은 옆 보기 알림 줄에서 어느 글을 남길지 골라 주세요. 나머지는 저장했어요.")
         case "asking":
             if !window.isVisible { window.makeKeyAndOrderFront(nil) }
-        case "term", "termStop", "termIn", "termEof", "termInfo", "git", "gitCommit", "gitDiscard", "files", "grep":
+        case "termLib", "termOpen", "termIn", "termType", "termSize", "termDrew", "termInfo", "git", "gitCommit", "gitDiscard", "files", "grep":
             receiveTool(action, message)
         case "answer":
             guard let id = message["id"] as? String, let handler = askHandlers.removeValue(forKey: id) else { return }
@@ -1786,6 +1786,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         let old = oldConversations(days: days)
         guard !old.isEmpty else { return }
         for item in old {
+            toolbox.end(item.id)
             store.delete(item)
             unread.remove(item.id)
         }
@@ -1938,13 +1939,13 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
 
     @objc private func setScope(_ sender: NSMenuItem) {
         listScope = (sender.representedObject as? [String])?.first
-        UserDefaults.standard.set(listScope, forKey: "assistantPref.listScope")
+        assistantDefaults.set(listScope, forKey: "assistantPref.listScope")
         pushList()
     }
 
     @objc private func scopeAll() {
         listScope = nil
-        UserDefaults.standard.removeObject(forKey: "assistantPref.listScope")
+        assistantDefaults.removeObject(forKey: "assistantPref.listScope")
         pushList()
     }
 
@@ -2233,17 +2234,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
             usagePanel.close()
             window.orderOut(nil)
         case "quit":
-            guard !isAnswering, queue.isEmpty else {
-                window.makeKeyAndOrderFront(nil)
-                ask(isAnswering ? "답하는 중인데 레토를 끌까요?" : "보내지 않은 말이 있는데 레토를 끌까요?",
-                    [isAnswering ? "지금 끄면 돌고 있는 답이 멈춰요." : "", queue.isEmpty ? "" : "대기 중인 말 \(queue.count)개는 사라져요."]
-                        .filter { !$0.isEmpty }.joined(separator: " "), [("끄기", "lose"), ("취소", "")]) { [weak self] n in
-                    // 그 사이 다른 길로 종료가 시작돼 저장을 묻는 중이면 또 부르지 않음.
-                    if n == 0, self?.quitAsking == false { NSApp.terminate(nil) }
-                }
-                return
-            }
-            NSApp.terminate(nil)
+            requestQuit()
         default:
             // 입력칸은 웹 화면 밖에 있어, 지금 글을 쓰는 곳이 대화인지 옆 보기인지 함께 알림.
             let typing = window.firstResponder === input
@@ -2254,6 +2245,40 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
                 if error != nil, name == "close" { self?.window.performClose(nil) }
             }
         }
+    }
+
+    /// ⌘Q 와 발바닥 메뉴의 "레토 종료". 답, 대기 중인 말, 터미널 명령이 있으면 물음. 화면이 못 물을 때는 바로 끔.
+    func requestQuit() {
+        guard !quitProbing else { return }
+        let busy = toolbox.busyCount
+        guard pageReady, isAnswering || !queue.isEmpty || busy > 0 else { NSApp.terminate(nil); return }
+        let title = isAnswering ? "답하는 중인데 레토를 끌까요?" : queue.isEmpty ? "터미널에서 명령이 도는데 레토를 끌까요?" : "보내지 않은 말이 있는데 레토를 끌까요?"
+        let text = [isAnswering ? "지금 끄면 돌고 있는 답이 멈춰요." : "", queue.isEmpty ? "" : "대기 중인 말 \(queue.count)개는 사라져요.",
+                    busy == 0 ? "" : "터미널에서 도는 명령 \(busy)개도 끝나요."].filter { !$0.isEmpty }.joined(separator: " ")
+        // 확인 창은 웹 화면이 그림. 웹이 멈춰 있으면 안 보이는 창 때문에 못 끄게 되므로 먼저 대답하는지 봄.
+        quitProbing = true
+        let answer: (Bool) -> Void = { [weak self] alive in
+            guard let self, self.quitProbing else { return }
+            self.quitProbing = false
+            NSApp.activate(ignoringOtherApps: true)
+            guard alive else {
+                let alert = NSAlert()
+                alert.messageText = title
+                alert.informativeText = text
+                alert.addButton(withTitle: "취소")
+                alert.addButton(withTitle: "끄기")
+                if alert.runModal() == .alertSecondButtonReturn { NSApp.terminate(nil) }
+                return
+            }
+            guard !self.isAsking else { return }
+            self.window.makeKeyAndOrderFront(nil)
+            self.ask(title, text, [("끄기", "lose"), ("취소", "")]) { [weak self] n in
+                // 그 사이 다른 길로 종료가 시작돼 저장을 묻는 중이면 또 부르지 않음.
+                if n == 0, self?.quitAsking == false { NSApp.terminate(nil) }
+            }
+        }
+        web.evaluateJavaScript("1") { _, error in answer(error == nil) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { answer(false) }
     }
 
     @objc private func copyCurrentMarkdown() {
@@ -2288,21 +2313,32 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
 
     private func receiveTool(_ kind: String, _ message: [String: Any]) {
         switch kind {
-        case "term":
-            guard let command = message["cmd"] as? String, !command.trimmingCharacters(in: .whitespaces).isEmpty, command.count < 20_000 else { return }
-            toolbox.run(key: toolKey, command: command, start: toolStart)
-        case "termStop": toolbox.stop(key: toolKey)
+        case "termLib":
+            guard let script = assistantTerminalScript() else { callPage("termReady", false); return }
+            web.evaluateJavaScript(script)
+        case "termOpen":
+            // 화면이 말하는 대화가 지금 대화일 때만 띄움(옮기는 사이 늦게 온 요청).
+            guard let columns = message["c"] as? Int, let rows = message["r"] as? Int else { return }
+            // 버렸다고 알려야 화면이 그 대화의 터미널을 다시 열 수 있음.
+            guard let key = message["k"] as? String, key == toolKey else { callPage("termRefused", ["k": message["k"] as? String ?? ""]); return }
+            toolbox.openShell(key: toolKey, start: toolStart, columns: columns, rows: rows)
         case "termIn":
-            guard let line = message["t"] as? String, line.count < 20_000 else { return }
-            switch toolbox.write(key: toolKey, line: line) {
-            case .sent: break
-            case .closed: callPage("termOut", ["k": toolKey, "t": "(입력을 받지 않는 상태예요)\n"])
-            case .full: callPage("termOut", ["k": toolKey, "t": "(명령이 입력을 읽지 않고 있어서 보내지 못했어요. 일부만 갔을 수 있어요)\n"])
-            }
-        case "termEof": toolbox.endInput(key: toolKey)
+            guard let key = message["k"] as? String, let text = message["d"] as? String else { return }
+            toolbox.write(key, text)
+        case "termType":
+            // 명령 단추: 셸이 기다릴 때만 넣음. vim 같은 프로그램에 글자가 들어가지 않게 함.
+            guard let key = message["k"] as? String, let text = message["d"] as? String else { return }
+            if toolbox.isRunning(key) { callPage("termBusy", ["k": key]); return }
+            toolbox.write(key, text.components(separatedBy: .controlCharacters).joined(separator: " "))
+        case "termSize":
+            guard let key = message["k"] as? String, let columns = message["c"] as? Int, let rows = message["r"] as? Int else { return }
+            toolbox.resize(key, columns: columns, rows: rows)
+        case "termDrew":
+            guard let key = message["k"] as? String, let count = message["n"] as? Int else { return }
+            toolbox.drew(key, count)
         case "termInfo":
             let folder = toolbox.cwd(toolKey, start: toolStart)
-            callPage("termInfo", ["k": toolKey, "cwd": folder, "run": toolbox.isRunning(toolKey),
+            callPage("termInfo", ["k": toolKey, "cwd": folder,
                                   "tasks": AssistantToolbox.tasks(in: URL(fileURLWithPath: folder))])
         case "git": toolbox.status(key: toolKey, roots: toolWorktrees)
         case "gitCommit":
@@ -2750,7 +2786,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         guard !isRunning(target.id) else { NSSound.beep(); return }
         // 이어서 보낼 말이나 쓰던 글이 있으면 사라진다고 알리고 물음.
         let waiting = queueIndices(id).count
-        let draft = UserDefaults.standard.string(forKey: draftKeyPrefix + id) ?? (id == current?.id ? input.string : "")
+        let draft = assistantDefaults.string(forKey: draftKeyPrefix + id) ?? (id == current?.id ? input.string : "")
         if waiting > 0 || !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             var lines: [String] = []
             if waiting > 0 { lines.append("이어서 보낼 말 \(waiting)개") }
@@ -2768,7 +2804,8 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         let id = target.id
         guard !isRunning(id) else { NSSound.beep(); return }
         queue.removeAll { $0.conversationId == id }
-        UserDefaults.standard.removeObject(forKey: draftKeyPrefix + id)
+        assistantDefaults.removeObject(forKey: draftKeyPrefix + id)
+        toolbox.end(target.id)
         store.delete(target)
         unread.remove(id)
         if target.id == current?.id { current = nil }
@@ -3853,12 +3890,12 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
 
     private func saveDraft() {
         let text = input.string
-        if text.isEmpty { UserDefaults.standard.removeObject(forKey: draftKey) }
-        else { UserDefaults.standard.set(text, forKey: draftKey) }
+        if text.isEmpty { assistantDefaults.removeObject(forKey: draftKey) }
+        else { assistantDefaults.set(text, forKey: draftKey) }
     }
 
     private func restoreDraft() {
-        input.string = UserDefaults.standard.string(forKey: draftKey) ?? ""
+        input.string = assistantDefaults.string(forKey: draftKey) ?? ""
         inputChanged()
         updateCompletion()
     }
@@ -3985,7 +4022,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
 
     /// 입력칸, 첨부, 초안 비우기.
     private func clearComposer() {
-        UserDefaults.standard.removeObject(forKey: draftKey)
+        assistantDefaults.removeObject(forKey: draftKey)
         pending = []
         rebuildAttachRow()
         input.string = ""
@@ -4479,6 +4516,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         window.setFrameAutosaveName("")
         window.setContentSize(size)
         // 웹 화면은 보이는 창에서만 그려져서, 화면 밖 구석에 거의 투명하게 띄운다.
+        keepDrawing()
         window.alphaValue = 0.01
         window.setFrameOrigin(NSPoint(x: -size.width + 40, y: 0))
         window.orderFrontRegardless()
@@ -4586,11 +4624,18 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
             callPage("tool", name)
             spin(until: { false }, timeout: 0.6)
             if name == "term", let at = arguments.firstIndex(of: "--term-cmd"), at + 1 < arguments.count {
-                let command = arguments[at + 1].replacingOccurrences(of: "'", with: "\\'")
-                web.evaluateJavaScript("(()=>{const x=document.getElementById('tcmd');x.value='\(command)';document.getElementById('tin').requestSubmit()})()")
+                // 사람마다 셸 설정이 달라 뜨는 데 몇 초 걸리기도 함. 첫 글이 나올 때까지 기다림.
+                var told = false, asking = false
+                spin(until: {
+                    if !asking {
+                        asking = true
+                        self.web.evaluateJavaScript("!!(R.term()&&R.term().buffer.active.getLine(0).translateToString(true))") { value, _ in told = value as? Bool ?? false; asking = false }
+                    }
+                    return told
+                }, timeout: 12)
                 spin(until: { false }, timeout: 0.5)
-                spin(until: { !self.toolbox.isRunning(self.toolKey) }, timeout: 10)
-                spin(until: { false }, timeout: 0.5)
+                toolbox.write(toolKey, arguments[at + 1] + "\r")
+                spin(until: { false }, timeout: 2.5)
             }
             if name == "find" {
                 web.evaluateJavaScript("(()=>{document.getElementById('fqi').value='세션';document.getElementById('fq').requestSubmit()})()")
@@ -4668,7 +4713,8 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
 }
 
 /// `--self-test-assistant-keys`: 실제 메뉴에 키를 보내 대화 창 단축키가 먹는지 확인함. 창은 투명하게 띄움.
-func runAssistantShortcutSelfTest() -> Int32 {
+/// `--self-test-assistant-terminal` 은 터미널 탭을 확인함. 사람마다 다른 셸 설정은 빼고 띄움.
+func runAssistantShortcutSelfTest(terminal: Bool = false) -> Int32 {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("retto-assistant-keys-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: root) }
     let store = AssistantStore(root: root)
@@ -4676,6 +4722,11 @@ func runAssistantShortcutSelfTest() -> Int32 {
         var item = store.create(engine: .claude)
         item.title = title
         store.save(item)
+    }
+    if terminal {
+        setenv("ZDOTDIR", root.path, 1)
+        setenv("SHELL", "/bin/zsh", 1)
+        return AssistantWindow(store: store).checkTerminal()
     }
     return AssistantWindow(store: store).checkShortcuts()
 }
@@ -4800,6 +4851,148 @@ private func previewRettoSettingsItems() -> [NSMenuItem] {
 }
 
 extension AssistantWindow {
+    /// 검사와 미리보기 전용. 창이 가려지거나 화면이 잠겨도 웹 화면이 그리기를 쉬지 않게 함.
+    private func keepDrawing() {
+        let selector = NSSelectorFromString("_setWindowOcclusionDetectionEnabled:")
+        guard let method = web.method(for: selector), web.responds(to: selector) else { return }
+        typealias Setter = @convention(c) (AnyObject, Selector, Bool) -> Void
+        unsafeBitCast(method, to: Setter.self)(web, selector, false)
+    }
+
+    /// 터미널 탭에서 진짜 셸을 띄워 글쇠, 화면 전체 프로그램, 한글, 많은 출력, 끝내기를 확인함.
+    fileprivate func checkTerminal() -> Int32 {
+        var failed: [String] = []
+        func wait(_ seconds: TimeInterval, until done: () -> Bool = { false }) {
+            let end = Date().addingTimeInterval(seconds)
+            while !done(), Date() < end { RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.02)) }
+        }
+        func js(_ code: String) -> String {
+            var out: String?
+            web.evaluateJavaScript("String(\(code))") { value, error in out = value as? String ?? "오류: \(error?.localizedDescription ?? "")" }
+            wait(5, until: { out != nil })
+            return out ?? "시간 초과"
+        }
+        func check(_ name: String, _ ok: Bool) {
+            guard !ok else { return }
+            failed.append(name)
+            FileHandle.standardError.write(Data("실패: \(name)\n창 \(window.frame.size) 셸 \(String(describing: toolbox.shellPid(toolKey))) 키 \(toolKey)\n\(screen().suffix(600))\n----\n".utf8))
+        }
+        /// 사람이 친 것처럼 화면 쪽에서 넣음.
+        func type(_ text: String) {
+            guard let data = try? JSONSerialization.data(withJSONObject: text, options: .fragmentsAllowed), let quoted = String(data: data, encoding: .utf8) else { return }
+            _ = js("(R.term().input(\(quoted)),1)")
+        }
+        func screen() -> String {
+            js("(()=>{const b=R.term().buffer.active,o=[];for(let i=0;i<b.length;i++)o.push(b.getLine(i).translateToString(true));return o.join('\\n')})()")
+        }
+        func see(_ text: String, _ seconds: TimeInterval = 6) -> Bool {
+            let end = Date().addingTimeInterval(seconds)
+            while Date() < end { if screen().contains(text) { return true }; wait(0.1) }
+            return false
+        }
+        let work = store.root.appendingPathComponent("work dir")
+        try? FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
+        try? "hello:\n\techo hi\n".write(to: work.appendingPathComponent("Makefile"), atomically: true, encoding: .utf8)
+        keepDrawing()
+        window.alphaValue = 0.02
+        window.setFrameAutosaveName("")
+        window.setContentSize(NSSize(width: 1000, height: 700))
+        window.ignoresMouseEvents = true
+        window.orderFront(nil)
+        wait(15, until: { pageReady }); wait(0.3)
+        callPage("tool", "term")
+        wait(8, until: { js("!!(R.term&&R.term()&&R.term().cols)") == "true" })
+        type("echo 시작$((1+1))\r")
+        check("명령과 한글", see("시작2"))
+        check("쉴 때는 바쁘지 않음", !toolbox.isRunning(toolKey))
+        type("cd '\(work.path)' && [ -t 0 ] && echo tty$((2+3))\r")
+        check("진짜 터미널", see("tty5"))
+        check("cd 한 폴더", URL(fileURLWithPath: toolbox.cwd(toolKey, start: toolStart)).lastPathComponent == "work dir")
+        wait(0.8)
+        check("cd 뒤 명령 단추", js("(document.querySelector('[data-tk]')||{}).textContent").contains("make"))
+        type("clear; stty size | tr ' ' x\r")
+        let size = js("R.term().rows+'x'+R.term().cols")
+        check("크기 \(size)", see(size))
+        window.setContentSize(NSSize(width: 1240, height: 560)); wait(0.6)
+        let wide = js("R.term().rows+'x'+R.term().cols")
+        type("clear; stty size | tr ' ' x\r")
+        check("창 크기를 바꾸면 따라감 \(size) \(wide)", wide != size && see(wide))
+        type("read -s 'x?비밀: '; echo; echo 길이${#x}\r")
+        check("입력 기다림", see("비밀: "))
+        type("abcd\r")
+        check("비밀 입력은 화면에 안 보임", see("길이4") && !screen().contains("abcd"))
+        type("sleep 30\r"); wait(0.5)
+        check("도는 중", toolbox.isRunning(toolKey) && toolbox.busyCount == 1)
+        _ = js("(document.querySelector('[data-tk]')||{click(){}}).click()"); wait(0.3)
+        check("도는 중에는 명령 단추를 막음", js("(document.querySelector('.tnote')||{}).textContent").contains("끝난 다음"))
+        type("\u{3}"); wait(0.5)
+        check("Ctrl+C", !toolbox.isRunning(toolKey))
+        let file = store.root.appendingPathComponent("vim.txt")
+        type("vim -u NONE -N '\(file.path)'\r"); wait(1.2)
+        check("vim 은 화면 전체", js("R.term().buffer.active.type") == "alternate")
+        type("i한글 vim\u{1b}:wq\r"); wait(0.8)
+        check("vim 저장", (try? String(contentsOf: file, encoding: .utf8)) == "한글 vim\n")
+        check("vim 뒤 원래 화면", js("R.term().buffer.active.type") == "normal")
+        // 많은 출력: 끝까지 오고, 그동안 앱이 멈추지 않음.
+        var worst: TimeInterval = 0, last = Date()
+        let ticker = Timer.scheduledTimer(withTimeInterval: 0.02, repeats: true) { _ in worst = max(worst, Date().timeIntervalSince(last)); last = Date() }
+        type("seq 1 400000 | tail -c 2500000; echo 다나옴$((3+4))\r")
+        check("많은 출력", see("다나옴7", 25))
+        ticker.invalidate()
+        check("많은 출력 중 앱 멈춤 \(String(format: "%.2f", worst))초", worst < 0.7)
+        _ = js("(R.findBar(true,'pane'),document.getElementById('fbq').value='399999',document.getElementById('fbq').dispatchEvent(new Event('input')),1)"); wait(0.6)
+        check("출력에서 찾기", js("document.getElementById('fbn').textContent") == "1/1")
+        _ = js("(R.findBar(false),1)")
+        // 탭을 닫았다 열어도 셸과 화면 글이 남음.
+        let pidBefore = toolbox.shellPid(toolKey)
+        _ = js("(R.key({n:'close'}),1)"); wait(0.3)
+        callPage("tool", "term"); wait(0.4)
+        check("다시 열어도 같은 셸", pidBefore != nil && toolbox.shellPid(toolKey) == pidBefore && screen().contains("다나옴7"))
+        // 웹 화면이 다시 뜨면 같은 셸을 이어 쓰고 프롬프트를 다시 그림.
+        webViewWebContentProcessDidTerminate(web); pageReady = false
+        wait(15, until: { pageReady }); wait(0.5)
+        callPage("tool", "term")
+        check("화면이 다시 떠도 이어 씀", see("work dir") && toolbox.shellPid(toolKey) == pidBefore)
+        type("read -s y; echo 글자${#y}\r"); wait(0.5); type("ab"); wait(0.2)
+        webViewWebContentProcessDidTerminate(web); pageReady = false
+        wait(15, until: { pageReady }); wait(0.5)
+        callPage("tool", "term"); wait(1.2); type("cd\r")
+        check("입력받는 중에 화면이 다시 떠도 글이 안 섞임", see("글자4"))
+        // 읽지 않는 명령에 길게 붙여 넣어도 Ctrl+C 가 먹음.
+        type("sleep 20\r"); wait(0.6)
+        type(String(repeating: "가나다라 ", count: 1500)); wait(0.3); type("\u{3}"); wait(0.8)
+        check("길게 붙여 넣은 뒤 Ctrl+C", !toolbox.isRunning(toolKey))
+        type("env | cut -d= -f1 | grep -E 'CLAUDE|CODEX|ORCA|ANTHROPIC|TOKEN' | wc -l | tr -d ' ' | sed 's/^/남은것/'\r")
+        check("띄운 앱의 환경 변수는 안 넘어감", see("남은것0"))
+        // 열자마자 다른 대화로 옮겨 요청이 버려져도 돌아오면 다시 열림.
+        if let here = current, let other = store.list().first(where: { $0.id != here.id }) {
+            select(other); wait(0.4)
+            callPage("tool", "term"); select(here); wait(0.8); select(other); wait(0.8)
+            callPage("tool", "term")
+            wait(5, until: { toolbox.shellPid(other.id) != nil })
+            check("버려진 열기 요청 뒤 다시 열림", toolbox.shellPid(other.id) != nil)
+            let marker = "7\(getpid())"
+            toolbox.write(other.id, "trap '' HUP; true | sh -c 'trap \"\" HUP; sleep \(marker); :'\r"); wait(0.8)
+            check("파이프 명령이 돎", toolbox.isRunning(other.id))
+            let stubborn = toolbox.shellPid(other.id)
+            toolbox.end(other.id); wait(2.8)
+            check("HUP 을 무시해도 끝남", stubborn.map { kill($0, 0) != 0 } == true)
+            let left = Process(); left.executableURL = URL(fileURLWithPath: "/usr/bin/pgrep"); left.arguments = ["-f", "sleep \(marker)"]
+            left.standardOutput = FileHandle.nullDevice
+            try? left.run(); left.waitUntilExit()
+            check("파이프로 이은 명령도 끝남", left.terminationStatus == 1)
+            select(here); wait(0.4)
+        } else { failed.append("둘째 대화 없음") }
+        // 새 대화가 id 를 받으면 터미널이 따라감.
+        let old = toolKey
+        toolbox.rekey(from: old, to: "moved"); toolbox.write("moved", "exit 3\r"); wait(0.8)
+        check("옮긴 터미널도 끝남", toolbox.shellPid("moved") == nil && pidBefore.map { kill($0, 0) != 0 } == true)
+        toolbox.killAll()
+        let data = try? JSONSerialization.data(withJSONObject: ["ok": failed.isEmpty, "failed": failed] as [String: Any], options: .withoutEscapingSlashes)
+        print(data.flatMap { String(data: $0, encoding: .utf8) } ?? "")
+        return failed.isEmpty ? 0 : 1
+    }
+
     fileprivate func checkShortcuts() -> Int32 {
         var failed: [String] = []
         func wait(_ seconds: TimeInterval, until done: () -> Bool = { false }) {
@@ -4825,6 +5018,7 @@ extension AssistantWindow {
         let on = "(document.querySelector('.ptab.on [data-tab]')||{title:''}).title"
 
         window.alphaValue = 0
+        window.setFrameAutosaveName("")
         window.ignoresMouseEvents = true
         window.orderFront(nil)
         installEditMenuIfNeeded()

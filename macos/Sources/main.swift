@@ -171,6 +171,13 @@ if CommandLine.arguments.contains("--self-test-assistant-keys") {
     exit(runAssistantShortcutSelfTest())
 }
 
+if CommandLine.arguments.contains("--self-test-assistant-terminal") {
+    let app = NSApplication.shared
+    app.setActivationPolicy(.accessory)
+    app.finishLaunching()
+    exit(runAssistantShortcutSelfTest(terminal: true))
+}
+
 if CommandLine.arguments.contains("--self-test-assistant") {
     exit(runAssistantSelfTest())
 }
