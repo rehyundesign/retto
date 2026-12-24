@@ -12,7 +12,10 @@ final class AssistantToolbox {
     private let environment: [String: String]
     private let queue = DispatchQueue(label: "retto.toolbox", qos: .userInitiated, attributes: .concurrent)
     /// 상태, 커밋, 되돌리기는 한 줄로 세움(index.lock 이 겹치지 않게).
-    private let gitQueue = DispatchQueue(label: "retto.toolbox.git", qos: .userInitiated)
+    let gitQueue = DispatchQueue(label: "retto.toolbox.git", qos: .userInitiated)
+    /// GitHub 읽기는 느려서 git 과 따로 세움.
+    let prQueue = DispatchQueue(label: "retto.toolbox.pr", qos: .utility)
+    private let gh: URL?
     /// 대화마다 터미널 하나. 옆 보기나 창을 닫아도 돌고, 레토를 끄면 끝남.
     private var shells: [String: AssistantShell] = [:]
     private var ending: [AssistantShell] = []
@@ -22,6 +25,7 @@ final class AssistantToolbox {
 
     init(searchPath: String) {
         git = assistantExecutable("git", searchPath: searchPath)
+        gh = assistantExecutable("gh", searchPath: searchPath)
         var env = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("GIT_") }
         env["PATH"] = searchPath
         env["PAGER"] = "cat"
@@ -225,9 +229,29 @@ final class AssistantToolbox {
         runGit(repo, ["show-ref", "--verify", "--quiet", "refs/heads/" + name]).0 == 0
     }
 
-    private func runGit(_ folder: URL, _ arguments: [String], limit: Int = 8_000_000, input: Data? = nil) -> (Int32, String, String) {
+    /// 훅은 끔. 레포가 .githooks 처럼 작업 폴더 안의 훅을 쓰면 AI 가 만든 훅이 샌드박스 밖에서 돌기 때문. 사람이 누른 커밋만 hooks 로 켬.
+    func runGit(_ folder: URL, _ arguments: [String], extra: [String: String] = [:], hooks: Bool = false, limit: Int = 8_000_000, input: Data? = nil) -> (Int32, String, String) {
         guard let fixed = pin(folder) else { return (1, "", Self.refused) }
-        return runGitRaw(folder, ["-c", "core.fsmonitor=false"] + arguments, env: fixed, limit: limit, input: input)
+        return runGitRaw(folder, ["-c", "core.fsmonitor=false"] + (hooks ? [] : ["-c", "core.hooksPath=/dev/null"]) + arguments, env: fixed.merging(extra) { _, new in new }, limit: limit, input: input)
+    }
+
+    /// GitHub 읽기. 레포는 인자로만 정하므로 폴더는 홈에서 돌림. 30초가 넘으면 그만둠.
+    func runGh(_ arguments: [String]) -> (Int32, Data) {
+        guard let gh else { return (127, Data()) }
+        let process = Process()
+        process.executableURL = gh
+        process.arguments = arguments
+        process.currentDirectoryURL = FileManager.default.homeDirectoryForCurrentUser
+        process.environment = environment.merging(["GH_PROMPT_DISABLED": "1", "NO_COLOR": "1"]) { _, new in new }
+        process.standardInput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        let out = Pipe()
+        process.standardOutput = out
+        guard (try? process.run()) != nil else { return (1, Data()) }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 30) { if process.isRunning { process.terminate() } }
+        let data = out.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        return (process.terminationStatus, data)
     }
 
     private func runGitRaw(_ folder: URL, _ arguments: [String], env extra: [String: String], limit: Int = 8_000_000, input: Data? = nil) -> (Int32, String, String) {
@@ -237,7 +261,7 @@ final class AssistantToolbox {
         process.arguments = ["-C", folder.path] + arguments
         // 경로 인자를 글자 그대로 읽게 함. 없으면 "app/[id]" 가 "app/i" 까지 맞음.
         var env = environment.merging(extra) { _, new in new }
-        env["GIT_LITERAL_PATHSPECS"] = "1"
+        if extra["GIT_LITERAL_PATHSPECS"] == nil { env["GIT_LITERAL_PATHSPECS"] = "1" }
         process.environment = env
         let feed = input.map { _ in Pipe() }
         process.standardInput = feed ?? FileHandle.nullDevice
@@ -350,11 +374,11 @@ final class AssistantToolbox {
             // 훅 폴더가 작업 폴더 안(.githooks 등, AI 가 쓸 수 있는 자리)이면 커밋 훅을 돌리지 않음.
             var hookNote = ""
             if added.0 == 0 {
-                let hooks = self.runGit(root, ["rev-parse", "--git-path", "hooks"]).1.trimmingCharacters(in: .whitespacesAndNewlines)
+                let hooks = self.runGit(root, ["rev-parse", "--git-path", "hooks"], hooks: true).1.trimmingCharacters(in: .whitespacesAndNewlines)
                 let here = Self.real(root.path) ?? root.path, place = Self.real(hooks) ?? hooks
                 let inside = !hooks.hasPrefix("/") || place == here || place.hasPrefix(here + "/")
                 if inside { hookNote = "\n(작업 폴더 안의 훅은 돌리지 않았어요)" }
-                result = self.runGit(root, (inside ? ["-c", "core.hooksPath=/dev/null"] : []) + ["commit", "-m", message] + only)
+                result = self.runGit(root, ["commit", "-m", message] + only, hooks: !inside)
             }
             let text = (result.1 + result.2).trimmingCharacters(in: .whitespacesAndNewlines) + hookNote
             DispatchQueue.main.async {
@@ -628,7 +652,8 @@ final class AssistantToolbox {
             let hooks = self.runGit(root, ["rev-parse", "--git-path", "hooks"]).1.trimmingCharacters(in: .whitespacesAndNewlines)
             let here = Self.real(root.path) ?? root.path, place = Self.real(hooks) ?? hooks
             let inside = !hooks.hasPrefix("/") || place == here || place.hasPrefix(here + "/")
-            let result = self.runGit(root, (inside ? ["-c", "core.hooksPath=/dev/null"] : []) + ["commit", "-m", message])
+            // 사람이 누른 커밋이라 훅을 켬. 단 훅 자리가 작업 폴더 안이면 끔(commit 과 같은 규칙).
+            let result = self.runGit(root, (inside ? ["-c", "core.hooksPath=/dev/null"] : []) + ["commit", "-m", message], hooks: true)
             let text = (result.1 + result.2).trimmingCharacters(in: .whitespacesAndNewlines) + (inside ? "\n(작업 폴더 안의 훅은 돌리지 않았어요)" : "")
             DispatchQueue.main.async {
                 self.send("gitDone", ["k": key, "ok": result.0 == 0, "t": String(text.suffix(4000))])

@@ -178,6 +178,13 @@ if CommandLine.arguments.contains("--self-test-assistant-fork") {
     exit(runAssistantShortcutSelfTest(fork: true))
 }
 
+if CommandLine.arguments.contains("--self-test-assistant-workbench") {
+    let app = NSApplication.shared
+    app.setActivationPolicy(.accessory)
+    app.finishLaunching()
+    exit(runAssistantShortcutSelfTest(workbench: true))
+}
+
 if CommandLine.arguments.contains("--self-test-assistant-terminal") {
     let app = NSApplication.shared
     app.setActivationPolicy(.accessory)
