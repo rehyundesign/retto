@@ -77,6 +77,27 @@ struct AssistantAskPlan: Equatable {
     var seal: [String: String] = [:]
     /// 확인한 레포 자리. 작업 폴더의 .git 파일을 바꿔치기해도 다른 레포로 가지 않게 실행할 때 고정한다.
     var environment: [String: String] = [:]
+    /// 이 레포에 검사 스크립트(훅)가 있는지. "다 허용"이어도 git 은 카드로 물음.
+    var hooks = false
+}
+
+extension AssistantAskPlan {
+    /// "다 허용" 작업 방식에서도 카드로 묻는 일. 바깥에 남는 일(push, gh), 휴지통 사본 없이 바꿔 넣는 일,
+    /// 훅이 있는 레포의 git, 프로그램 설치(brew). 나머지(폴더 만들기, 옮기기, 복사, 휴지통, 훅 없는 레포의 git)는 묻지 않음.
+    var asksEvenWhenAllowed: Bool {
+        if hooks || details.contains(AssistantAskChecker.hookLine) { return true }
+        switch action {
+        case .replace: return true
+        case .process(let name, let arguments, _):
+            if name == "gh" || name == "brew" { return true }
+            if name == "git" {
+                let sub = arguments.first { !$0.hasPrefix("-") } ?? ""
+                return ["push", "send-email", "request-pull"].contains(sub)
+            }
+            return false
+        default: return false
+        }
+    }
 }
 
 struct AssistantAskRefusal: Error, Equatable { let message: String }
@@ -493,7 +514,7 @@ struct AssistantAskChecker {
         return lines
     }
 
-    private static let hookLine = "이 레포의 검사 스크립트(훅)도 같이 돌아요. 레토가 이 작업 폴더에서 고친 코드가 실행될 수 있어요."
+    static let hookLine = "이 레포의 검사 스크립트(훅)도 같이 돌아요. 레토가 이 작업 폴더에서 고친 코드가 실행될 수 있어요."
     private static let incomingHookLine = "이 레포의 검사 스크립트(훅)도 같이 돌아요. 새로 들어오는 코드가 바로 실행될 수 있어요."
 
     private static let gitTitles: [String: String] = [
@@ -633,7 +654,7 @@ struct AssistantAskChecker {
         let local = ["fetch", "add", "commit"].contains(sub) && !risky && repo.steady && !(sub == "add" && repo.linked)
         return AssistantAskPlan(title: title, command: "", details: details, alwaysScope: local ? "\(short(folder)) 에서 git \(sub)" : nil,
                                 action: .process(name: "git", arguments: rest, directory: folder),
-                                alwaysKey: local ? "git \(sub)\n\(folder)\n\(repo.common)" : nil, seal: seal)
+                                alwaysKey: local ? "git \(sub)\n\(folder)\n\(repo.common)" : nil, seal: seal, hooks: repo.hooks)
     }
 
     // MARK: gh, brew, 작업 폴더
@@ -728,7 +749,7 @@ struct AssistantAskChecker {
         guard !checked.linked else { throw AssistantAskRefusal(message: "딸린 작업 폴더 말고 원래 레포 폴더를 적어 주세요: \(repo)") }
         return AssistantAskPlan(title: "이 레포를 고칠 작업 폴더를 만들까요?", command: "",
                                 details: repoLines(repo) + ["원래 폴더는 그대로 두고 새 브랜치에서 고쳐요."], alwaysScope: nil,
-                                action: .process(name: "retto-worktree", arguments: [repo], directory: repo))
+                                action: .process(name: "retto-worktree", arguments: [repo], directory: repo), hooks: checked.hooks)
     }
 }
 
@@ -772,6 +793,8 @@ final class AssistantAskBroker {
     /// "이 대화에서 계속 허용"한 범위. 턴이 바뀌어도 남게 창이 들고 있다.
     private let isAlways: (String) -> Bool
     private let addAlways: (String) -> Void
+    /// "다 허용" 작업 방식인지. 켜져 있으면 asksEvenWhenAllowed 가 아닌 부탁은 카드 없이 실행.
+    private let allowAll: () -> Bool
 
     private var waiting: [(ask: AssistantAsk, arguments: [String], folder: String)] = []
     private var running: [Process] = []
@@ -782,6 +805,7 @@ final class AssistantAskBroker {
 
     init?(home: URL, checker: AssistantAskChecker, ownGit: AssistantOwnGit? = nil, environment: [String: String],
           isCancelled: @escaping () -> Bool, isAlways: @escaping (String) -> Bool, addAlways: @escaping (String) -> Void,
+          allowAll: @escaping () -> Bool = { false },
           onChange: @escaping (AssistantAsk?) -> Void, onNote: @escaping (String) -> Void) {
         directory = home.appendingPathComponent(".ask-requests/\(UUID().uuidString)")
         self.checker = checker
@@ -790,6 +814,7 @@ final class AssistantAskBroker {
         self.isCancelled = isCancelled
         self.isAlways = isAlways
         self.addAlways = addAlways
+        self.allowAll = allowAll
         self.onChange = onChange
         self.onNote = onNote
         guard (try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)) != nil else { return nil }
@@ -850,6 +875,9 @@ final class AssistantAskBroker {
                 let plan = try checker.plan(arguments, directory: parts[0])
                 let ask = AssistantAsk(id: id, why: String(parts[1].prefix(300)), plan: plan)
                 if let key = plan.alwaysKey, isAlways(key) {
+                    execute(ask)
+                } else if allowAll(), !plan.asksEvenWhenAllowed {
+                    onNote("자동 허용함: " + (plan.command.isEmpty ? plan.title : plan.command))
                     execute(ask)
                 } else {
                     waiting.append((ask, arguments, parts[0]))

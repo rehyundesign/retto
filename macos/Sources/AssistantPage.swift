@@ -1284,21 +1284,28 @@ document.addEventListener('mouseover',e=>{const b=e.target.closest&&e.target.clo
  if(b.title){b.dataset.tip=b.title;b.removeAttribute('title')}tipFor=b;tipTimer=setTimeout(()=>{if(tipFor!==b||!document.contains(b))return;tipEl.textContent=t;tipEl.hidden=false;const r=b.getBoundingClientRect(),w=tipEl.offsetWidth,h=tipEl.offsetHeight;let x=Math.max(6,Math.min(innerWidth-w-6,r.left+r.width/2-w/2)),y=r.bottom+8,wh=$('whole')?$('whole').getBoundingClientRect():null;if(y+h>innerHeight-6||(wh&&webTold!=='-'&&y+h>wh.top&&y<wh.bottom&&x+w>wh.left&&x<wh.right))y=r.top-h-8;tipEl.style.left=x+'px';tipEl.style.top=y+'px'},450)},true);
 document.addEventListener('mouseout',e=>{if(tipFor&&(!e.relatedTarget||!tipFor.contains(e.relatedTarget)))tipHide()},true);
 ['mousedown','keydown','scroll','blur'].forEach(k=>window.addEventListener(k,tipHide,true));
-/* 위 탭 줄: Orca 처럼 연 대화가 탭으로 남고, 탭마다 상태 아이콘과 닫기. 새 대화 화면이면 "새 대화" 탭이 잠깐 생김 */
-const TABS=[];
+/* 위 탭 줄: Orca 처럼 지금 보는 작업 폴더(브랜치)에서 연 대화만 탭으로 보임. 작업 폴더가 없는 대화는 모두 한 묶음.
+   다른 브랜치의 대화를 고르면 그 브랜치에서 연 탭으로 바뀜. 새 대화 화면이면 "새 대화" 탭이 잠깐 생김 */
+const TABS=[];let TABG='';
+const tabGroup=c=>!c?'':c.ws?'w:'+c.ws:'none';
+const curItem=()=>C&&!C.home?S.items.find(c=>c.id===C.id):null;
+/* 지금 탭 줄에 보이는 대화(새 대화 탭 빼고) */
+function tabIds(){const byId=new Map(S.items.map(c=>[c.id,c])),cur=curItem();if(cur)TABG=tabGroup(cur);return TABS.filter(id=>byId.has(id)&&tabGroup(byId.get(id))===TABG)}
 function drawTabs(){const box=$('ctabs');if(!box||(renaming&&box.querySelector('input')))return;const byId=new Map(S.items.map(c=>[c.id,c]));
  for(let i=TABS.length-1;i>=0;i--)if(!byId.has(TABS[i]))TABS.splice(i,1);
- const ids=[...TABS,...(C&&C.home?[null]:[])];
+ const ids=[...tabIds(),...(C&&C.home?[null]:[])];
  const html=ids.map(id=>{const c=id&&byId.get(id),on=id?C&&!C.home&&C.id===id:true,t=c?c.t:'새 대화',x=c?stat(c):'';
   return `<div class="ctab${on?' on':''}"><button class="ctl" data-ctab="${esc(id||'')}" title="${esc(t)}"${on?' aria-current="page"':''}>${x?`<span class="cts">${ST[x][1]}</span>`:''}<span class="ctn">${esc(t)}</span></button>${id?`<button class="ctx" data-ctx="${esc(id)}" aria-label="${esc(t)} 탭 닫기" title="탭 닫기"><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg></button>`:''}</div>`}).join('');
  if(box.innerHTML!==html){box.innerHTML=html;const a=box.querySelector('.ctab.on');if(a)a.scrollIntoView({block:'nearest',inline:'nearest'})}}
-function closeChat(id){const i=TABS.indexOf(id);if(i<0)return;TABS.splice(i,1);CLOSED.push({c:id});
-  if(C&&C.id===id){const next=TABS[i]||TABS[i-1];next?post('select',{id:next,all:true}):post('cmd',{c:'new'})}else drawTabs()}
+function closeChat(id){const vis=tabIds(),i=vis.indexOf(id);if(TABS.indexOf(id)<0)return;TABS.splice(TABS.indexOf(id),1);CLOSED.push({c:id});
+  if(C&&C.id===id){const next=vis[i+1]||vis[i-1];next?post('select',{id:next,all:true}):newHere()}else drawTabs()}
+/* 탭 줄 +: 지금 작업 폴더(브랜치)에서 새 대화. 작업 폴더가 없으면 그냥 새 대화 */
+function newHere(){const ws=TABG.startsWith('w:')?TABG.slice(2):'';ws?post('cmd',{c:'newIn',ws}):post('cmd',{c:'new'})}
 $('ctabs').addEventListener('click',e=>{const x=e.target.closest('[data-ctx]');if(x){closeChat(x.dataset.ctx);return}
  const t=e.target.closest('[data-ctab]');if(t){t.dataset.ctab?post('select',{id:t.dataset.ctab,all:true}):0}});
 $('ctabs').addEventListener('auxclick',e=>{if(e.button!==1)return;const t=e.target.closest('[data-ctab]');if(t&&t.dataset.ctab){const x=t.parentElement.querySelector('[data-ctx]');if(x)x.click()}});
 $('ctabs').addEventListener('dblclick',e=>{const t=e.target.closest('.ctab.on [data-ctab]');if(t&&C&&!C.home)post('rename')});
-$('ctadd').onclick=()=>post('cmd',{c:'new'});
+$('ctadd').onclick=newHere;
 // ⌃Tab 은 글칸이 먼저 받아 메뉴까지 안 갈 수 있어 여기서도 처리함.
 document.addEventListener('keydown',e=>{if(e.key==='Tab'&&e.ctrlKey&&!e.metaKey&&!e.altKey){e.preventDefault();e.stopPropagation();key({n:e.shiftKey?'prev':'next',typing:false})}},true);
 /* 단축키(메뉴에서 옴). 옆 보기를 만지는 중이면 옆 보기 탭, 입력칸이나 대화면 위 대화 탭에 적용 */
@@ -1307,7 +1314,7 @@ function shutPane(q,c){if(q.side)CLOSED.push({c,k:q.side});if(q.low)CLOSED.push(
 function showTab(q,k){q.on=k;q.front='main';pview='view';if(isTool(k))toolOpened(k);drawPane()}
 async function key({n,typing,web}){if(!$('dlg').hidden)return;
  // 작업 모아보기가 덮고 있으면 그 밑의 탭을 건드리지 않음. ⌘W 는 목록부터 닫음.
- if(R.tasksOpen()&&$('pal').hidden){if(n==='close')R.closeTasks();return}if(web)ZONE='pane';const q=paneOf(),c=pk(),inPane=!typing&&ZONE==='pane'&&!!q.on,ct=TABS;
+ if(R.tasksOpen()&&$('pal').hidden){if(n==='close')R.closeTasks();return}if(web)ZONE='pane';const q=paneOf(),c=pk(),inPane=!typing&&ZONE==='pane'&&!!q.on,ct=tabIds();
  // 이름을 쓰는 중이면 쓴 이름을 저장하고 나서 처리함.
  const nm=renaming&&document.querySelector('.nmin');if(nm)nm.dispatchEvent(new Event('blur'));
  if(n==='close'){if(!$('pal').hidden){pal(false);post('focusInput');return}if(!$('setp').hidden){post('setclose');return}

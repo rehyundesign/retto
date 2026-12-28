@@ -1139,25 +1139,56 @@ func assistantExternalWriteRules(settings: URL = FileManager.default.homeDirecto
     guard let data = try? Data(contentsOf: settings),
           let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
           let allow = (object["permissions"] as? [String: Any])?["allow"] as? [String] else { return [] }
-    let write: Set<String> = ["generate", "use", "respond", "upsert", "append", "import", "deploy", "create", "update", "delete", "remove", "send", "post", "write", "edit", "move", "add", "upload",
-                              "publish", "archive", "comment", "schedule", "set", "merge", "close", "execute", "insert", "reply",
-                              "react", "invite", "rename", "restore", "duplicate", "complete", "resolve", "cancel", "draft",
-                              "push", "fork", "trigger", "dismiss", "mark", "label", "save", "convert", "apply", "enable",
-                              "disable", "transfer", "submit", "share", "assign", "approve", "reject", "run"]
-    let read: Set<String> = ["get", "list", "search", "read", "fetch", "query", "describe", "explain", "analyze", "find", "view", "check", "status"]
     // 서버 전체를 연 규칙(mcp__x, mcp__x__*)은 도구 이름을 몰라 서버 전체를 물음(읽기도 카드).
     let servers = allow.filter { $0.hasPrefix("mcp__") && !$0.contains("(") && ($0.components(separatedBy: "__").count == 2 || $0.hasSuffix("__*")) }
         .map { $0.hasSuffix("__*") ? String($0.dropLast(3)) : $0 }
     return servers + allow.filter { rule in
         guard rule.hasPrefix("mcp__"), !rule.contains("("), !rule.hasSuffix("*"), rule.components(separatedBy: "__").count >= 3 else { return false }
-        let tool = rule.components(separatedBy: "__").dropFirst(2).joined(separator: "__")
-        // 낱말로 나눔: _ - 와 대문자 경계.
-        let spaced = tool.replacingOccurrences(of: "([a-z])([A-Z])", with: "$1 $2", options: .regularExpression)
-        // 읽기 낱말이 첫 쓰기 낱말보다 앞에 있으면 읽기로 봄(get_draft 는 읽기, create_view 는 쓰기).
-        let list = spaced.lowercased().split { "_- ".contains($0) }.map(String.init)
-        guard let firstWrite = list.firstIndex(where: { write.contains($0) }) else { return false }
-        return !list[..<firstWrite].contains { read.contains($0) }
+        return assistantToolWrites(rule)
     }
+}
+
+/// 연결 도구 이름에서 바깥에 쓰는 일로 보는 낱말.
+let assistantToolWriteWords: Set<String> = ["generate", "use", "respond", "upsert", "append", "import", "deploy", "create", "update", "delete", "remove", "send", "post", "write", "edit", "move", "add", "upload",
+    "publish", "archive", "comment", "schedule", "set", "merge", "close", "execute", "insert", "reply",
+    "react", "invite", "rename", "restore", "duplicate", "complete", "resolve", "cancel", "draft",
+    "push", "fork", "trigger", "dismiss", "mark", "label", "save", "convert", "apply", "enable",
+    "disable", "transfer", "submit", "share", "assign", "approve", "reject", "run"]
+
+/// 작업 방식이 파일을 고치는 쪽인지. "all"(다 허용)과 "edit"(바로 하기).
+func assistantModeWrites(_ mode: String) -> Bool { mode == "all" || mode == "edit" }
+
+/// 연결 도구(mcp__서버__도구)가 바깥에 쓰는 일인지. 도구 이름의 낱말로 봄.
+/// "다 허용" 작업 방식에서도 이런 도구는 카드로 물음(슬랙 보내기, 노션 쓰기처럼 바깥에 남는 일).
+func assistantToolWrites(_ tool: String) -> Bool {
+    guard tool.hasPrefix("mcp__") else { return false }
+    let parts = tool.components(separatedBy: "__")
+    // 서버 이름만 있으면(도구를 모름) 쓰는 일로 봄.
+    guard parts.count >= 3 else { return true }
+    let name = parts.dropFirst(2).joined(separator: "__")
+    let read: Set<String> = ["get", "list", "search", "read", "fetch", "query", "describe", "explain", "analyze", "find", "view", "check", "status"]
+    // 낱말로 나눔: _ - 와 대문자 경계.
+    let spaced = name.replacingOccurrences(of: "([a-z])([A-Z])", with: "$1 $2", options: .regularExpression)
+    // 읽기 낱말이 첫 쓰기 낱말보다 앞에 있으면 읽기로 봄(get_draft 는 읽기, create_view 는 쓰기).
+    let list = spaced.lowercased().split { "_- ".contains($0) }.map(String.init)
+    guard let firstWrite = list.firstIndex(where: { assistantToolWriteWords.contains($0) }) else { return false }
+    return !list[..<firstWrite].contains { read.contains($0) }
+}
+
+/// "다 허용"에서 카드 없이 허용할 도구. 읽기만 하는 기본 도구와, 이름이 읽기 낱말로 시작하고 쓰기 낱말이 없는 연결 도구.
+/// 판정이 안 되는 이름은 물음. codex 서버는 바깥 AI 에 글을 보내는 일이라 늘 물음.
+func assistantToolReads(_ tool: String) -> Bool {
+    if ["Read", "Glob", "Grep", "LS", "WebFetch", "WebSearch"].contains(tool) { return true }
+    let parts = tool.components(separatedBy: "__")
+    guard tool.hasPrefix("mcp__"), parts.count >= 3, !parts[1].lowercased().contains("codex") else { return false }
+    let words = { (text: String) in
+        text.replacingOccurrences(of: "([a-z])([A-Z])", with: "$1 $2", options: .regularExpression).lowercased().split { "_- ".contains($0) }.map(String.init)
+    }
+    let server = Set(words(parts[1]))
+    let list = Array(words(parts.dropFirst(2).joined(separator: "__")).drop { server.contains($0) })
+    let read: Set<String> = ["get", "list", "search", "read", "fetch", "query", "describe", "find", "view", "check", "status"]
+    guard let first = list.first, read.contains(first) else { return false }
+    return !list.contains { assistantToolWriteWords.contains($0) }
 }
 
 /// 이어가는 Codex 대화에 바뀐 지시문을 알릴지. 지시문 지문이 마지막으로 알린 것과 다르면 다음 말 앞에 한 번 붙임.
@@ -2379,6 +2410,22 @@ func runAssistantSelfTest() -> Int32 {
         }()
         && trimmed.contains("브라우저는 읽기만")
         && assistantPortsSelfTest() && assistantProblemsSelfTest() && assistantScheduleSelfTest(temp: temp)
+        // 다 허용: 바깥에 쓰는 연결 도구와 push, gh, 바꿔 넣기만 묻고 나머지는 묻지 않음.
+        && assistantToolWrites("mcp__plugin_slack_slack__slack_send_message") && assistantToolWrites("mcp__notion__notion-create-pages")
+        && !assistantToolWrites("mcp__notion__notion-search") && !assistantToolWrites("mcp__notion__notion-get-draft") && !assistantToolWrites("Bash")
+        && assistantToolReads("Read") && assistantToolReads("mcp__notion__notion-fetch") && assistantToolReads("mcp__plugin_slack_slack__slack_read_channel")
+        && !assistantToolReads("Write") && !assistantToolReads("Bash") && !assistantToolReads("mcp__codex__codex") && !assistantToolReads("mcp__github__star_repository")
+        && !assistantToolReads("mcp__notion__notion-get-draft-and-send") && !assistantToolReads("mcp__x")
+        && assistantModeWrites("all") && assistantModeWrites("edit") && !assistantModeWrites("plan") && !assistantModeWrites("read")
+        && AssistantAskPlan(title: "", command: "", details: [], alwaysScope: nil, action: .process(name: "git", arguments: ["push", "origin", "x"], directory: "")).asksEvenWhenAllowed
+        && AssistantAskPlan(title: "", command: "", details: [], alwaysScope: nil, action: .process(name: "gh", arguments: ["pr", "create"], directory: "")).asksEvenWhenAllowed
+        && AssistantAskPlan(title: "", command: "", details: [], alwaysScope: nil, action: .replace(from: "a", to: "b")).asksEvenWhenAllowed
+        && AssistantAskPlan(title: "", command: "", details: [AssistantAskChecker.hookLine], alwaysScope: nil, action: .process(name: "git", arguments: ["commit"], directory: "")).asksEvenWhenAllowed
+        && !AssistantAskPlan(title: "", command: "", details: [], alwaysScope: nil, action: .process(name: "git", arguments: ["commit", "-m", "x"], directory: "")).asksEvenWhenAllowed
+        && !AssistantAskPlan(title: "", command: "", details: [], alwaysScope: nil, action: .trash(["/tmp/a"])).asksEvenWhenAllowed
+        && AssistantAskPlan(title: "", command: "", details: [], alwaysScope: nil, action: .process(name: "brew", arguments: ["install", "x"], directory: "")).asksEvenWhenAllowed
+        && AssistantAskPlan(title: "", command: "", details: [], alwaysScope: nil, action: .process(name: "git", arguments: ["commit"], directory: ""), hooks: true).asksEvenWhenAllowed
+        && !AssistantAskPlan(title: "", command: "", details: [], alwaysScope: nil, action: .makeFolders(["/tmp/a"])).asksEvenWhenAllowed
         && {
             // 연결 도구 쓰기 고르기, 허락 묻기 해석, 실행 인자, 이어가는 Codex 지시문 알림.
             let file = temp.appendingPathComponent("perm-settings.json")
