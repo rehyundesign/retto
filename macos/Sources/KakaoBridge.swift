@@ -1348,11 +1348,19 @@ function kkSaid(){const l=KK.msgs;if(!l)return kkSpin('방을 여는 중');if(!l
   return head+`<div class="kkb${m.m?' me':''}">${m.k==='text'?`<p>${kkLink(m.x)}</p>`:kkMedia(m)}<small>${m.u?`<i aria-label="안 읽은 사람 ${m.u}명">${m.u}</i>`:''}${show?esc(m.t):''}</small></div>`}).join('')}
 /* 목록이 새로 그려져도 고르던 방에 커서를 둠. 순서가 바뀌면 그 방을 따라감. 이름이 같은 방이 있어 하나로 못 정하거나 방이 빠졌으면 아무 방도 고르지 않음 */
 function kkFill(el,html){if(el&&el.dataset.sig!==html){const a=document.activeElement,on=el.contains(a)&&a.dataset.kkr!=null;el.dataset.sig=html;el.innerHTML=html;if(on){const b=el.querySelector(`[data-kkr="${kkFind(KK.cur)}"]`)||el;b.focus({preventScroll:true})}}}
+/* 탭 줄의 카톡 자리: 목록에서는 "~/마을 $ 쪽지 보기", 방에서는 뒤로 가기와 방 이름. 다른 탭을 보고 있을 때는 "카톡" */
+const kkTab=i=>`<div class="ptab on kktab">${KK.room?'<button data-kk="back" aria-label="목록" title="목록"></button>':''}<button role="tab" aria-selected="true" aria-label="카톡, ${KK.room?esc(KK.room.n):'목록'}" data-tab="${i}"${KK.room?` title="${esc(KK.room.n)}"`:''}>${KK.room?`<b>${esc(KK.room.n)}</b>${KK.room.p?`<small>${KK.room.p}명</small>`:''}`:'~/마을 $ 쪽지 보기'}</button></div>`;
+const kkOut=()=>`<button class="kkout" data-kk="app"${KK.room?'':' hidden'}>카톡에서 열기</button>`;
+function kkHead(){const t=document.querySelector('#pane .kktab'),o=document.querySelector('#pane .kkout');if(o)o.hidden=!KK.room;
+ // 단추가 보이면 탭 줄이 줄어드므로, 먼저 보이게 한 뒤 밂.
+ if(t){t.outerHTML=kkTab(t.querySelector('[data-tab]').dataset.tab);
+ // 파일 탭과 함께 열려 줄이 넘치면, 뒤로 가기가 보이게 옆으로 밂.
+ const n=document.querySelector('#pane .kktab');n.scrollIntoView({block:'nearest',inline:'start'})}}
 function drawKakao(){const o=$('pbody'),key=KK.room?'r:'+kkKey(KK.room):'list';
  if(!$('kk')||$('kk').dataset.v!==key){
-  o.innerHTML=KK.room?`<div class="kk" id="kk"><header class="kkh"><button data-kk="back">목록</button><b>${esc(KK.room.n)} ${KK.room.p?`<small>${KK.room.p}명</small>`:''}</b><button data-kk="app">카톡에서 열기</button></header><div class="kkm" id="kkm" role="log" aria-label="카톡 대화"></div><div id="kkn"></div><div id="kkc"></div><form class="kkf" id="kkf"><button type="button" class="kkadd" data-kk="pick" aria-label="사진이나 파일 고르기" title="사진이나 파일 고르기">+</button><textarea id="kkt" aria-label="${esc(KK.room.n)}에 보낼 카톡" placeholder="카톡 보내기"></textarea><button type="submit">보내기</button></form></div>`
+  o.innerHTML=KK.room?`<div class="kk" id="kk"><div class="kkm" id="kkm" role="log" aria-label="카톡 대화"></div><div id="kkn"></div><div id="kkc"></div><form class="kkf" id="kkf"><button type="button" class="kkadd" data-kk="pick" aria-label="사진이나 파일 고르기" title="사진이나 파일 고르기">+</button><textarea id="kkt" aria-label="${esc(KK.room.n)}에 보낼 카톡" placeholder="카톡 보내기"></textarea><button type="submit">보내기</button></form></div>`
    :`<div class="kk" id="kk"><header class="kkh"><input id="kkq" type="search" aria-label="카톡 방 찾기" placeholder="방 이름으로 찾기"></header><div id="kkn"></div><div class="kkl" id="kkl" tabindex="-1"></div></div>`;
-  $('kk').dataset.v=key;
+  $('kk').dataset.v=key;kkHead();
   if(KK.room){const t=$('kkt'),k=key;t.value=KK.draft[k]||'';const fit=()=>{t.style.height='42px';t.style.height=Math.min(140,t.scrollHeight+3)+'px'};fit();
    t.oninput=()=>{KK.draft[k]=t.value;fit();kkState()};t.onpaste=e=>{if([...(e.clipboardData||{types:[]}).types].includes('Files')){e.preventDefault();if(!KK.busy)post('kakao',{op:'paste',room:kkRoomKey()})}};t.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&e.keyCode!==229){e.preventDefault();kkSend()}};
    $('kkf').onsubmit=e=>{e.preventDefault();kkSend()};t.onfocus=()=>{KK.foc=true};t.onblur=()=>{KK.foc=false};
