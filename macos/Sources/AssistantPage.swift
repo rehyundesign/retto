@@ -693,6 +693,9 @@ a.flink{color:inherit;text-decoration:underline;text-decoration-color:#B9A27C;te
 \#(assistantWorkbenchCSS)
 \#(assistantExtrasCSS)
 </style>
+<style>
+\#(assistantTasksStyle())
+</style>
 <div class="win" id="win" data-t="낮">
  <aside class="side"><button class="ico toy clay" style="--c:#F3E4BF" id="tog" aria-label="대화 목록 여닫기" title="대화 목록 여닫기"><svg class="i" viewBox="0 0 24 24"><path d="M5 6h14M5 12h9M5 18h12"/></svg></button><div class="pad clay"><div class="sign pickr" role="button" tabindex="0" aria-haspopup="menu" aria-label="레포 고르기, 지금 전체"><b>Retto-Terminal</b></div>
   <div class="mrow"><button class="new toy clay" id="new" title="새 대화 (⌘N)" aria-label="새 대화"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>새 대화</span></button><button class="mfind" id="mfind" aria-label="대화 찾기" title="대화 찾기 (⌘K)"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M15.700 15.700L20 20"/></svg></button></div>
@@ -1300,7 +1303,9 @@ document.addEventListener('keydown',e=>{if(e.key==='Tab'&&e.ctrlKey&&!e.metaKey&
 function shutTabs(q,c){q.tabs.forEach(k=>{CLOSED.push({c,k});sideDrop(k);webDrop(q,k)});q.tabs=[];q.on=null}
 function shutPane(q,c){if(q.side)CLOSED.push({c,k:q.side});if(q.low)CLOSED.push({c,k:'retto:term'});q.side=null;q.low=false;shutTabs(q,c);drawPane()}
 function showTab(q,k){q.on=k;q.front='main';pview='view';if(isTool(k))toolOpened(k);drawPane()}
-async function key({n,typing,web}){if(!$('dlg').hidden)return;if(web)ZONE='pane';const q=paneOf(),c=pk(),inPane=!typing&&ZONE==='pane'&&!!q.on,ct=TABS;
+async function key({n,typing,web}){if(!$('dlg').hidden)return;
+ // 작업 모아보기가 덮고 있으면 그 밑의 탭을 건드리지 않음. ⌘W 는 목록부터 닫음.
+ if(R.tasksOpen()&&$('pal').hidden){if(n==='close')R.closeTasks();return}if(web)ZONE='pane';const q=paneOf(),c=pk(),inPane=!typing&&ZONE==='pane'&&!!q.on,ct=TABS;
  // 이름을 쓰는 중이면 쓴 이름을 저장하고 나서 처리함.
  const nm=renaming&&document.querySelector('.nmin');if(nm)nm.dispatchEvent(new Event('blur'));
  if(n==='close'){if(!$('pal').hidden){pal(false);post('focusInput');return}if(!$('setp').hidden){post('setclose');return}
@@ -1328,10 +1333,10 @@ async function key({n,typing,web}){if(!$('dlg').hidden)return;if(web)ZONE='pane'
  if(n==='save'){if(q.on&&canEdit(q.on))save(q.on,false);return}
  if(n==='findNext'){if($('fbar'))fbGo(1);else{post('focusPage');findBar(true)}}}
 // ⌘Enter: 대화 화면을 누른 뒤에도 입력칸 글을 바로 보냄(답하는 중이면 멈추고 바로). 옆 보기 편집기와 확인 창은 뺌.
-document.addEventListener('keydown',e=>{if(e.key!=='Enter'||!e.metaKey||e.altKey||e.ctrlKey||e.defaultPrevented||e.isComposing)return;if(!$('dlg').hidden||!$('setp').hidden)return;const a=document.activeElement;if(a&&a.closest&&a.closest('#pane,.nmin,textarea,input'))return;e.preventDefault();post('cmd',{c:'sendNow',shift:e.shiftKey})});
+document.addEventListener('keydown',e=>{if(e.key!=='Enter'||!e.metaKey||e.altKey||e.ctrlKey||e.defaultPrevented||e.isComposing)return;if(!$('dlg').hidden||!$('setp').hidden||R.tasksOpen())return;const a=document.activeElement;if(a&&a.closest&&a.closest('#pane,.nmin,textarea,input'))return;e.preventDefault();post('cmd',{c:'sendNow',shift:e.shiftKey})});
 // Esc: 다른 곳(창, 막대, 입력칸 목록, 이름 바꾸기, 설정)에서 쓰지 않았으면 대화 창을 닫음.
 document.addEventListener('keydown',e=>{if(e.key!=='Escape'||e.defaultPrevented||e.isComposing||e.keyCode===229)return;
- if(!$('dlg').hidden||!$('setp').hidden||!$('pal').hidden||$('fbar')||renaming)return;
+ if(!$('dlg').hidden||!$('setp').hidden||!$('pal').hidden||$('fbar')||renaming||R.tasksOpen())return;
  // 옆 보기(편집기, 터미널, 커밋 메시지 칸 등) 안에서 누른 Esc 는 창을 닫지 않음.
  const a=document.activeElement;if(a&&a.closest&&a.closest('#pane'))return;
  e.preventDefault();post('cmd',{c:'closeWin'})});
@@ -1387,6 +1392,7 @@ $('pane').addEventListener('click',e=>{const t=e.target,so=t.closest('[data-so]'
 /* 자체 검사용: 지금 대화의 터미널 */
 const term=()=>(SH[pk()]||{}).term;
 window.R={replaced,hunkInfo,histInfo,histDiff,portsInfo,problemsInfo,schedInfo,webInfo,picked,notesSent,prInfo,cpInfo,filesRestored,where:()=>{const q=paneOf();return{tabs:q.tabs,on:q.on,side:q.side,low:q.low,notes:notesOf().length,shown:['pmain','pside','plow'].filter(i=>!$(i).hidden)}},key,term,sideChat,sideLive,sideGone,list,chat,settings,prefs,findBar,toolRekey,toolStale:id=>{if(pk()!==id)return;const q=paneOf();gitOf(id).pr=true;if(q.side==='retto:git'&&!$('pane').hidden)post('git');else{const g=GIT[id];if(g)g.repos=null;post('git')}},tool,termReady,termRefused,termOut,termEnd,termGone,termBusy,termInfo,gitInfo,gitDone,found,fileList,openAt,ask:d=>{askDlg(d.title,d.text,d.btns,false,d.hole||[],d.form).then(r=>post('answer',d.form?{id:d.id,n:r.n,v:r.v}:{id:d.id,n:r}))},paneFile,openSide,editPane:extra=>{const k=paneOf().on;if(!k||!canEdit(k))return 'no';pview='edit';if(extra)BUF[k]=(FILES[k].text||'')+extra;tellDirty();drawPane();return 'ok'},saveResult,fileChanged,saveAll:()=>{let blocked=false;Object.keys(BUF).filter(dirty).forEach(k=>{if(!save(k,false))blocked=true});if(blocked)post('saveBlocked')},dropUnsaved:()=>{Object.keys(BUF).forEach(k=>delete BUF[k]);CLASH.clear()},find:()=>pal(true),pal,palres:d=>{if($('pal').hidden||d.q!==$('palq').value)return;palRes=d;palAt=0;drawPal()},rename,nth,step,need,nums:b=>win.classList.toggle('num',!!b),side:w=>win.style.setProperty('--sw',w+'px'),bottom:()=>{follow=true;end()},live,time:t=>{win.dataset.t=t},shut:b=>{win.classList.toggle('shut',!!b);if(someOpen(paneOf()))setTimeout(layoutPane,480);drawList('drop')},dock:h=>document.documentElement.style.setProperty('--dock',h+'px')};
+\#(assistantTasksScript())
 post('ready');
 })();
 </script></html>

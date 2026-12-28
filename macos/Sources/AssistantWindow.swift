@@ -956,6 +956,12 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
     /// AppDelegate 가 채움. 메뉴에 넣지 않고 읽기와 sendAction 에만 씀.
     var rettoSettingsItems: (() -> [NSMenuItem])?
     private var settingsOpen = false
+    /// "작업 모아보기" 목록이 대화 화면을 덮고 있는지. 열려 있으면 입력 카드를 숨김.
+    private var tasksOpen = false
+    private var tasks: [AssistantTask] = []
+    private var taskDeck = AssistantTaskDeck()
+    /// 목록에서 "가기"를 누른 작업의 ID. AppDelegate 가 그 세션을 엶.
+    var onOpenTask: ((String) -> Void)?
     private var queue: [QueuedSend] = []
     /// 멈춤이나 오류로 끝나 대기열을 붙잡아 둔 대화. "지금 보내기"를 눌러야 이어서 보냄.
     private var held: Set<String> = []
@@ -1113,7 +1119,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
         // 설정이 열려 있으면 숨은 입력칸에 글이 들어가지 않게 입력칸에 포커스를 주지 않음.
-        if !settingsOpen { window.makeFirstResponder(input) }
+        if !settingsOpen && !tasksOpen { window.makeFirstResponder(input) }
         loadContext()
         loadModels()
         refreshTimeOfDay()
@@ -1134,6 +1140,8 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
     }
 
     func windowWillClose(_ notification: Notification) {
+        // 다음에 열 때 목록이 아니라 대화부터 보이게 함.
+        closeTasks()
         usagePanel.close()
         timeTimer?.invalidate()
         timeTimer = nil
@@ -1570,6 +1578,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         switch action {
         case "ready":
             pageReady = true
+            taskDeck.reset()
             pushAll()
             pushSettings()
         case "select":
@@ -1589,11 +1598,13 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         case "setclose": closeSettings()
         case "dialog": dialogOpen = message["on"] as? Bool == true
         case "closeWindow": window.performClose(nil)
-        case "focusInput": if !settingsOpen { window.makeFirstResponder(input) }
+        case "focusInput": if !settingsOpen && !tasksOpen { window.makeFirstResponder(input) }
         case "focusPage": window.makeFirstResponder(web)
         case "redo": redo(message["text"] as? String, at: message["n"] as? Int, files: message["files"] as? Bool == true)
         case "fork": if let id = message["c"] as? String ?? current?.id { fork(id, at: message["n"] as? Int) }
         case "sideChat", "sideNew", "sideDrop", "sideDraft", "sideSend", "sideStop": receiveSide(message["a"] as? String ?? "", message)
+        case "tasks": message["on"] as? Bool == true ? openTasks() : closeTasks()
+        case "task": if let id = message["id"] as? String { onOpenTask?(id) }
         case "rename":
             if let id = message["id"] as? String, let title = message["t"] as? String { applyRename(id, title) }
             else if let current { callPage("rename", current.id) }
@@ -1633,7 +1644,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
             case "addRepo": addRepo()
             case "sendNow":
                 // 대화 화면에서 누른 ⌘엔터: 입력칸 글을 보냄. 답하는 중이면 멈추고 바로.
-                guard !isAsking, !completion.isVisible else { return }
+                guard !isAsking, !completion.isVisible, !tasksOpen else { return }
                 let cmdMode = AssistantPrefs.get("sendKey") == "cmd"
                 if currentRun != nil, !cmdMode || message["shift"] as? Bool == true { sendNow() } else { send() }
             case "newIn":
@@ -1744,6 +1755,8 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         pushList()
         pushChat()
         if currentRun != nil { pushLive() }
+        pushTasks()
+        if tasksOpen { callPage("taskRoom", true) }
     }
 
     private let rowTimeFormatter: DateFormatter = {
@@ -2804,6 +2817,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
             requestQuit()
         case "dictate":
             // 옆 대화 입력칸이나 찾기 칸처럼 웹 화면에서 쓰던 중이면 그 자리에, 아니면 왼쪽 입력칸에 받아 적음.
+            guard !tasksOpen else { return }
             guard window.firstResponder !== input else { return beginDictation() }
             let code = "(()=>{const a=document.activeElement;return !!a&&(a.tagName==='TEXTAREA'||a.tagName==='INPUT'||a.isContentEditable)})()"
             web.evaluateJavaScript(code) { [weak self] value, _ in
@@ -3241,7 +3255,51 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
 
     // MARK: 설정 페이지
 
+    // MARK: 작업 모아보기
+
+    /// 레토 배지와 메뉴에서 부름. 창이 닫혀 있으면 열고 목록부터 보여 줌.
+    func showTasks() {
+        show()
+        openTasks()
+    }
+
+    /// 안 보이는 동안에는 작업 상태를 받지 않아도 됨. 열 때 한 번 받음.
+    var isShown: Bool { window.isVisible }
+
+    func updateTasks(_ next: [AssistantTask]) {
+        guard next != tasks else { return }
+        tasks = next
+        pushTasks()
+    }
+
+    private func pushTasks() {
+        guard pageReady else { return }
+        let page = taskDeck.page(tasks)
+        if let art = taskDeck.art(tasks) { callPage("taskArt", art) }
+        callPage("tasks", page)
+    }
+
+    private func openTasks() {
+        guard !tasksOpen else { return }
+        closeSettings()
+        tasksOpen = true
+        dock.isHidden = true; shadeDock()
+        completion.hide()
+        callPage("taskRoom", true)
+        // 숨은 입력칸에 글이 들어가지 않고 Esc 로 닫히게 웹 화면에 포커스를 줌.
+        window.makeFirstResponder(web)
+    }
+
+    private func closeTasks() {
+        guard tasksOpen else { return }
+        tasksOpen = false
+        dock.isHidden = settingsOpen || paneCovers; shadeDock()
+        callPage("taskRoom", false)
+        window.makeFirstResponder(input)
+    }
+
     private func openSettings() {
+        closeTasks()
         settingsOpen = true
         dock.isHidden = true; shadeDock()
         completion.hide()
@@ -3249,6 +3307,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
     }
 
     private func closeSettings() {
+        closeTasks()
         guard settingsOpen else { return }
         settingsOpen = false
         dock.isHidden = paneCovers; shadeDock()
@@ -4090,7 +4149,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         if width < 0 {
             dock.isHidden = true; shadeDock()
         } else {
-            dock.isHidden = settingsOpen; shadeDock()
+            dock.isHidden = settingsOpen || tasksOpen; shadeDock()
             dockTrailing.constant = -CGFloat(width + rail) * assistantScale
         }
         let open = width != 0
@@ -5539,6 +5598,9 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         window.setFrameOrigin(NSPoint(x: -size.width + 40, y: 0))
         window.orderFrontRegardless()
         contextLoaded = true
+        // --tasks: 작업 LP 예시. --taskroom: 전체 목록을 연 모습.
+        taskDeck = AssistantTaskDeck(defaults: nil)
+        if arguments.contains("--tasks") { tasks = previewAssistantTasks() }
         owner = "rehyundesign"
         repos = [AssistantRepo(slug: "rehyundesign/retto", path: "/Users/luxia/Documents/retto"),
                  AssistantRepo(slug: "rehyundesign/claude-set", path: "/Users/luxia/Documents/git-rehyundesign")]
@@ -5628,6 +5690,10 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
                 spin(until: { false }, timeout: 0.4)
                 web.evaluateJavaScript("var e=document.getElementById('set-\(id)');if(e)document.getElementById('setc').scrollTop=e.offsetTop-12")
             }
+        }
+        if arguments.contains("--taskroom") {
+            openTasks()
+            web.evaluateJavaScript("document.querySelector('.lproom').getAnimations().forEach(a=>a.finish())")
         }
         if arguments.contains("--unread"), let other = conversations.first(where: { $0.id != current?.id }) {
             unread.insert(other.id)
@@ -6611,6 +6677,39 @@ extension AssistantWindow {
         _ = js("(document.querySelector('#pbody [data-sch^=d]').click(),1)")
         clickDialog()
         see("예약 지움", "document.querySelectorAll('#pbody .schi').length", "0")
+
+        // 작업 모아보기: 웹 화면과 입력칸을 덮고, 앱으로 골라 보고, 가기를 누르면 그 작업을 엶. ⌘W 는 목록만 닫음.
+        taskDeck = AssistantTaskDeck(defaults: nil)
+        var went = ""
+        onOpenTask = { went = $0 }
+        // 앞 검사(되돌리기 취소)에서 지워진 파일을 다시 만듦.
+        try? "<!doctype html><title>가게</title>".write(toFile: page, atomically: true, encoding: .utf8)
+        callPage("openSide", page); wait(3, until: { !browser.host.isHidden })
+        check("모아보기 전 웹 화면이 보임", !browser.host.isHidden)
+        updateTasks(previewAssistantTasks()); wait(0.2)
+        let tabCount = js("R.where().tabs.length")
+        _ = js("(document.querySelector('.lpdoor').click(),1)"); wait(2, until: { tasksOpen && browser.host.isHidden })
+        check("모아보기가 웹 화면과 입력칸을 덮음", tasksOpen && browser.host.isHidden && dock.isHidden)
+        see("작업마다 한 줄", "document.querySelectorAll('.lproom .song').length", String(tasks.count))
+        _ = js("(document.querySelector('.lpapps [data-app=Orca]').click(),1)")
+        see("앱으로 골라 보기", "document.querySelectorAll('.lproom .song').length", String(tasks.filter { $0.app == "Orca" }.count))
+        _ = js("(document.querySelector('.lproom .lpgo').click(),1)"); wait(1, until: { went != "" })
+        check("가기가 그 작업을 엶", tasks.first { $0.app == "Orca" }?.id == went)
+        // 가려진 입력칸의 글은 보내지 않고, Esc 는 창이 아니라 목록만 닫음.
+        input.string = "쓰다 만 글"
+        let before = store.entries(first).count
+        _ = js("(document.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',metaKey:true,bubbles:true,cancelable:true})),1)")
+        receive(["a": "cmd", "c": "sendNow"]); wait(0.3)
+        check("목록이 열려 있으면 ⌘Enter 로 안 보냄", input.string == "쓰다 만 글" && store.entries(first).count == before && runs.isEmpty)
+        _ = js("(window.__go=document.querySelector('.lproom .lpgo'),1)"); pushTasks(); wait(0.2)
+        check("바뀐 것이 없으면 단추가 그대로", js("window.__go.isConnected") == "true")
+        _ = js("(document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true})),1)"); wait(1, until: { !tasksOpen })
+        check("Esc 는 목록만 닫음", !tasksOpen && window.isVisible)
+        input.string = ""; inputChanged()
+        openTasks(); wait(1, until: { browser.host.isHidden })
+        _ = js("(R.key({n:'close'}),1)"); wait(2, until: { !tasksOpen && !browser.host.isHidden })
+        check("⌘W 는 목록만 닫음", !tasksOpen && !dock.isHidden && !browser.host.isHidden && js("R.where().tabs.length") == tabCount)
+        updateTasks([])
 
         // 좁은 창: 도구가 문서 위에 겹치고, 문서를 누르면 닫힘.
         _ = js("(R.key({n:'closeAll'}),1)"); wait(0.3)
