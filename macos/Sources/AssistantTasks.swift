@@ -245,7 +245,7 @@ func assistantTasksStyle() -> String {
 /* 왼쪽 목록의 문 */
 .lpdoor{flex:none;display:flex;align-items:center;gap:9px;width:100%;min-height:52px;margin-top:8px;padding:4px 10px 5px 5px;border-radius:26px;text-align:left;color:#4E3524;background:#FFFEF7;box-shadow:0 2px 0 #E9DCC0}
 .lpdoor:hover{background:#F8F0DC}.lpdoor[aria-pressed=true]{background:#F8E2A0;box-shadow:0 2px 0 #E3C778}
-.lpdoor .lp{--s:43px}.lpdoor .dt{flex:1;min-width:0;font-size:15px;line-height:19px;font-weight:600}.lpdoor em{font:650 13.4px/20px ui-rounded,sans-serif;min-width:20px;padding:0 6px;border-radius:10px;background:#A9D5F5;color:#123F66;text-align:center}
+.lpdoor .lp{--s:43px}.lpdoor .dt{flex:1;min-width:0;font-size:15px;line-height:19px;font-weight:600}.lpdoor em{font:650 13.4px/20px ui-rounded,sans-serif;min-width:20px;padding:0 6px;border-radius:10px;background:var(--b);color:var(--f);text-align:center}
 .lpdoor:hover .lp .v{animation:lpspin 2.6s linear infinite}
 .shut .lpdoor{width:46px;min-height:46px;padding:1.5px;margin-inline:auto}.shut .lpdoor .dt{display:none}.shut .lpdoor em{position:absolute;margin:-34px 0 0 28px}
 /* 첫 화면의 턴테이블. 작업이 있으면 "최근 작업" 요약 대신 보임 */
@@ -291,8 +291,10 @@ const door=document.createElement('button');door.className='lpdoor';door.title='
 door.onclick=()=>{src=null;ask(!open)};
 function ask(on){show(on);post('tasks',{on})}
 
-function paintDoor(){const n=jobs.filter(j=>j.k==='ask').length;door.setAttribute('aria-pressed',open);door.setAttribute('aria-label','작업 모아보기'+(n?`, 답 필요 ${n}개`:''));
- door.innerHTML=disc(ART.faces.door||ART.retto,!ART.faces.door,'#F8E2A0',open)+`<span class="dt">작업 모아보기</span>${n?`<em>${n}</em>`:''}`}
+function paintDoor(){const n=jobs.filter(j=>j.k!=='idle').length,ask=jobs.some(j=>j.k==='ask');door.setAttribute('aria-pressed',open);door.setAttribute('aria-label','작업 모아보기'+(n?', '+summary():''));
+ // 쉬는 중을 뺀 작업 수. 올리면 무엇이 몇 개인지 보임. 답할 것이 있으면 파란색, 없으면 초록색.
+ door.title=n?summary():'작업 모아보기';delete door.dataset.tip;
+ door.innerHTML=disc(ART.faces.door||ART.retto,!ART.faces.door,'#F8E2A0',open)+`<span class="dt">작업 모아보기</span>${n?`<em class="s-${ask?'ask':'run'}">+${n}</em>`:''}`}
 
 function markup(){return `<header class="lphead"><button data-side aria-label="대화 목록 여닫기" title="대화 목록 여닫기">${I('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M9 5v14"/>')}</button><h2>작업 모아보기</h2><p>${summary()}</p><button data-x aria-label="닫기" title="닫기 (Esc)">${I('<path d="M6 6l12 12M18 6L6 18"/>')}</button></header>`+(jobs.length
   ?`<div class="lpapps" role="group" aria-label="앱으로 골라 보기"><button data-app="" aria-pressed="${!only}">전체 ${jobs.length}</button>${APPS.map(a=>[a,jobs.filter(j=>j.app===a).length]).filter(x=>x[1]).map(([a,n])=>`<button data-app="${a}" aria-pressed="${only===a}">${icon(a)}${a} ${n}</button>`).join('')}</div><div class="songs">${Object.entries(KIND).map(([k,name])=>{const js=jobs.filter(j=>j.k===k&&(!only||j.app===only));return js.length?`<h4><span class="lptag s-${k}">${name}</span>${js.length}</h4>${js.map(j=>
