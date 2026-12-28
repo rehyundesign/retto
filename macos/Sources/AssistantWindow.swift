@@ -1024,12 +1024,18 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         return conversation
     }
 
-    /// 같은 작업 폴더를 쓰는 다른 대화가 답하는 중인지. 같은 폴더에서 두 대화가 동시에 파일을 고치거나 커밋하지 않게 함.
+    /// 같은 작업 폴더를 쓰는 다른 대화가 답하는 중이거나 파일을 되돌리는 중인지. 파일 되돌리기 전에만 봄(되돌리기가 다른 대화의 변경을 덮지 않게).
+    /// 답 시작은 막지 않음. 시작은 workspaceRestoring 을 봄.
     private func workspaceBusy(_ id: String) -> Bool {
         guard let key = conversations.first(where: { $0.id == id })?.workspaceKey ?? (current?.id == id ? current?.workspaceKey : nil) else { return false }
-        // 파일을 되돌리는 동안에도 같은 작업 폴더의 대화(자기 포함)는 시작하지 않고 줄을 섬.
         return runs.keys.contains { other in other != id && conversations.first { $0.id == other }?.workspaceKey == key }
             || restoring.contains { other in conversations.first { $0.id == other }?.workspaceKey == key }
+    }
+    /// 같은 작업 폴더에서 파일을 되돌리는 중인지. 그때만 새 답을 미룸.
+    /// 같은 작업 폴더의 다른 대화가 답하는 중이어도 대화마다 따로 돌림(Orca 처럼). 파일 되돌리기만 그 대화들이 끝난 뒤에 함.
+    private func workspaceRestoring(_ id: String) -> Bool {
+        guard let key = conversations.first(where: { $0.id == id })?.workspaceKey ?? (current?.id == id ? current?.workspaceKey : nil) else { return false }
+        return restoring.contains { other in conversations.first { $0.id == other }?.workspaceKey == key }
     }
     private var currentRun: AssistantActiveRun? { current.flatMap { runs[$0.id] } }
     /// 답을 만들고 있는 대화가 하나라도 있는지. ⌘Q 가 묻기 전에 봄.
@@ -2275,7 +2281,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
     }
 
     /// 작업 폴더 정리. 커밋 안 된 변경이나 합쳐지지 않은 커밋이 있으면 개수를 보여 주고 멈춤.
-    /// 다 깨끗하면 작업 폴더를 지우고 retto/ 브랜치도 지움(합쳐진 것만이라 git branch -d).
+    /// 다 깨끗하면 작업 폴더를 지우고 이 대화의 브랜치도 지움(합쳐진 것만이라 git branch -d).
     @objc private func tidyWorktrees(_ sender: NSMenuItem) {
         guard let (target, _) = menuTarget(sender) else { return }
         let folders = store.worktrees(target)
@@ -2326,7 +2332,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
             return
         }
         ask("작업 폴더를 정리할까요?",
-            folders.map(\.lastPathComponent).joined(separator: ", ") + " 작업 폴더와 \(target.branch ?? "retto/") 브랜치를 지워요. 커밋은 다 기본 브랜치에 합쳐져 있어요."
+            folders.map(\.lastPathComponent).joined(separator: ", ") + " 작업 폴더와 \(target.branch ?? "대화") 브랜치를 지워요. 커밋은 다 기본 브랜치에 합쳐져 있어요."
                 + (ignored > 0 ? " git 이 무시하는 파일 \(ignored)개(.env, 빌드 결과 등)도 함께 지워져요." : "") + " 대화 기록은 남아요.",
             [("정리", ignored > 0 ? "lose" : "go"), ("취소", "")]) { [weak self] n in
             if n == 0 { self?.removeWorktrees(target, folders, run) }
@@ -3639,7 +3645,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
             listRow("추가한 레포", items: AssistantPrefs.addedRepos.enumerated().map { ["t": $0.element.replacingOccurrences(of: home, with: "~"), "s": "직접 추가함", "x": "addedRemove:\($0.offset)"] },
                     empty: "개인 레포가 아니어도 여기서 추가하면 레토가 고칠 수 있어요", [("레포 추가…", "addRepo")]),
             ["k": "text", "label": "브랜치 이름", "sub": "대화마다 따로 만듦. push 와 합치기는 직접",
-             "text": "retto/<대화 제목>-<ID 4자>"],
+             "text": owner.isEmpty ? "retto/<대화 제목>-<ID 4자>" : "\(owner)/<대화 제목>"],
             btnRow("작업 폴더 위치", text: store.root.appendingPathComponent("worktrees").path.replacingOccurrences(of: home, with: "~"),
                    [("열기", "worktrees")]),
         ]])
@@ -4427,7 +4433,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         guard let current, show else { queueShown = nil; dockMoved(); return }
         let running = isRunning(current.id)
         queuePanel.note = held.contains(current.id) ? "멈춰 있어요. \"지금 보내기\"를 누르면 이어서 보내요"
-            : running ? "" : workspaceBusy(current.id) ? "같은 작업 폴더의 다른 대화가 끝나면 보내요"
+            : running ? "" : workspaceRestoring(current.id) ? "파일을 되돌리는 중이에요. 끝나면 보내요"
             : runs.count >= Self.maxRuns ? "다른 대화가 끝나면 보내요" : ""
         queuePanel.onNow = { [weak self] order in self?.queueNow(order) }
         queuePanel.onEdit = { [weak self] order in self?.queueEdit(order) }
@@ -4490,8 +4496,8 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
             pushChat()
             pushLive()
             pushSideLive(current.id)
-        } else if workspaceBusy(current.id) {
-            // 같은 작업 폴더의 다른 대화가 끝나면 보냄(판 안내에 표시).
+        } else if workspaceRestoring(current.id) {
+            // 파일 되돌리기가 끝나면 보냄(판 안내에 표시).
         } else if runs.count >= Self.maxRuns {
             // 사람이 직접 누른 "지금 보내기"는 한꺼번에 도는 수를 넘어도 바로 시작.
             if let slot = queueIndices(current.id).first {
@@ -5145,7 +5151,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
 
     /// 지금 대화에 말 하나를 보냄. 답하는 중이면 줄을 세움. 입력칸은 건드리지 않음.
     private func deliver(_ text: String, _ items: [PendingAttachment]) {
-        if currentRun != nil || runs.count >= Self.maxRuns || current.map({ workspaceBusy($0.id) }) == true {
+        if currentRun != nil || runs.count >= Self.maxRuns || current.map({ workspaceRestoring($0.id) }) == true {
             // 이 대화가 답하는 중이면(또는 한꺼번에 돌 수 있는 수가 찼으면) 버리지 않고 이어서 보낼 말로 넣어 둠.
             var target: AssistantConversation
             if let current { target = current } else {
@@ -5207,7 +5213,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         queue.removeAll { conversation($0.conversationId) == nil }
         let order = (preferred.map { [$0] } ?? []) + conversations.map(\.id)
         var started = Set<String>()
-        for id in order where runs.count < Self.maxRuns && !started.contains(id) && !isRunning(id) && !held.contains(id) && !workspaceBusy(id) {
+        for id in order where runs.count < Self.maxRuns && !started.contains(id) && !isRunning(id) && !held.contains(id) && !workspaceRestoring(id) {
             guard let index = queueIndices(id).first else { continue }
             started.insert(id)
             let next = queue.remove(at: index)
@@ -5219,7 +5225,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
     /// 한 턴 시작. conversationId 가 nil 이면 새 대화를 만듦. 보고 있지 않은 대화면 화면은 그대로 둠.
     private func startTurn(conversationId: String?, text: String, items: [PendingAttachment], promptPrefix: String = "") {
         // 같은 대화가 이미 답하는 중이면 겹쳐 돌리지 않고 줄 세움.
-        if let conversationId, isRunning(conversationId) || workspaceBusy(conversationId) {
+        if let conversationId, isRunning(conversationId) || workspaceRestoring(conversationId) {
             queue.append(QueuedSend(conversationId: conversationId, text: text, items: items))
             updateChrome()
             pushSide(conversationId)
@@ -5241,8 +5247,8 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         if conversationId == nil || conversation.id == current?.id { current = conversation }
         defer { pushSide(conversation.id) }
         conversations = sortedConversations()
-        // 같은 작업 폴더의 다른 대화가 답하는 중이면 그 대화가 끝난 뒤 보냄.
-        if workspaceBusy(conversation.id) {
+        // 같은 작업 폴더에서 파일을 되돌리는 중이면 끝난 뒤 보냄.
+        if workspaceRestoring(conversation.id) {
             queue.append(QueuedSend(conversationId: conversation.id, text: text, items: items))
             reloadConversations()
             pushChat()
@@ -5321,7 +5327,13 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         var conversation = self.conversation(original.id) ?? original
         // 브랜치는 첫 실행 때 제목으로 정하고, 제목이 바뀌어도 그대로 둔다.
         if conversation.branch == nil {
-            conversation.branch = assistantBranchName(title: conversation.title, id: conversation.id)
+            // luxia 의 브랜치나 다른 대화의 브랜치와 겹치지 않는 이름. 여기서 모르는 레포는 retto-worktree 가 한 번 더 막음.
+            let used = Set(store.list().compactMap { $0.branch?.lowercased() })
+            // 같은 레포의 작업 폴더가 여럿이어도 레포마다 한 번만 봄.
+            let places = conversation.repoPath.map { [$0] } ?? Array(Dictionary(self.repos.map { ($0.gitDir ?? $0.path, $0.path) }) { first, _ in first }.values)
+            conversation.branch = assistantBranchName(title: conversation.title, id: conversation.id, owner: owner) { name in
+                used.contains(name.lowercased()) || places.contains { !toolbox.runGit(URL(fileURLWithPath: $0), assistantBranchLookup(name)).1.isEmpty }
+            }
             update(conversation)
         }
         let engine = conversation.engine
@@ -5409,7 +5421,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
                 .merging(environment.filter { ["RETTO_WORKTREES", "RETTO_BRANCH", "RETTO_REPO", "RETTO_BASE", "RETTO_PARENT"].contains($0.key) }) { $1 }
             run.broker = AssistantAskBroker(
                 home: store.homeURL, checker: checker,
-                ownGit: engine == .codex ? assistantOwnGit(codex: executable, repos: repos, store: store, worktreesPath: worktreesPath, searchPath: searchPath) : nil,
+                ownGit: engine == .codex ? assistantOwnGit(codex: executable, repos: repos, store: store, worktreesPath: worktreesPath, searchPath: searchPath, branch: conversation.branch) : nil,
                 environment: open,
                 isCancelled: { [weak run] in run?.runner.stopped ?? true },
                 isAlways: { [weak self] in self?.askAlways[conversationId]?.contains($0) == true },
