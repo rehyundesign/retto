@@ -1,8 +1,9 @@
 import AppKit
 import ApplicationServices
+import CryptoKit
 import UniformTypeIdentifiers
 // 이 맥에 켜진 카카오톡 앱을 손쉬운 사용으로 읽고, 직접 쓴 글을 대신 넣어 보냄.
-// 카톡을 앞으로 가져오지 않음. 읽은 글은 화면에만 보내고 파일, 기록, AI 에는 넘기지 않음.
+// 카톡을 앞으로 가져오지 않음. 읽은 글은 화면에만 보내고 파일, 기록, AI 에는 넘기지 않음. 받은 사진은 자리(경로)와 크기만 설정에 적음.
 // 카톡이 다른 데스크톱에 있으면 창 목록(AXWindows)이 비므로 주 창과 초점 창도 같이 보고, 찾은 창은 기억해 둠.
 
 struct KakaoRoom: Equatable {
@@ -40,7 +41,7 @@ struct KakaoPiece {
 }
 
 enum KakaoProblem: String, Error {
-    case permission, off, list, room, twins, opened, draft, focus, send, unsure, long, gone, elsewhere, noMedia, noFile, already, folder, sheet, busySave, upload
+    case permission, off, list, room, twins, opened, draft, focus, send, unsure, long, gone, elsewhere, noMedia, noMenu, expired, noFile, already, folder, sheet, busySave, upload
     var message: String {
         switch self {
         case .permission: return "레토가 카톡 창을 읽으려면 손쉬운 사용 권한이 필요해요."
@@ -51,8 +52,10 @@ enum KakaoProblem: String, Error {
         case .opened: return "이 방이 카톡에 이미 열려 있어서 맞는 방인지 확인하지 못했어요. 카톡에서 그 창을 닫고 다시 눌러 주세요."
         case .long: return "한 번에 5,000자까지 보낼 수 있어요. 나눠서 보내 주세요."
         case .elsewhere: return "카톡이 채팅 탭이 아니에요."
-        case .noMedia: return "카톡에서 이 사진이나 파일을 찾지 못했어요. 유효기간이 지났으면 받을 수 없어요."
-        case .noFile: return "받은 파일을 다운로드 폴더에서 찾지 못했어요. 다운로드 폴더나 카톡에서 확인해 주세요."
+        case .noMedia: return "카톡에서 이 사진이나 파일을 찾지 못했어요. 새 글이 많이 와서 위로 밀렸을 수 있어요."
+        case .noMenu: return "카톡에서 저장 메뉴를 열지 못했어요. 한 번 더 눌러 주세요."
+        case .expired: return "카톡이 저장하기를 보여 주지 않아요. 유효기간이 지났으면 받을 수 없어요."
+        case .noFile: return "받은 파일을 찾지 못했어요. 지웠거나 옮겼으면 다시 받을 수 있어요."
         case .already: return "카톡에서 이미 받은 파일인데 다운로드 폴더에 없어요. 카톡에서 열어 주세요."
         case .folder: return "다운로드 폴더를 볼 수 없어요. 시스템 설정의 개인정보 보호에서 레토의 다운로드 폴더 접근을 켜 주세요."
         case .sheet: return "카톡에 파일을 넣지 못해서 보내지 않았어요. 다시 해 보고, 안 되면 카톡에서 보내 주세요."
@@ -199,6 +202,8 @@ protocol KakaoSource: AnyObject {
     func takeLeftover() -> String?
     /// 사진이나 파일을 카톡이 다운로드 폴더에 저장하게 함. 누르기 전의 폴더 모습을 돌려줌.
     func save(_ id: String) throws -> KakaoSaving
+    /// 저장이 끝났거나 그만 기다릴 때 부름.
+    func settle(_ files: [URL])
     /// 방 창을 앞으로 올리고 사용자에게 넘김. 그 뒤로 레토가 닫지 않음.
     func show()
     func leave()
@@ -212,6 +217,8 @@ struct KakaoSaving {
     var info = ""
     /// 카톡이 전에 이미 받아 둔 것.
     var already = false
+    /// 이미 받아 둔 사진을 카톡의 "폴더열기"로 찾은 것.
+    var found: [URL] = []
 }
 
 func kakaoDownloads() -> URL { FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Downloads") }
@@ -225,6 +232,59 @@ func kakaoArrived(_ now: Set<String>, _ saving: KakaoSaving) -> [String] {
     let shape = "^" + NSRegularExpression.escapedPattern(for: want.deletingPathExtension) + "( ?\\([0-9]+\\)|[ _-][0-9]+)?$"
     return new.filter { let got = $0.precomposedStringWithCanonicalMapping as NSString
         return got.pathExtension.lowercased() == want.pathExtension.lowercased() && got.deletingPathExtension.range(of: shape, options: .regularExpression) != nil }.sorted()
+}
+
+/// 줄이 보이는 칸 가운데에 오는 스크롤 막대 값(0 맨 위, 1 맨 아래).
+func kakaoScroll(line: CGRect, table: CGRect, view: CGRect) -> Double {
+    guard table.height > view.height else { return 1 }
+    return min(1, max(0, (line.midY - table.minY - view.height / 2) / (table.height - view.height)))
+}
+
+/// 대화에 보여 줄 수 있는 실제 사진과 동영상만.
+func kakaoShowable(_ urls: [URL]) -> [URL] {
+    urls.filter { url in
+        guard let type = UTType(filenameExtension: url.pathExtension), type.conforms(to: .image) || type.conforms(to: .movie) else { return false }
+        return (try? url.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true
+    }
+}
+
+/// 받은 사진의 자리. 레토를 껐다 켜도 다시 보여 주려고 설정에 적음.
+/// 방 이름과 보낸 사람은 적지 않고, 알아볼 수 없게 바꾼 값(해시)과 파일 경로, 크기만 둠. 파일이 없어졌거나 바뀌었으면 잊음.
+struct KakaoShelf {
+    static let limit = 300
+    private static let key = "RettoKakaoSaved"
+    private let defaults: UserDefaults?
+    private var order: [String] = []
+    private var files: [String: [[String: Any]]] = [:]
+
+    init(defaults: UserDefaults?) {
+        self.defaults = defaults
+        for item in defaults?.array(forKey: Self.key) as? [[String: Any]] ?? [] {
+            guard let id = item["id"] as? String, let list = item["files"] as? [[String: Any]], files[id] == nil else { continue }
+            order.append(id); files[id] = list
+        }
+    }
+    static func name(_ room: String, _ id: String) -> String {
+        SHA256.hash(data: Data((room + "\n" + id).utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+    private static func size(_ path: String) -> Int? { (try? FileManager.default.attributesOfItem(atPath: path))?[.size] as? Int }
+
+    mutating func keep(_ room: String, _ id: String, _ urls: [URL]) {
+        let name = Self.name(room, id), list = urls.compactMap { url in Self.size(url.path).map { ["path": url.path, "size": $0] as [String: Any] } }
+        guard !list.isEmpty else { return }
+        order.removeAll { $0 == name }
+        order.append(name); files[name] = list
+        while order.count > Self.limit { files[order.removeFirst()] = nil }
+        defaults?.set(order.map { ["id": $0, "files": files[$0] ?? []] as [String: Any] }, forKey: Self.key)
+    }
+    func find(_ room: String, _ id: String) -> [URL]? {
+        guard let list = files[Self.name(room, id)], !list.isEmpty else { return nil }
+        let urls = list.compactMap { item -> URL? in
+            guard let path = item["path"] as? String, let size = item["size"] as? Int, Self.size(path) == size else { return nil }
+            return URL(fileURLWithPath: path)
+        }
+        return urls.count == list.count ? urls : nil
+    }
 }
 
 /// 모든 함수는 한 줄로 된 뒤쪽 큐에서만 부름.
@@ -241,6 +301,16 @@ final class KakaoApp: KakaoSource {
     private var openedHere = false
     /// 읽은 범위보다 위쪽의 마지막 날짜 줄. 줄 번호까지 훑어 둔 데를 기억해 새 줄만 더 봄.
     private var above = (rows: 0, upTo: 0, day: "")
+    /// 스크롤을 보던 자리로 돌리는 일. 저장이 끝나기 전에 돌리면 그 줄이 사라져 카톡이 저장하지 않음(2026-12-28 확인).
+    private var back: (() -> Void)?
+    func settle(_ files: [URL] = []) {
+        back?(); back = nil
+        guard let view = finderView else { return }
+        finderView = nil
+        // 카톡이 저장한 것을 Finder 에서 골라 보일 때까지 잠깐 기다렸다가 정리함.
+        if !files.isEmpty { _ = waitFor(1) { windows(view.root).contains { Set(chosen($0)) == Set(files) } } }
+        tidy(view, files)
+    }
     /// 클립보드를 빌려 쓰는 중.
     private(set) var borrowing = false
     /// "카톡에서 열기"로 넘긴 방 창. 다시 들어올 때 같은 방으로 알아봄.
@@ -545,6 +615,114 @@ final class KakaoApp: KakaoSource {
         }
         return nil
     }
+    private func frame(_ element: AXUIElement) -> CGRect {
+        var point = CGPoint.zero, size = CGSize.zero
+        if let raw = value(element, "AXPosition"), CFGetTypeID(raw) == AXValueGetTypeID() { AXValueGetValue(raw as! AXValue, .cgPoint, &point) }
+        if let raw = value(element, "AXSize"), CFGetTypeID(raw) == AXValueGetTypeID() { AXValueGetValue(raw as! AXValue, .cgSize, &size) }
+        return CGRect(origin: point, size: size)
+    }
+    /// 카톡은 화면에 보이는 줄에서만 우클릭 메뉴를 엶. 위로 지나간 사진을 누르면 "찾지 못했어요"가 되던 까닭(2026-12-28 확인:
+    /// 안 보이는 줄 7개 모두 실패, 스크롤하면 10개 모두 바로 열림). 그 줄까지 스크롤하고, 보던 자리로 돌리는 일을 돌려줌.
+    private func scroll(to row: AXUIElement, in table: AXUIElement) -> () -> Void {
+        guard let area = element(table, "AXParent"), let bar = element(area, "AXVerticalScrollBar"), let old = value(bar, "AXValue") as? Double else { return {} }
+        let view = frame(area), line = frame(row)
+        if line.minY >= view.minY, line.maxY <= view.maxY { return {} }
+        AXUIElementSetAttributeValue(bar, "AXValue" as CFString, kakaoScroll(line: line, table: frame(table), view: view) as CFNumber)
+        _ = waitFor(1) { let now = frame(row); return now.midY > view.minY && now.midY < view.maxY }
+        usleep(150_000)
+        let mine = value(bar, "AXValue") as? Double
+        return { [weak self] in
+            // 그사이 직접 스크롤했으면 그대로 둠.
+            guard let self, let mine, let now = self.value(bar, "AXValue") as? Double, abs(now - mine) < 0.02 else { return }
+            AXUIElementSetAttributeValue(bar, "AXValue" as CFString, old as CFNumber)
+        }
+    }
+
+    /// 누르기 전 Finder 의 모습. 카톡은 저장할 때도, "폴더열기"를 누를 때도 Finder 에서 그 사진을 골라 둠(2026-12-28 확인).
+    private struct FinderView {
+        let root: AXUIElement, pid: pid_t, windows: [AXUIElement], numbers: Set<Int>, front: NSRunningApplication?
+        /// 비우지 못해 그대로 골라져 있는 사진. 다른 사진일 수 있어 답으로 쓰지 않음.
+        let stuck: Set<URL>
+    }
+    private var finderView: FinderView?
+    private static let finder = "com.apple.finder"
+
+    private func watchFinder() -> FinderView? {
+        guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: Self.finder).first else { return nil }
+        let root = AXUIElementCreateApplication(app.processIdentifier), list = windows(root)
+        // 전에 골라 둔 카톡 사진이 남아 있으면 이번 것과 구분할 수 없어 선택을 비움. 카톡 사진이 아닌 선택은 건드리지 않음.
+        for window in list where !kakaoNamed(chosen(window)).isEmpty { clear(window) }
+        return FinderView(root: root, pid: app.processIdentifier, windows: list, numbers: Self.windowNumbers(app.processIdentifier),
+                          front: NSWorkspace.shared.frontmostApplication, stuck: Set(list.flatMap(chosen)))
+    }
+    private func kakaoNamed(_ urls: [URL]) -> [URL] { urls.filter { $0.lastPathComponent.hasPrefix("KakaoTalk_") } }
+    private func clear(_ window: AXUIElement) {
+        func walk(_ element: AXUIElement, _ depth: Int) {
+            for name in ["AXSelectedRows", "AXSelectedChildren"] {
+                // 고른 것이 모두 카톡 사진일 때만 비움. 옆 막대나 상위 폴더, 다른 파일과 함께 고른 것은 그대로 둠.
+                guard let rows = value(element, name) as? [AXUIElement], !rows.isEmpty, rows.count <= 30,
+                      rows.allSatisfy({ let own = self.files($0); return !own.isEmpty && self.kakaoNamed(own).count == own.count }) else { continue }
+                AXUIElementSetAttributeValue(element, name as CFString, [] as CFArray)
+            }
+            if depth > 0 { children(element).prefix(40).forEach { walk($0, depth - 1) } }
+        }
+        walk(window, 7)
+        _ = waitFor(0.5) { kakaoNamed(chosen(window)).isEmpty }
+    }
+
+    /// 새로 골라진 카톡 사진만 이 사진으로 봄. 확실하지 않으면 빈 목록이고, 화면에 찾지 못했다고 알림.
+    private func reveal(_ press: () -> Void) -> [URL] {
+        guard let view = watchFinder() else { press(); return [] }
+        press()
+        var hit: [URL] = [], since = Date()
+        _ = waitFor(4) {
+            let now = windows(view.root).lazy.map { self.chosen($0) }.first { !$0.isEmpty && self.kakaoNamed($0).count == $0.count && view.stuck.isDisjoint(with: $0) } ?? []
+            if now != hit { hit = now; since = Date() }
+            return !hit.isEmpty && Date().timeIntervalSince(since) > 0.25
+        }
+        tidy(view, hit)
+        return hit
+    }
+    /// 이 사진을 보여 주려고 방금 생긴 Finder 창만 닫고, Finder 가 앞으로 나왔으면 쓰던 앱으로 돌아옴.
+    /// 다른 데스크톱에 있던 창이나 그사이 직접 연 창은 그대로 둠.
+    private func tidy(_ view: FinderView, _ files: [URL]) {
+        if !files.isEmpty, Self.windowNumbers(view.pid).subtracting(view.numbers).count == 1,
+           let made = windows(view.root).first(where: { window in !view.windows.contains { CFEqual($0, window) } }), Set(chosen(made)) == Set(files),
+           // 탭이 있는 창은 닫으면 다른 탭까지 닫힐 수 있음.
+           !children(made).contains(where: { text($0, "AXRole") == "AXTabGroup" }),
+           let close = element(made, "AXCloseButton") { press(close) }
+        // 사진을 못 찾았으면 그사이 직접 Finder 로 간 것일 수 있어 그대로 둠.
+        guard !files.isEmpty, view.front?.bundleIdentifier != Self.finder, NSWorkspace.shared.frontmostApplication?.bundleIdentifier == Self.finder else { return }
+        // 레토에서 누른 것이면 레토가 스스로 앞으로 나옴. 다른 앱을 대신 올리는 것은 맥이 막을 때가 있음.
+        DispatchQueue.main.async { if view.front?.processIdentifier == getpid() { NSApp.activate(ignoringOtherApps: true) } else { view.front?.activate(options: []) } }
+    }
+    /// 모든 데스크톱에 있는 보통 창의 번호.
+    private static func windowNumbers(_ pid: pid_t) -> Set<Int> {
+        Set((CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []).compactMap {
+            $0[kCGWindowOwnerPID as String] as? pid_t == pid && $0[kCGWindowLayer as String] as? Int == 0 ? $0[kCGWindowNumber as String] as? Int : nil })
+    }
+    /// Finder 의 줄이나 칸 하나가 가리키는 파일.
+    private func files(_ element: AXUIElement, _ depth: Int = 4) -> [URL] {
+        var out: [URL] = []
+        if let url = value(element, "AXURL") as? NSURL, let path = url.filePathURL { out.append(path) }
+        if depth > 0 { for kid in children(element) { out += files(kid, depth - 1).filter { !out.contains($0) } } }
+        return out
+    }
+    /// Finder 창에서 고른 사진과 동영상.
+    private func chosen(_ window: AXUIElement) -> [URL] {
+        var out: [URL] = [], left = 400
+        func walk(_ element: AXUIElement, _ depth: Int) {
+            left -= 1
+            guard left > 0 else { return }
+            for name in ["AXSelectedRows", "AXSelectedChildren"] {
+                for row in (value(element, name) as? [AXUIElement] ?? []).prefix(30) { out += files(row).filter { !out.contains($0) } }
+            }
+            if depth > 0 { children(element).prefix(40).forEach { walk($0, depth - 1) } }
+        }
+        walk(window, 7)
+        return kakaoShowable(out)
+    }
+
     private func item(_ menu: AXUIElement, _ names: [String]) -> AXUIElement? {
         children(menu).first { names.contains(text($0, "AXTitle")) && (value($0, "AXEnabled") as? Bool ?? false) }
     }
@@ -561,12 +739,20 @@ final class KakaoApp: KakaoSource {
         let labeled = kakaoLabeled(kept.map(\.message), day: dayAbove(all, max(0, all.count - 50)))
         guard let at = labeled.firstIndex(where: { $0.id == id }), let box = children(kept[at].row).first else { throw KakaoProblem.noMedia }
         var saving = KakaoSaving(before: Set(before), kind: labeled[at].kind, name: labeled[at].text, info: labeled[at].info)
-        guard let menu = menu(box, in: window, root: root) else { throw KakaoProblem.noMedia }
-        if let press = item(menu, ["저장하기", "저장", "모두 저장하기", "모두 저장", "전체 저장"]) { self.press(press); return saving }
+        settle()
+        back = scroll(to: kept[at].row, in: table)
+        var waiting = false
+        defer { if !waiting { settle() } }
+        guard let menu = menu(box, in: window, root: root) else { throw KakaoProblem.noMenu }
+        if let press = item(menu, ["저장하기", "저장", "모두 저장하기", "모두 저장", "전체 저장"]) {
+            finderView = saving.kind == .image ? watchFinder() : nil
+            self.press(press); waiting = true
+            return saving
+        }
         // 전에 받은 것이면 "폴더열기"(사진)나 "열기"(파일)만 있음.
         saving.already = item(menu, ["폴더열기", "열기"]) != nil
-        if saving.kind == .image, let folder = item(menu, ["폴더열기"]) { self.press(folder) } else { dismiss(menu) }
-        guard saving.already else { throw KakaoProblem.noMedia }
+        if saving.kind == .image, let folder = item(menu, ["폴더열기"]) { saving.found = reveal { self.press(folder) } } else { dismiss(menu) }
+        guard saving.already else { throw KakaoProblem.expired }
         return saving
     }
 
@@ -717,9 +903,13 @@ final class KakaoFake: KakaoSource {
         sentFiles = files.map(\.lastPathComponent)
         for file in files { log.append(KakaoMessage(kind: UTType(filenameExtension: file.pathExtension)?.conforms(to: .image) == true ? .image : .file, mine: true, text: file.lastPathComponent, time: "오후 2:21")) }
     }
+    func settle(_ files: [URL]) {}
+    /// 이미 받아 둔 사진을 카톡이 가리키는 경우.
+    var found: [URL] = []
     func save(_ id: String) throws -> KakaoSaving {
         try check()
         saved = id
+        if !found.isEmpty { return KakaoSaving(already: true, found: found) }
         // 미리보기가 다운로드 폴더에 있던 진짜 사진을 받은 것으로 보여 주지 않게 함.
         var work = saving
         work.before = Set((try? FileManager.default.contentsOfDirectory(atPath: kakaoDownloads().path)) ?? [])
@@ -844,8 +1034,11 @@ final class KakaoDesk {
     /// 고른 파일. 화면에는 번호와 이름만 주고, 경로는 앱만 앎. 메인에서만 씀.
     private var picked: [Int: URL] = [:]
     private var nextPick = 0
-    /// 받은 것: 방과 이름표마다 파일. 레토를 끄면 잊음. 뒤쪽 큐에서만 씀.
+    /// 받은 것: 방과 이름표마다 파일. 레토를 끄면 잊음. 사진은 shelf 에도 적어 껐다 켜도 남음. 뒤쪽 큐에서만 씀.
     private var got: [String: [URL]] = [:]
+    var shelf = KakaoShelf(defaults: nil)
+    /// 이번에 연 방에서 화면에 이미 알려 준 이름표.
+    private var told: Set<String> = []
     private var roomKey = ""
     private var lastTop: [KakaoRoom] = [], lastFull = Date.distantPast
     private var saving = false
@@ -874,8 +1067,22 @@ final class KakaoDesk {
         return "data:image/jpeg;base64," + data.base64EncodedString()
     }
     /// 날짜를 모르는 이름표("~")는 다른 날 것과 헷갈릴 수 있어, 방을 닫으면 쓰지 않음.
-    private func keep(_ id: String, _ urls: [URL], room: String, token mine: Int) { got[(id.hasPrefix("~") ? "\(mine)\n" : "") + room + "\n" + id] = urls }
-    private func kept(_ id: String) -> [URL]? { got[(id.hasPrefix("~") ? "\(token)\n" : "") + roomKey + "\n" + id] }
+    private func keep(_ id: String, _ urls: [URL], kind: KakaoMessage.Kind, room: String, token mine: Int) {
+        got[(id.hasPrefix("~") ? "\(mine)\n" : "") + room + "\n" + id] = urls
+        // 파일은 이름에 내용이 드러날 수 있어 설정에 적지 않음. 사진 이름은 카톡이 붙인 날짜뿐임.
+        if kind == .image, !id.hasPrefix("~") { shelf.keep(room, id, urls) }
+        if mine == token { told.insert(id) }
+    }
+    private func kept(_ id: String) -> [URL]? {
+        if let urls = got[(id.hasPrefix("~") ? "\(token)\n" : "") + roomKey + "\n" + id], urls.allSatisfy({ FileManager.default.fileExists(atPath: $0.path) }) { return urls }
+        return id.hasPrefix("~") ? nil : shelf.find(roomKey, id)
+    }
+    /// 전에 받은 사진과 파일을 그 자리에 다시 보여 줌.
+    private func tellKept(_ list: [KakaoMessage]) {
+        for message in list where [.image, .file].contains(message.kind) && !message.id.isEmpty && !told.contains(message.id) {
+            if let urls = kept(message.id) { told.insert(message.id); tellSaved(message.id, urls, token: token) }
+        }
+    }
     private func tellSaved(_ id: String, _ urls: [URL], token: Int) {
         say(["op": "saved", "id": id, "token": token, "items": urls.map { url -> [String: Any] in
             ["n": url.lastPathComponent, "img": Self.thumb(url) ?? "", "open": kakaoSafeToOpen(url)] }])
@@ -889,15 +1096,17 @@ final class KakaoDesk {
         // 크기가 그대로면 다 받은 것.
         if !sizes.isEmpty, sizes == last, !sizes.values.contains(0) {
             saving = false
+            defer { source.settle(names.map { downloads.appendingPathComponent($0) }) }
             if work.kind == .image, Date().timeIntervalSince(late) < 600 {
-                say(["op": "saved", "id": id, "token": mine, "items": [[String: Any]](), "why": "사진을 다운로드 폴더에 저장했어요. 앞에 받던 사진과 섞일 수 있어 여기에는 보여 주지 않아요."])
+                say(["op": "saved", "id": id, "token": mine, "items": [[String: Any]](), "why": "사진을 다운로드 폴더에 저장했어요. 앞에 받던 사진과 헷갈리지 않게 한 번 더 누르면 보여 드려요."])
                 return
             }
             let urls = names.map { downloads.appendingPathComponent($0) }
-            keep(id, urls, room: room, token: mine)
+            keep(id, urls, kind: work.kind, room: room, token: mine)
             tellSaved(id, urls, token: mine)
         } else if Date() > end {
             saving = false
+            source.settle([])
             if work.kind == .image { late = Date() }
             fail("saved", KakaoProblem.noFile, ["id": id, "token": mine])
         } else {
@@ -943,6 +1152,7 @@ final class KakaoDesk {
             case "open":
                 guard let name = message["n"] as? String, !name.isEmpty else { return }
                 token += 1
+                told = []
                 let ask = message["ask"] as? Int ?? 0
                 // 끊긴 방을 저절로 다시 여는 것은 카톡을 직접 쓰는 중이면 미룸.
                 if message["auto"] as? Bool == true, source.inUse { say(["op": "later", "ask": ask]); return }
@@ -950,15 +1160,18 @@ final class KakaoDesk {
                 do {
                     try source.open(KakaoRoom(name: name, people: message["p"] as? Int ?? 0, time: "", preview: message["v"] as? String ?? "", unread: 0),
                                     at: message["i"] as? Int, auto: message["auto"] as? Bool ?? false)
-                    say(["op": "room", "ask": ask, "token": token, "msgs": try source.messages(limit: 50).map(\.json)])
-                    for (key, urls) in got where key.hasPrefix(roomKey + "\n") && urls.allSatisfy({ FileManager.default.fileExists(atPath: $0.path) }) {
-                        tellSaved(String(key.dropFirst(roomKey.count + 1)), urls, token: token)
-                    }
+                    let list = try source.messages(limit: 50)
+                    say(["op": "room", "ask": ask, "token": token, "msgs": list.map(\.json)])
+                    tellKept(list)
                     watch(token)
                 } catch { source.leave(); fail("open", error, ["ask": ask]) }
             case "tick":
                 guard message["token"] as? Int == token else { fail("tick", KakaoProblem.gone, ["token": message["token"] as? Int ?? 0]); return }
-                do { say(["op": "room", "token": token, "msgs": try source.messages(limit: 50).map(\.json)]) }
+                do {
+                    let list = try source.messages(limit: 50)
+                    say(["op": "room", "token": token, "msgs": list.map(\.json)])
+                    tellKept(list)
+                }
                 catch { fail("tick", error, ["token": token]) }
             case "send":
                 // 화면이 "보내는 중"에 멈추지 않게, 안 보낼 때도 꼭 답함.
@@ -989,6 +1202,7 @@ final class KakaoDesk {
                 }
             case "save":
                 let id = message["id"] as? String ?? ""
+                defer { beat = Date() }
                 do {
                     guard message["token"] as? Int == token else { throw KakaoProblem.room }
                     guard !saving else { throw KakaoProblem.busySave }
@@ -996,8 +1210,11 @@ final class KakaoDesk {
                     if work.already {
                         // 사진은 카톡이 Finder 에서 보여 줌. 파일은 이름과 용량이 같은 것이 다운로드 폴더에 있으면 그것을 보여 줌.
                         let file = downloads.appendingPathComponent((work.name as NSString).lastPathComponent)
-                        if work.kind == .image { say(["op": "saved", "id": id, "token": token, "items": [[String: Any]](), "why": "전에 받은 사진이라 Finder에서 열었어요."]) }
-                        else if let size = try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? Int, kakaoSizeFits(work.info, size) { keep(id, [file], room: roomKey, token: token); tellSaved(id, [file], token: token) }
+                        if work.kind == .image {
+                            if work.found.isEmpty { say(["op": "saved", "id": id, "token": token, "items": [[String: Any]](), "why": "전에 받은 사진인데 어느 파일인지 찾지 못했어요. Finder나 카톡에서 확인해 주세요."]) }
+                            else { keep(id, work.found, kind: .image, room: roomKey, token: token); tellSaved(id, work.found, token: token) }
+                        }
+                        else if let size = try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? Int, kakaoSizeFits(work.info, size) { keep(id, [file], kind: .file, room: roomKey, token: token); tellSaved(id, [file], token: token) }
                         else { throw KakaoProblem.already }
                     } else {
                         saving = true
@@ -1005,7 +1222,11 @@ final class KakaoDesk {
                     }
                 } catch { fail("saved", error, ["id": id, "token": token]) }
             case "reveal", "look":
-                guard let urls = kept(message["id"] as? String ?? ""), let at = message["at"] as? Int, urls.indices.contains(at) else { return }
+                let id = message["id"] as? String ?? ""
+                guard let urls = kept(id), let at = message["at"] as? Int, urls.indices.contains(at), FileManager.default.fileExists(atPath: urls[at].path) else {
+                    // 보여 준 뒤에 지우거나 옮긴 것.
+                    fail("saved", KakaoProblem.noFile, ["id": id, "token": token]); return
+                }
                 let url = urls[at], open = op == "look" && kakaoSafeToOpen(url)
                 DispatchQueue.main.async { if open { NSWorkspace.shared.open(url) } else { NSWorkspace.shared.activateFileViewerSelecting([url]) } }
             // 방을 놓지 않아 카톡 옆에 레토를 두고 봐도 계속 새로 읽음.
@@ -1029,7 +1250,7 @@ final class KakaoDesk {
     /// 앱을 끌 때. 카톡이 답하지 않아도 1초 넘게 붙잡지 않음.
     func leaveNow() {
         let done = DispatchSemaphore(value: 0)
-        queue.async { [self] in token += 1; source.leave(); done.signal() }
+        queue.async { [self] in token += 1; source.settle([]); source.leave(); done.signal() }
         // 클립보드를 빌려 쓰는 중이면 돌려놓을 때까지 조금 더 기다림.
         _ = done.wait(timeout: .now() + (source.borrowing ? 6 : 1))
     }
@@ -1066,7 +1287,7 @@ let kakaoCSS = #"""
 
 let kakaoJS = #"""
 /* ===== 카톡: 이 맥의 카카오톡 앱을 앱 쪽(KakaoBridge)이 읽고 보냄. 내용은 레토에게 보내지 않음 ===== */
-const KK={tries:0,pend:0,out:[],rooms:null,total:0,n:40,q:'',ask:0,room:null,token:0,msgs:null,draft:{},busy:false,note:null,err:null,last:0,faces:{},files:{},got:{},wait:null,line:[],hold:[],seq:0,moved:0};
+const KK={tries:0,pend:0,out:[],rooms:null,total:0,n:40,q:'',ask:0,room:null,token:0,msgs:null,draft:{},busy:false,note:null,err:null,last:0,faces:{},files:{},got:{},bad:{},wait:null,line:[],hold:[],seq:0,moved:0};
 const kkOn=()=>paneOf().on==='retto:kakao'&&!$('pane').hidden&&!!$('kk');
 const kkTint=n=>['#F8E2A0','#CFE3D2','#CFE6EE','#F6D5C6','#E4D8F0','#DDE8B8'][[...n].reduce((a,c)=>(a*31+c.codePointAt(0))>>>0,7)%6];
 /* 얼굴 그림은 한 번만 받아 스타일로 넣어 둠. 없으면 방 이름 첫 글자 */
@@ -1075,7 +1296,7 @@ const kkKey=r=>r.n+'\n'+r.p;
 /* 앞에 물은 답이 아직이면 저절로는 또 묻지 않음. 자꾸 새로 물으면 앞의 답을 버려 영영 안 보임 */
 function kkAsk(auto){if(auto&&KK.pend&&Date.now()-KK.pend<25000)return;KK.last=KK.pend=Date.now();post('kakao',{op:'rooms',n:KK.n,q:KK.q,ask:++KK.ask,auto:!!auto})}
 function kkOpened(){kkNews(0);post('kakao',{op:'seen'});KK.err=null;if(!KK.room)kkAsk();else if(!KK.token)kkAgain()}
-function kkOpen(r){kkReturn();KK.seq++;KK.room=r;KK.token=0;KK.msgs=null;KK.note=null;KK.got={};KK.wait=null;KK.tries=0;KK.last=Date.now();post('kakao',{op:'open',n:r.n,p:r.p,v:r.v,i:KK.q?-1:r.i??-1,ask:++KK.ask});kkDraw()}
+function kkOpen(r){kkReturn();KK.seq++;KK.room=r;KK.token=0;KK.msgs=null;KK.note=null;KK.got={};KK.bad={};KK.wait=null;KK.tries=0;KK.last=Date.now();post('kakao',{op:'open',n:r.n,p:r.p,v:r.v,i:KK.q?-1:r.i??-1,ask:++KK.ask});kkDraw()}
 /* 끊긴 방에 다시 붙음. 보던 글과 알림은 그대로 두고, 세 번 안 되면 알림 */
 function kkAgain(){const r=KK.room;KK.token=0;KK.wait=null;for(const k in KK.got)if(k[0]==='~')delete KK.got[k];KK.last=Date.now();post('kakao',{op:'open',n:r.n,p:r.p,v:r.v,i:-1,ask:++KK.ask,auto:true})}
 function kkBack(){const n=kkReturn(),name=KK.room.n;KK.room=null;KK.token=0;KK.msgs=null;KK.note=n?`"${name}" 방에 아직 안 보낸 글 ${n}개를 그 방 입력칸에 남겨 뒀어요.`:null;post('kakao',{op:'leave'});kkAsk();kkDraw()}
@@ -1084,8 +1305,8 @@ const kkNote=()=>KK.note?`<div class="kkn" role="alert"><span>${esc(KK.note)}</s
 /* 사진, 파일 한 칸. 받기 전에는 받기 단추, 받은 뒤에는 그림이나 파일 이름과 여는 단추 */
 function kkMedia(m){const g=m.id&&KK.got[m.id],id=esc(m.id),img=m.k==='image';
  if(g&&g.length)return `<div class="kkg">${g.map((f,i)=>(f.img?`<button class="kki" data-kkm="look" data-id="${id}" data-at="${i}" aria-label="${esc(f.n)} 크게 보기"><img src="${esc(f.img)}" alt="${esc(f.n)}"></button>`:`<b>${esc(f.n)}</b>`)+`<div>${f.open?`<button data-kkm="look" data-id="${id}" data-at="${i}">${f.img?'크게 보기':'열기'}</button>`:''}<button data-kkm="reveal" data-id="${id}" data-at="${i}">Finder에서 보기</button></div>`).join('')}</div>`;
- const w=m.id&&KK.wait===m.id;
- return `<div class="kkg"><b>${esc(m.x)}</b>${m.i?`<em>${esc(m.i)}</em>`:''}${m.id?`<div><button data-kkm="save" data-id="${id}"${KK.wait?' disabled':''}>${w?'받는 중':img?'받아서 보기':'다운로드'}</button></div>`:m.m?'':'<em>받으려면 "카톡에서 열기"를 눌러 주세요</em>'}</div>`}
+ const w=m.id&&KK.wait===m.id,why=!w&&m.id&&KK.bad[m.id];
+ return `<div class="kkg"><b>${esc(m.x)}</b>${m.i?`<em>${esc(m.i)}</em>`:''}${why?`<em role="alert">${esc(why)}</em>`:''}${m.id?`<div><button data-kkm="save" data-id="${id}"${KK.wait?' disabled':''}>${w?'받는 중':why?'다시 받기':img?'받아서 보기':'다운로드'}</button>${why?'<button data-kk="app">카톡에서 열기</button>':''}</div>`:m.m?'':'<em>받으려면 "카톡에서 열기"를 눌러 주세요</em>'}</div>`}
 const kkRoomKey=()=>KK.room?'r:'+kkKey(KK.room):'';
 function kkChips(){const l=KK.files[kkRoomKey()]||[];return l.length?`<div class="kkc" role="group" aria-label="보낼 파일 ${l.length}개">${l.map(f=>`<span><b>${esc(f.n)}</b><small>${esc(f.s)}</small><button data-kkx="${f.id}" aria-label="${esc(f.n)} 빼기"${KK.busy?' disabled':''}>빼기</button></span>`).join('')}</div>`:''}
 const kkLink=s=>esc(s).replace(/https?:\/\/[^\s<]+/g,u=>`<a data-kkurl="${u}">${u}</a>`);
@@ -1120,11 +1341,12 @@ function kkSend(){const t=$('kkt');if(!t)return;const f=KK.files[kkRoomKey()]||[
  // 글만 보낼 때는 기다리지 않음: 입력칸을 바로 비우고, 대화에 "보내는 중"으로 보인 뒤 차례로 보냄. 방을 여는 중에도 됨.
  if(!f.length){if(!t.value.trim()||kkLocked())return;KK.line.push({k:kkRoomKey(),s:KK.seq,at:Date.now(),t:t.value});KK.note=null;t.value='';t.oninput();kkPump();kkDraw();$('kkm').scrollTop=$('kkm').scrollHeight;return}
  if(KK.busy||!KK.token)return;
+ if(KK.wait&&Date.now()-KK.waitAt<5000){KK.note='사진이나 파일을 받는 중이에요. 다 받은 뒤 보내 주세요.';kkDraw();return}
  KK.busy=true;KK.note=null;KK.sent=kkRoomKey();KK.out=f.map(x=>x.id);post('kakao',{op:'sendFiles',token:KK.token,ids:f.map(x=>x.id)});kkDraw()}
 /* 파일을 보내는 중. 글은 줄을 서므로 입력칸을 잠그지 않음 */
 const kkLocked=()=>KK.busy&&!KK.line.some(o=>o.go);
 /* 줄 선 글을 하나씩 보냄. 쓸 때 열려 있던 바로 그 방일 때만. 오래 기다린 글은 뒤늦게 나가지 않게 돌려놓음 */
-function kkPump(){if(kkStale())return;const o=KK.line[0];if(!o||KK.busy||!KK.token||o.s!==KK.seq)return;KK.busy=true;o.go=true;KK.sent=o.k;post('kakao',{op:'send',token:KK.token,t:o.t})}
+function kkPump(){if(kkStale())return;const o=KK.line[0];if(!o||KK.busy||!KK.token||o.s!==KK.seq)return;/* 받는 중에 보내면 카톡이 맨 아래로 내려가 저장이 끊길 수 있어, 5초까지 기다림 */if(KK.wait&&Date.now()-KK.waitAt<5000)return;KK.busy=true;o.go=true;KK.sent=o.k;post('kakao',{op:'send',token:KK.token,t:o.t})}
 function kkStale(){const o=KK.line[0];if(!o||o.go||KK.busy||Date.now()-Math.max(o.at,KK.moved)<15000)return false;kkReturn();KK.note='방에 연결되지 않아 보내지 않았어요. 쓴 글은 입력칸에 돌려놨어요.';kkDraw();return true}
 /* 못 보낸 글을 그 방의 입력칸으로 돌려놓고 개수를 돌려줌. 그사이 쓴 글은 뒤에 이어 둠. all 이 아니면 이미 카톡에 넘긴 글은 둠.
    이름과 인원이 같은 다른 방을 열어 둔 때는 그 방 입력칸에 섞이지 않게 따로 보여 줌 */
@@ -1141,7 +1363,7 @@ function kakaoInfo(d){
  if(d.op==='same'&&!KK.rooms&&!KK.room&&d.ask===KK.ask){kkAsk();return}
  if(d.op==='same'||d.op==='later'){if(d.op==='same'&&d.ask===KK.ask&&KK.err){KK.err=null;kkDraw()}return}
  if(d.op==='picked'){const k=d.room,all=[...(KK.files[k]||[]),...d.items];if(k&&all.length)KK.files[k]=all.slice(0,10);if(all.length>10)post('kakao',{op:'unpick',ids:all.slice(10).map(x=>x.id)});if(d.why||all.length>10)KK.note=d.why||'한 번에 10개까지 보낼 수 있어서 나머지는 뺐어요.';kkDraw();const t=$('kkt');if(t&&d.items.length)t.focus();return}
- if(d.op==='saved'){if(KK.wait===d.id)KK.wait=null;if(d.token===KK.token||!d.err){if(d.err)KK.note=d.why;else{if(d.token===KK.token&&d.items.length)KK.got[d.id]=d.items;if(d.why&&d.token===KK.token)KK.note=d.why}}kkDraw();return}
+ if(d.op==='saved'){if(KK.wait===d.id)KK.wait=null;if(d.token===KK.token){delete KK.bad[d.id];if(d.err)delete KK.got[d.id];if(!d.err&&d.items.length)KK.got[d.id]=d.items;if(d.why)KK.bad[d.id]=d.why}kkPump();kkDraw();return}
  // 실제로 보낸 것만 목록에서 뺌. 보내는 사이에 더 고른 파일은 남음.
  if(d.op==='sent'&&d.files&&(!d.err||d.handed)){const f=(KK.files[KK.sent]||[]).filter(x=>!KK.out.includes(x.id));post('kakao',{op:'unpick',ids:KK.out});KK.out=[];if(f.length)KK.files[KK.sent]=f;else delete KK.files[KK.sent];
   if(!d.err){KK.busy=false;kkDraw();const t=$('kkt');if(!f.length&&t&&kkRoomKey()===KK.sent&&d.token===KK.token&&t.value.trim())kkSend();return}}
@@ -1156,7 +1378,7 @@ $('pane').addEventListener('click',e=>{const h=e.target.closest('[data-kkh]');if
  const u=e.target.closest('[data-kkurl]');if(u){post('link',{url:u.dataset.kkurl});return}
  const r=e.target.closest('[data-kkr]');if(r){const i=+r.dataset.kkr;KK.grab=true;kkOpen(Object.assign({i},KK.rooms[i]));return}
  const x=e.target.closest('[data-kkx]');if(x){const k=kkRoomKey();KK.files[k]=(KK.files[k]||[]).filter(f=>f.id!==+x.dataset.kkx);post('kakao',{op:'unpick',ids:[+x.dataset.kkx]});kkDraw();return}
- const y=e.target.closest('[data-kkm]');if(y){const o=y.dataset;if(o.kkm==='save'){if(KK.wait||!KK.token||KK.busy)return;KK.wait=o.id;KK.note=null;post('kakao',{op:'save',id:o.id,token:KK.token});kkDraw()}else post('kakao',{op:o.kkm,id:o.id,at:+o.at});return}
+ const y=e.target.closest('[data-kkm]');if(y){const o=y.dataset;if(o.kkm==='save'){if(KK.wait||!KK.token||KK.busy)return;KK.wait=o.id;KK.waitAt=Date.now();KK.note=null;delete KK.bad[o.id];post('kakao',{op:'save',id:o.id,token:KK.token});kkDraw()}else post('kakao',{op:o.kkm,id:o.id,at:+o.at});return}
  const b=e.target.closest('[data-kk]');if(!b)return;const w=b.dataset.kk;
  // 방 창을 카톡에서 앞으로 띄움. 레토는 계속 새로 읽음.
  if(w==='app'&&KK.room&&KK.token){post('kakao',{op:'show',token:KK.token});return}
@@ -1166,6 +1388,29 @@ function kkTick(){kkStale();if(kkOn()&&document.visibilityState==='visible'){if(
  else{const n=kkReturn();if(n){KK.note='다른 화면으로 가서 보내지 않은 글을 입력칸에 돌려놨어요.';kkDraw()}if(KK.token&&!KK.busy){KK.token=0;post('kakao',{op:'leave'})}}}
 setInterval(kkTick,3000);
 """#
+
+/// 받은 자리 기억: 껐다 켜도 남고, 지우거나 바뀐 파일은 잊고, 방 이름이나 보낸 사람은 적지 않음.
+private func kakaoShelfSelfTest() -> Bool {
+    let suite = "retto-kakao-shelf-\(UUID().uuidString)", folder = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+    guard let defaults = UserDefaults(suiteName: suite) else { return false }
+    defer { defaults.removePersistentDomain(forName: suite); try? FileManager.default.removeItem(at: folder) }
+    try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let photo = folder.appendingPathComponent("a.png"), other = folder.appendingPathComponent("b.png")
+    try? Data("one".utf8).write(to: photo); try? Data("two".utf8).write(to: other)
+    var shelf = KakaoShelf(defaults: defaults)
+    shelf.keep("비밀 방\n3", "월요일|하늘|오후 1:00|image|사진|1", [photo])
+    shelf.keep("비밀 방\n3", "월요일|하늘|오후 1:01|image|사진|1", [other])
+    let again = KakaoShelf(defaults: defaults)
+    guard again.find("비밀 방\n3", "월요일|하늘|오후 1:00|image|사진|1") == [URL(fileURLWithPath: photo.path)],
+          again.find("다른 방\n3", "월요일|하늘|오후 1:00|image|사진|1") == nil,
+          !String(describing: defaults.dictionaryRepresentation()["RettoKakaoSaved"] ?? "").contains("하늘"),
+          !String(describing: defaults.dictionaryRepresentation()["RettoKakaoSaved"] ?? "").contains("비밀") else { return false }
+    try? Data("changed".utf8).write(to: photo); try? FileManager.default.removeItem(at: other)
+    guard again.find("비밀 방\n3", "월요일|하늘|오후 1:00|image|사진|1") == nil, again.find("비밀 방\n3", "월요일|하늘|오후 1:01|image|사진|1") == nil else { return false }
+    for i in 0...KakaoShelf.limit { shelf.keep("r", "\(i)", [photo]) }
+    return shelf.find("r", "0") == nil && shelf.find("r", "1") != nil && KakaoShelf(defaults: defaults).find("r", "\(KakaoShelf.limit)") != nil
+        && kakaoShowable([photo, folder, URL(fileURLWithPath: "/없음.png")]) == [photo]
+}
 
 func kakaoSelfTest() -> Bool {
     func word(_ text: String, _ left: Double, id: String = "") -> KakaoPiece { KakaoPiece(role: "AXStaticText", id: id, text: text, left: left) }
@@ -1200,6 +1445,11 @@ func kakaoSelfTest() -> Bool {
           kakaoArrived(["견적.pdf", "견적 (1).pdf", "견적서.pdf", "견적.zip", "x.pdf"], doc) == ["견적 (1).pdf"],
           ["a.png", "a.pdf", "a.hwp", "a.mp4"].allSatisfy({ kakaoSafeToOpen(URL(fileURLWithPath: "/" + $0)) }),
           !["a.app", "a.command", "a.sh", "a.html", "a.svg", "a.zip", "a.dmg", "a", "a.py", "a.webloc"].contains(where: { kakaoSafeToOpen(URL(fileURLWithPath: "/" + $0)) }) else { return false }
+    // 안 보이는 줄로 스크롤: 맨 위와 맨 아래를 넘지 않고, 가운데 줄은 칸 가운데로.
+    let view = CGRect(x: 0, y: 100, width: 300, height: 400), table = CGRect(x: 0, y: -1500, width: 300, height: 2000)
+    func at(_ y: Double) -> Double { kakaoScroll(line: CGRect(x: 0, y: y, width: 300, height: 100), table: table, view: view) }
+    guard at(-1500) == 0, at(400) == 1, abs(at(-550) - 0.5) < 0.001, kakaoScroll(line: view, table: view, view: view) == 1 else { return false }
+    guard kakaoShelfSelfTest() else { return false }
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent("retto-kakao-faces-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: folder) }
     try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

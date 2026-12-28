@@ -3187,7 +3187,11 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
     }
 
     /// 카톡 탭. 미리보기와 자체 시험에서는 가짜 카톡을 씀.
-    private lazy var kakao = KakaoDesk(source: kakaoSource) { [weak self] in self?.callPage("kakaoInfo", $0) }
+    private lazy var kakao: KakaoDesk = {
+        let desk = KakaoDesk(source: kakaoSource) { [weak self] in self?.callPage("kakaoInfo", $0) }
+        if !(kakaoSource is KakaoFake) { desk.shelf = KakaoShelf(defaults: .standard) }
+        return desk
+    }()
     /// 새 카톡 수. 검사와 미리보기는 진짜 카톡을 보지 않음.
     fileprivate var kakaoIcon: Int? = 0
     private lazy var kakaoNews = kakaoSource is KakaoFake ? KakaoNews(defaults: nil) { [weak self] in self?.kakaoIcon } : KakaoNews()
@@ -6991,6 +6995,15 @@ extension AssistantWindow {
         wait(2, until: { fake?.saved.isEmpty == false })
         try? FileManager.default.copyItem(at: photo, to: inbox.appendingPathComponent("KakaoTalk_Photo_2026.png"))
         see("카톡 받은 사진", "document.querySelector('.kkb:not(.me) .kkg img').src.startsWith('data:image/jpeg')", "true")
+        // 받은 뒤 지운 사진은 그 자리에 까닭과 다시 받기, 카톡에서 열기가 나옴.
+        try? FileManager.default.removeItem(at: inbox.appendingPathComponent("KakaoTalk_Photo_2026.png"))
+        _ = js("(document.querySelector('.kkb:not(.me) [data-kkm=look]').click(),1)")
+        see("카톡 지운 사진", "[...document.querySelectorAll('.kkb:not(.me) .kkg [role=alert],.kkb:not(.me) .kkg button')].map(x=>x.textContent).join('|')", "받은 파일을 찾지 못했어요. 지웠거나 옮겼으면 다시 받을 수 있어요.|다시 받기|카톡에서 열기")
+        // 카톡이 이미 받아 둔 사진은 가리키는 파일을 찾아 그 자리에 보여 줌.
+        fake?.found = [photo]
+        _ = js("(document.querySelector('.kkb:not(.me) [data-kkm=save]').click(),1)")
+        see("카톡 전에 받은 사진", "document.querySelector('.kkb:not(.me) .kkg img').src.startsWith('data:image/jpeg')+','+!!document.querySelector('.kkb:not(.me) [role=alert]')", "true,false")
+        fake?.found = []
         _ = js("(document.querySelector('.kkh [data-kk=app]').click(),1)")
         wait(2, until: { fake?.shown == true })
         check("카톡에서 열기", fake?.shown == true)
