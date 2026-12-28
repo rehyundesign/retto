@@ -995,7 +995,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         conversation.effort = AssistantModelDefaults.effort(draftEngine)
         conversation.repoPath = draftRepoPath
         conversation.baseRef = draftBaseRef
-        conversation.mode = draftMode
+        conversation.mode = draftMode ?? AssistantPrefs.get("access")
         draftMode = nil
         // 이미 있는 작업 폴더에서 연 새 대화: 그 폴더, 브랜치, 레포를 함께 씀.
         if let key = draftWorkspace, let member = workspaceMember(key) {
@@ -2463,6 +2463,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         next.repoPath = source.repoPath
         next.baseRef = source.baseRef
         next.forkedFrom = source.id
+        next.mode = mode(source)
         // 커밋한 데까지 이어받게 원래 대화의 브랜치에서 시작함. 작업 폴더가 하나일 때만 어느 레포인지 분명함.
         let folders = store.worktrees(source)
         var inherited = false
@@ -2532,7 +2533,9 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
 
     // MARK: 작업 방식
 
-    private func mode(_ conversation: AssistantConversation?) -> String { conversation?.mode ?? AssistantPrefs.get("access") }
+    /// 대화의 작업 방식. 방식이 적히지 않은 대화는 "다 허용"이 생기기 전에 만든 것이라 "바로 하기"로 봄.
+    /// 새 대화는 만들 때 설정의 기본값("다 허용")을 적어 둠.
+    private func mode(_ conversation: AssistantConversation?) -> String { conversation.map { $0.mode ?? "edit" } ?? AssistantPrefs.get("access") }
     private var activeMode: String { current != nil ? mode(current) : draftMode ?? AssistantPrefs.get("access") }
     private static let modeNames = ["all": "다 허용", "edit": "바로 하기", "plan": "계획 먼저", "read": "읽기만"]
 
@@ -2939,6 +2942,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
             next.effort = activeEffort
             // 시작 브랜치는 물려받지 않음. 갈라 나온 대화 옆이면 합치지 않은 커밋 위에서 시작하게 됨.
             next.repoPath = activeRepoPath
+            next.mode = AssistantPrefs.get("access")
             store.save(next)
             sideFresh.insert(next.id)
             assistantDefaults.set(Array(sideFresh), forKey: sideFreshKey)
