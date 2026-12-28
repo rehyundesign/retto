@@ -263,12 +263,10 @@ func assistantTasksStyle() -> String {
 .lpundo{flex:none;display:flex;align-items:center;gap:10px;padding:9px 24px;background:#E5EFD6;color:#2F4A1C;font-size:15.5px}.lpundo span{flex:1;min-width:0}
 /* 여는 순간 커지는 판 */
 .lpgrow{position:absolute;z-index:26;pointer-events:none}.lpgrow .lp{position:relative;inset:0}
-/* 왼쪽 목록의 문 */
-.lpdoor{flex:none;display:flex;align-items:center;gap:9px;width:100%;min-height:52px;margin-top:8px;padding:4px 10px 5px 5px;border-radius:26px;text-align:left;color:#4E3524;background:#FFFEF7;box-shadow:0 2px 0 #E9DCC0}
-.lpdoor:hover{background:#F8F0DC}.lpdoor[aria-pressed=true]{background:#F8E2A0;box-shadow:0 2px 0 #E3C778}
-.lpdoor .lp{--s:43px}.lpdoor .dt{flex:1;min-width:0;font-size:15px;line-height:19px;font-weight:600}.lpdoor em{font:650 13.4px/20px ui-rounded,sans-serif;min-width:20px;padding:0 6px;border-radius:10px;background:var(--b);color:var(--f);text-align:center}
+/* 오른쪽 막대의 문: 터미널 아래, 카톡 위. 다른 막대 단추와 같은 크기 */
+.rail .lpdoor{padding:0}.rail .lpdoor .lp{--s:30px}.rail .lpdoor[aria-pressed=true]{background:#FFFDF6;box-shadow:0 2px 0 #DDCFAE}
+.rail .lpdoor em{position:absolute;top:-3px;right:-4px;min-width:18px;height:18px;padding:0 4px;border-radius:9px;background:var(--b);color:var(--f);font:700 11.5px/18px ui-rounded,sans-serif;font-style:normal;text-align:center}
 .lpdoor:hover .lp .v{animation:lpspin 2.6s linear infinite}
-.shut .lpdoor{width:46px;min-height:46px;padding:1.5px;margin-inline:auto}.shut .lpdoor .dt{display:none}.shut .lpdoor em{position:absolute;margin:-34px 0 0 28px}
 /* 첫 화면의 턴테이블. 작업이 있으면 "최근 작업" 요약 대신 보임 */
 .home-content:has(.player) .recap{display:none}.hi .player{margin:0 auto 22px;text-align:left}.hi:has(.player) p:not(.player p),.hi:has(.player)>h2{display:none}
 .player{display:flex;align-items:center;gap:22px;width:min(100%,560px);padding:16px 22px 18px 16px;border-radius:34px;background:#FFFBEC;box-shadow:0 3px 0 #E8D9B4,0 8px 18px rgba(80,90,70,.1);color:#4A3827}
@@ -293,7 +291,7 @@ func assistantTasksStyle() -> String {
 
 func assistantTasksScript() -> String {
     #"""
-// 작업 모아보기: 왼쪽 문, 첫 화면 턴테이블, 전체 목록. 작업 자료는 R.tasks, 그림은 R.taskArt 로 받음.
+// 작업 모아보기: 오른쪽 막대의 문, 첫 화면 턴테이블, 전체 목록. 작업 자료는 R.tasks, 그림은 R.taskArt 로 받음.
 (()=>{
 const KIND={ask:'답 필요',fail:'실패',slack:'새 메시지',run:'작업 중',done:'새로 끝남',idle:'쉬는 중'};
 const TINT=['#F8E2A0','#CFE0B4','#BFE3DC','#F6CDBF','#D9CDEB','#F3D6E2'],APPS=['Orca','Codex','VS Code','Claude 앱','터미널','Claude Code','Slack'];
@@ -319,14 +317,15 @@ function restful(js){const q=js.filter(j=>j.q),pin=js.filter(j=>!j.q&&j.pin),res
   +(old.length?head('idle','종료됨',old.length,`<button class="lpsweep" data-ended aria-expanded="${oldOpen}">${oldOpen?'접기':'펼치기'}</button><button class="lpsweep" data-sweep>모두 정리함으로</button>`)+(oldOpen?songs(old):'<p class="lpnote">3일 넘게 조용한 작업이에요. 다시 움직이면 위로 올라와요</p>'):'')}
 
 const room=document.createElement('section');room.className='lproom';room.hidden=true;room.tabIndex=-1;room.setAttribute('aria-label','작업 모아보기');win.append(room);
-const door=document.createElement('button');door.className='lpdoor';door.title='작업 모아보기';$('new').closest('.mrow').after(door);
+const door=document.createElement('button');door.className='lpdoor';door.title='작업 모아보기';
+{const rail=$('rail'),kk=rail.querySelector('[data-tool=kakao]');if(kk)kk.before(door);else rail.append(door)}
 door.onclick=()=>{src=null;ask(!open)};
 function ask(on){show(on);post('tasks',{on})}
 
-function paintDoor(){const n=jobs.filter(j=>j.k!=='idle').length,ask=jobs.some(j=>j.k==='ask');door.setAttribute('aria-pressed',open);door.setAttribute('aria-label','작업 모아보기'+(n?', '+summary():''));
+function paintDoor(){const n=jobs.filter(j=>j.k!=='idle').length,ask=jobs.some(j=>j.k==='ask');door.setAttribute('aria-pressed',open);door.setAttribute('aria-label','작업 모아보기'+(n?`, ${n}개: `+summary():''));
  // 쉬는 중을 뺀 작업 수. 올리면 무엇이 몇 개인지 보임. 답할 것이 있으면 파란색, 없으면 초록색.
- door.title=n?summary():'작업 모아보기';delete door.dataset.tip;
- door.innerHTML=disc(ART.faces.door||ART.retto,!ART.faces.door,'#F8E2A0',open)+`<span class="dt">작업 모아보기</span>${n?`<em class="s-${ask?'ask':'run'}">+${n}</em>`:''}`}
+ door.title=n?`작업 모아보기 ${n}개: `+summary():'작업 모아보기';delete door.dataset.tip;
+ door.innerHTML=disc(ART.faces.door||ART.retto,!ART.faces.door,'#F8E2A0',open)+(n?`<em class="s-${ask?'ask':'run'}">${n>99?'99+':n}</em>`:'')}
 
 function markup(){const box=view==='box',src=box?boxed():jobs,mine=k=>src.filter(j=>(!k||j.k===k)&&(!only||j.app===only)),n=boxed().length;
  return `<header class="lphead"><button ${box?'data-back aria-label="작업 모아보기로" title="작업 모아보기로"':'data-side aria-label="대화 목록 여닫기" title="대화 목록 여닫기"'}>${I(box?'<path d="M14 6l-6 6 6 6"/>':'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M9 5v14"/>')}</button><h2>${box?'정리함':'작업 모아보기'}</h2><p>${box?'목록에서만 숨겼어요. 다시 움직이면 저절로 돌아와요':summary()}</p><button data-x aria-label="닫기" title="닫기 (Esc)">${I('<path d="M6 6l12 12M18 6L6 18"/>')}</button></header>`

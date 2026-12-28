@@ -7162,8 +7162,10 @@ extension AssistantWindow {
         callPage("openSide", page); wait(3, until: { !browser.host.isHidden })
         check("모아보기 전 웹 화면이 보임", !browser.host.isHidden)
         updateTasks(previewAssistantTasks()); wait(0.2)
-        // 왼쪽에는 쉬는 중을 뺀 수만 보임.
-        see("왼쪽 +N", "document.querySelector('.lpdoor em').textContent", "+\(tasks.filter { $0.kind != .idle }.count)")
+        // 오른쪽 막대의 문(터미널 아래, 카톡 위)에 쉬는 중을 뺀 수만 보임. 왼쪽에는 문이 없음.
+        see("막대 문 숫자", "document.querySelector('#rail .lpdoor em').textContent", "\(tasks.filter { $0.kind != .idle }.count)")
+        see("문은 터미널과 카톡 사이", "(()=>{const b=[...document.querySelectorAll('#rail>button')].map(x=>x.dataset.tool||(x.classList.contains('lpdoor')?'door':''));return b.join(',')})()", "files,find,git,term,door,kakao")
+        see("왼쪽에는 문이 없음", "!!document.querySelector('.side .lpdoor')", "false")
         updateTasks(tasks.filter { $0.kind == .idle }); wait(0.2)
         see("쉬는 중만 있으면 숫자 없음", "!!document.querySelector('.lpdoor em')", "false")
         updateTasks(previewAssistantTasks()); wait(0.2)
@@ -7245,7 +7247,7 @@ extension AssistantWindow {
         _ = js("(document.querySelector('#rail [data-tool=kakao]').click(),1)"); wait(0.2)
         kakaoIcon = 685; checkKakaoNews()
         see("닫은 뒤 새로 온 것", badge, "false 1")
-        see("카톡 단추가 터미널 바로 아래", "(()=>{const t=document.querySelector('#rail [data-tool=term]').getBoundingClientRect(),k=document.querySelector('#rail [data-tool=kakao]').getBoundingClientRect();return k.top>=t.bottom&&k.top-t.bottom<12})()", "true")
+        see("카톡 단추가 작업 모아보기 바로 아래", "(()=>{const t=(document.querySelector('#rail .lpdoor')||document.querySelector('#rail [data-tool=term]')).getBoundingClientRect(),k=document.querySelector('#rail [data-tool=kakao]').getBoundingClientRect();return k.top>=t.bottom&&k.top-t.bottom<12})()", "true")
         callPage("tool", "find"); callPage("tool", "term"); wait(0.2)
         callPage("openSide", page); wait(0.3)
         check("다른 탭은 원래 폭", abs((Double(js("document.getElementById('pane').getBoundingClientRect().width")) ?? -9) - wide) < 1.5)
