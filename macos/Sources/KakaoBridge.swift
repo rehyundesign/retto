@@ -939,6 +939,9 @@ final class KakaoDesk {
                     // 카톡이 친구 탭이면 보던 목록을 그대로 둠.
                     if (error as? KakaoProblem) == .elsewhere { say(["op": "later", "ask": ask]) } else { fail("rooms", error, ["ask": ask]) }
                 }
+            case "guide":
+                let name = faces.pick("쪽지")
+                say(["op": "guide", "art": faces.art([name])[name] ?? ""])
             case "faces": say(["op": "faces", "art": faces.art(message["names"] as? [String] ?? [])])
             case "open":
                 guard let name = message["n"] as? String, !name.isEmpty else { return }
@@ -1066,15 +1069,18 @@ let kakaoCSS = #"""
 
 let kakaoJS = #"""
 /* ===== 카톡: 이 맥의 카카오톡 앱을 앱 쪽(KakaoBridge)이 읽고 보냄. 내용은 레토에게 보내지 않음 ===== */
-const KK={tries:0,pend:0,out:[],rooms:null,total:0,n:40,q:'',ask:0,room:null,token:0,msgs:null,draft:{},busy:false,note:null,err:null,last:0,faces:{},files:{},got:{},wait:null,line:[],hold:[],seq:0,moved:0};
+const KK={tries:0,pend:0,out:[],rooms:null,total:0,n:40,q:'',ask:0,room:null,token:0,msgs:null,draft:{},busy:false,note:null,err:null,last:0,faces:{},files:{},got:{},wait:null,line:[],hold:[],seq:0,moved:0,since:0,tried:0,guide:false};
 const kkOn=()=>paneOf().on==='retto:kakao'&&!$('pane').hidden&&!!$('kk');
 const kkTint=n=>['#F8E2A0','#CFE3D2','#CFE6EE','#F6D5C6','#E4D8F0','#DDE8B8'][[...n].reduce((a,c)=>(a*31+c.codePointAt(0))>>>0,7)%6];
 /* 얼굴 그림은 한 번만 받아 스타일로 넣어 둠. 없으면 방 이름 첫 글자 */
 function kkFaces(){const w=[...new Set((KK.rooms||[]).map(r=>r.f).filter(f=>f&&!(f in KK.faces)))];if(w.length){w.forEach(f=>KK.faces[f]=false);post('kakao',{op:'faces',names:w})}}
 const kkKey=r=>r.n+'\n'+r.p;
 /* 앞에 물은 답이 아직이면 저절로는 또 묻지 않음. 자꾸 새로 물으면 앞의 답을 버려 영영 안 보임 */
-function kkAsk(auto){if(auto&&KK.pend&&Date.now()-KK.pend<25000)return;KK.last=KK.pend=Date.now();post('kakao',{op:'rooms',n:KK.n,q:KK.q,ask:++KK.ask,auto:!!auto})}
-function kkOpened(){kkNews(0);post('kakao',{op:'seen'});KK.err=null;if(!KK.room)kkAsk();else if(!KK.token)kkAgain()}
+function kkAsk(auto){if(auto&&KK.pend&&Date.now()-KK.pend<25000)return;const now=Date.now();
+ // 읽기 시작한 때부터 셈. 한동안 안 읽었으면(다른 탭, 방 안) 그 시간은 빼고 새로 셈.
+ if(!KK.since||now-KK.tried>25000)KK.since=now;KK.tried=now;if(!KK.rooms)setTimeout(()=>{if(kkOn()&&!KK.room&&!KK.rooms)kkDraw()},5100);
+ KK.last=KK.pend=now;post('kakao',{op:'rooms',n:KK.n,q:KK.q,ask:++KK.ask,auto:!!auto})}
+function kkOpened(){if(!KK.guide){KK.guide=true;post('kakao',{op:'guide'})}kkNews(0);post('kakao',{op:'seen'});KK.err=null;if(!KK.room)kkAsk();else if(!KK.token)kkAgain()}
 function kkOpen(r){kkReturn();KK.seq++;KK.room=r;KK.token=0;KK.msgs=null;KK.note=null;KK.got={};KK.wait=null;KK.tries=0;KK.last=Date.now();post('kakao',{op:'open',n:r.n,p:r.p,v:r.v,i:KK.q?-1:r.i??-1,ask:++KK.ask});kkDraw()}
 /* 끊긴 방에 다시 붙음. 보던 글과 알림은 그대로 두고, 세 번 안 되면 알림 */
 function kkAgain(){const r=KK.room;KK.token=0;KK.wait=null;for(const k in KK.got)if(k[0]==='~')delete KK.got[k];KK.last=Date.now();post('kakao',{op:'open',n:r.n,p:r.p,v:r.v,i:-1,ask:++KK.ask,auto:true})}
@@ -1089,13 +1095,18 @@ function kkMedia(m){const g=m.id&&KK.got[m.id],id=esc(m.id),img=m.k==='image';
 const kkRoomKey=()=>KK.room?'r:'+kkKey(KK.room):'';
 function kkChips(){const l=KK.files[kkRoomKey()]||[];return l.length?`<div class="kkc" role="group" aria-label="보낼 파일 ${l.length}개">${l.map(f=>`<span><b>${esc(f.n)}</b><small>${esc(f.s)}</small><button data-kkx="${f.id}" aria-label="${esc(f.n)} 빼기"${KK.busy?' disabled':''}>빼기</button></span>`).join('')}</div>`:''}
 const kkLink=s=>esc(s).replace(/https?:\/\/[^\s<]+/g,u=>`<a data-kkurl="${u}">${u}</a>`);
+/* 기다리는 동안: 뛰는 주민과 터미널 스피너. 5초가 넘으면 하는 일을 알려 줌 */
+const kkSpin=t=>`<div class="pempty kkspin" role="status"><i class="kkhop" aria-hidden="true"></i><b><i class="kkbr" aria-hidden="true"></i>${t}</b></div>`;
+/* 목록을 못 읽음. 막 켜졌거나 창을 여는 중이면 곧 되므로, 20초 동안 이어질 때만 오류로 보여 줌. 권한이 없거나 카톡이 꺼진 것은 바로 알림 */
+function kkMiss(d){const now=Date.now();if(['permission','off'].includes(d.err)){KK.since=0;KK.err=d;return}if(!KK.since)KK.since=now;if(now-KK.since>=20000){KK.err=d;return}
+ KK.err=null;setTimeout(()=>{if(kkOn()&&!KK.room&&KK.since)kkAsk(true)},2000)}
 function kkRows(){const l=KK.rooms;if(KK.err)return `<div class="pempty"><b>카톡을 보여 줄 수 없어요</b>${esc(KK.err.why)}<br>${KK.err.err==='permission'?'<button data-kk="allow">권한 열기</button>':'<button data-kk="app">카톡 열기</button>'} <button data-kk="again">다시 읽기</button></div>`;
- if(!l)return '<div class="pempty"><b>불러오는 중</b></div>';if(!l.length)return '<div class="pempty"><b>맞는 방이 없어요</b></div>';
+ if(!l)return kkSpin(KK.since&&Date.now()-KK.since>5000?'카톡 창을 여는 중':'쪽지 가져오는 중');if(!l.length)return '<div class="pempty"><b>맞는 방이 없어요</b></div>';
  return l.map((r,i)=>`<button class="kkr" data-kkr="${i}"><i class="kkp${KK.faces[r.f]?' kkf-'+r.f:''}" style="background-color:${kkTint(r.n)}" aria-hidden="true">${KK.faces[r.f]?'':esc([...r.n][0]||'')}</i><b>${esc(r.n)}${r.p?`<small>${r.p}</small>`:''}</b><time>${esc(r.t)}</time><span>${esc(r.v.replace(/\s+/g,' '))}</span>${r.u?`<em aria-label="안 읽은 메시지 ${r.u}개">${r.u>999?'999+':r.u}</em>`:'<i></i>'}</button>`).join('')+(!KK.q&&KK.total>l.length?'<button class="kkmore" data-kk="more">방 더 보기</button>':'')}
 const kkWait=()=>KK.line.filter(o=>o.s===KK.seq).map(o=>`<div class="kkb me wait"><p>${kkLink(o.t)}</p><small>보내는 중</small></div>`).join('')
  +KK.hold.filter(o=>o.k===kkRoomKey()).map(o=>`<div class="kkb me held"><p>${kkLink(o.t)}</p><small>${esc(o.why)}<br><button data-kkh="back" data-id="${o.id}">입력칸으로</button> <button data-kkh="drop" data-id="${o.id}">지우기</button></small></div>`).join('');
 function kkTalk(){return kkSaid()+kkWait()}
-function kkSaid(){const l=KK.msgs;if(!l)return '<div class="pempty"><b>방을 여는 중</b></div>';if(!l.length)return '<div class="pempty"><b>보여 줄 메시지가 없어요</b></div>';let w='';
+function kkSaid(){const l=KK.msgs;if(!l)return kkSpin('방을 여는 중');if(!l.length)return '<div class="pempty"><b>보여 줄 메시지가 없어요</b></div>';let w='';
  return l.map((m,i)=>{if(m.k==='day'||m.k==='notice'){w='';return `<div class="kkd">${esc(m.x)}</div>`}
   const head=!m.m&&m.w&&m.w!==w?`<div class="kkw">${esc(m.w)}</div>`:'';w=m.m?'':m.w;const x=l[i+1],show=m.t&&!(x&&x.t===m.t&&x.m===m.m&&x.w===m.w);
   return head+`<div class="kkb${m.m?' me':''}">${m.k==='text'?`<p>${kkLink(m.x)}</p>`:kkMedia(m)}<small>${m.u?`<i aria-label="안 읽은 사람 ${m.u}명">${m.u}</i>`:''}${show?esc(m.t):''}</small></div>`}).join('')}
@@ -1139,6 +1150,9 @@ function kakaoInfo(d){
  if(d.op==='news'){kkNews(d.n);return}
  if((d.op==='same'||d.op==='later'||d.op==='rooms')&&d.ask===KK.ask)KK.pend=0;
  if(d.op==='same'&&!KK.rooms&&!KK.room&&d.ask===KK.ask){kkAsk();return}
+ if(d.op==='later'&&!KK.rooms&&!KK.room&&d.ask===KK.ask){kkMiss({err:'elsewhere',why:'카톡에서 채팅 탭을 열면 목록이 보여요.'});kkDraw();return}
+ if(d.op==='guide'){if(d.art){const s=document.createElement('style');s.textContent=`.kkhop{display:block;background-image:url(${d.art})}`;document.head.append(s)}return}
+ if(d.op==='same'&&d.ask===KK.ask)KK.since=0;
  if(d.op==='same'||d.op==='later'){if(d.op==='same'&&d.ask===KK.ask&&KK.err){KK.err=null;kkDraw()}return}
  if(d.op==='picked'){const k=d.room,all=[...(KK.files[k]||[]),...d.items];if(k&&all.length)KK.files[k]=all.slice(0,10);if(all.length>10)post('kakao',{op:'unpick',ids:all.slice(10).map(x=>x.id)});if(d.why||all.length>10)KK.note=d.why||'한 번에 10개까지 보낼 수 있어서 나머지는 뺐어요.';kkDraw();const t=$('kkt');if(t&&d.items.length)t.focus();return}
  if(d.op==='saved'){if(KK.wait===d.id)KK.wait=null;if(d.token===KK.token||!d.err){if(d.err)KK.note=d.why;else{if(d.token===KK.token&&d.items.length)KK.got[d.id]=d.items;if(d.why&&d.token===KK.token)KK.note=d.why}}kkDraw();return}
@@ -1147,7 +1161,7 @@ function kakaoInfo(d){
   if(!d.err){KK.busy=false;kkDraw();const t=$('kkt');if(!f.length&&t&&kkRoomKey()===KK.sent&&d.token===KK.token&&t.value.trim())kkSend();return}}
  if(d.op==='sent'){KK.busy=false;KK.moved=Date.now();if(!d.err)KK.line=KK.line.filter(o=>!o.go);else{if(d.err==='unsure'){KK.line.filter(o=>o.go).forEach(o=>kkHold(o.t,'보냈는지 확인하지 못했어요',o.k));KK.line=KK.line.filter(o=>!o.go)}kkReturn(true);KK.note=(KK.room&&'r:'+kkKey(KK.room)===KK.sent?'':`"${KK.sent.slice(2).split('\n')[0]}" 방: `)+d.why}kkDraw();kkPump();return}
  if(d.op==='left'){const k=d.k;kkHold(d.t,'카톡에 쓰던 글인데 돌려놓지 못했어요',k);if(k!==kkRoomKey())KK.note=`"${k.slice(2).split('\n')[0]}" 방에 쓰던 글을 카톡에 돌려놓지 못해 그 방에 남겨 뒀어요.`;kkDraw();return}
- if(d.op==='rooms'){if(d.ask!==KK.ask||KK.room)return;if(d.err)KK.err=d;else{KK.err=null;KK.rooms=d.rooms;KK.total=d.total;kkFaces()}kkDraw();return}
+ if(d.op==='rooms'){if(d.ask!==KK.ask||KK.room)return;if(d.err)kkMiss(d);else{KK.err=null;KK.since=0;KK.rooms=d.rooms;KK.total=d.total;kkFaces()}kkDraw();return}
  if(d.op==='faces'){const s=document.createElement('style');s.textContent=Object.entries(d.art).map(([n,u])=>{KK.faces[n]=true;return `.kkr .kkf-${n}{background-image:url(${u})}`}).join('');document.head.append(s);kkDraw();return}
  if(d.op==='open'){if(d.ask!==KK.ask)return;if(KK.msgs&&KK.room){if(++KK.tries>=3){KK.note='방을 새로 읽지 못하고 있어요. '+d.why;kkReturn()}kkDraw();return}kkReturn();KK.room=null;KK.token=0;KK.note=d.why;kkAsk();kkDraw();return}
  if(d.op==='tick'){if(d.err==='gone'){if(KK.room&&d.token===KK.token&&!KK.busy){KK.token=0;if(kkOn()&&document.visibilityState==='visible')kkAgain()}return}if(d.token===KK.token&&!KK.busy){KK.token=0;KK.last=Date.now()-5000;kkState()}return}
@@ -1160,9 +1174,9 @@ $('pane').addEventListener('click',e=>{const h=e.target.closest('[data-kkh]');if
  const b=e.target.closest('[data-kk]');if(!b)return;const w=b.dataset.kk;
  // 방 창을 카톡에서 앞으로 띄움. 레토는 계속 새로 읽음.
  if(w==='app'&&KK.room&&KK.token){post('kakao',{op:'show',token:KK.token});return}
- if(w==='back')kkBack();else if(w==='more'){KK.n+=80;kkAsk()}else if(w==='again'){KK.err=null;KK.rooms=null;kkAsk();kkDraw()}else if(w==='hush'){KK.note=null;kkDraw()}else post('kakao',{op:w,room:kkRoomKey()})});
+ if(w==='back')kkBack();else if(w==='more'){KK.n+=80;kkAsk()}else if(w==='again'){KK.err=null;KK.rooms=null;KK.since=0;kkAsk();kkDraw()}else if(w==='hush'){KK.note=null;kkDraw()}else post('kakao',{op:w,room:kkRoomKey()})});
 /* 보고 있을 때만 새로 읽음: 방은 3초, 목록은 6초쯤마다. 다른 탭으로 가면 방을 닫고, 돌아오면 다시 엶 */
-function kkTick(){kkStale();if(kkOn()&&document.visibilityState==='visible'){if(KK.room){if(KK.token&&!KK.busy)post('kakao',{op:'tick',token:KK.token});else if(!KK.token&&KK.msgs&&Date.now()-KK.last>8000)kkAgain()}else if(!KK.q&&Date.now()-KK.last>(KK.err?8000:4000))kkAsk(true)}
+function kkTick(){kkStale();if(kkOn()&&document.visibilityState==='visible'){if(KK.room){if(KK.token&&!KK.busy)post('kakao',{op:'tick',token:KK.token});else if(!KK.token&&Date.now()-KK.last>(KK.msgs?8000:15000))kkAgain()}else if(!KK.q&&Date.now()-KK.last>(KK.err?8000:4000))kkAsk(true)}
  else{const n=kkReturn();if(n){KK.note='다른 화면으로 가서 보내지 않은 글을 입력칸에 돌려놨어요.';kkDraw()}if(KK.token&&!KK.busy){KK.token=0;post('kakao',{op:'leave'})}}}
 setInterval(kkTick,3000);
 """#
