@@ -596,15 +596,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func pushAssistantTasks() {
         guard let assistantWindow else { return }
         var readers: [String: TranscriptReader] = [:]
-        assistantWindow.updateTasks(assistantTasks(sessions, state: effectiveState, needsAttention: needsAttention) { payload in
-            if let text = payload.lastAssistantMessage, !text.isEmpty { return text }
-            // 훅 없이 찾은 Codex 작업은 마지막 말이 비어 있어 기록에서 읽음. 바뀐 기록만 다시 읽음.
+        // 처음 읽는 기록은 한 번에 8개까지. 많을 때 화면이 멈추지 않게 나머지는 다음 번에 읽음. 바뀐 기록만 다시 읽음.
+        var fresh = 8, left = false
+        func reader(_ payload: StatePayload) -> (TranscriptReader, String)? {
             guard let path = payload.transcriptPath, !path.isEmpty else { return nil }
-            let reader = taskReaders[path] ?? TranscriptReader()
-            readers[path] = reader
-            return reader.latestAssistantText(at: path)
-        })
+            if let ready = readers[path] ?? taskReaders[path] { readers[path] = ready; return (ready, path) }
+            guard fresh > 0 else { left = true; return nil }
+            fresh -= 1
+            let made = TranscriptReader()
+            readers[path] = made
+            return (made, path)
+        }
+        assistantWindow.updateTasks(assistantTasks(sessions, state: effectiveState, needsAttention: needsAttention, message: { payload in
+            if let text = payload.lastAssistantMessage, !text.isEmpty { return text }
+            // 훅 없이 찾은 Codex 작업은 마지막 말이 비어 있어 기록에서 읽음.
+            return reader(payload).flatMap { $0.latestAssistantText(at: $1) }
+        }, asks: { payload in
+            // 훅의 마지막 말은 앞 400자뿐이라, 길면 기록의 끝을 직접 봄. 못 읽으면 nil(정리하지 않음).
+            if let text = payload.lastAssistantMessage, assistantTextIsWhole(text) { return assistantTaskAsks(text) }
+            return reader(payload).flatMap { $0.latestAnswerAsks(at: $1) }
+        }))
         taskReaders = readers
+        if left { scheduleAssistantTasks() }
     }
 
     /// 상태는 1초에 여러 번 바뀌므로 1초에 한 번만 보냄.
