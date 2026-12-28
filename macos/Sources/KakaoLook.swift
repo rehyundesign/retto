@@ -13,6 +13,14 @@ let kakaoLookCSS = #"""
 .kk[data-v=list] .kkh:before{content:"찾기 ❯";font-weight:700;color:#3F6B22}
 .kk[data-v=list] .kkh:after{content:"↑↓ 고르기   Enter 열기";flex-basis:100%;white-space:pre;font-size:12.5px;color:#75604B}
 .kk[data-v=list] .kkh input,.kk[data-v=list] .kkh input:focus{height:28px;padding:0;border:0;border-radius:0;outline:0;background:none;caret-color:#5F8A3A;-webkit-appearance:none}
+.kkspin,.kkm>.kkspin{margin:0;padding-top:64px}.kkspin b{display:inline-flex;align-items:center;gap:1ch;font-size:14.5px;font-weight:600;color:#3F6B22}
+/* 주민은 그림을 받은 뒤에만 보임(폴더가 없으면 글자 스피너만) */
+.kkhop{display:none;width:64px;height:64px;margin:0 auto 14px;background:center/contain no-repeat;transform-origin:50% 100%;animation:kkhop .9s ease-in-out infinite}
+@keyframes kkhop{0%,100%{transform:translateY(0) scale(1.06,.93)}18%{transform:translateY(0) scale(.97,1.04)}50%{transform:translateY(-16px) scale(1)}82%{transform:translateY(0) scale(.97,1.04)}}
+.kkbr{display:block;width:1ch;height:20px;overflow:hidden;font-style:normal;font-size:18px;font-weight:400;line-height:20px}
+.kkbr:before{content:"⠋\A⠙\A⠹\A⠸\A⠼\A⠴\A⠦\A⠧\A⠇\A⠏";display:block;white-space:pre;animation:kkbr .8s steps(10) infinite}
+@keyframes kkbr{to{transform:translateY(-200px)}}
+@media (prefers-reduced-motion:reduce){.kkhop{animation:none}.kkbr:before{animation-duration:3s}}
 .kkl{padding:4px 8px 14px}
 .kkr{position:relative;grid-template-columns:42px minmax(0,max-content) minmax(max-content,1fr);gap:3px 10px;align-items:baseline;padding:9px 10px 9px 28px;border-radius:9px}
 .kkr:hover{background:#F3EDD9}.kkr:focus,.kkr:focus-visible,.kk:has(#kkq:focus) .kkr:first-child{background:#E6EDCF;outline:0}

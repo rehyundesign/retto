@@ -6944,8 +6944,26 @@ extension AssistantWindow {
         // 카톡: 가짜 카톡으로 목록, 방, 보내기, 실패를 봄.
         // 시험 창은 화면에 없어 "안 보임"으로 나옴. 보는 중에만 새로 읽는 동작까지 시험하려고 보이는 것으로 둠.
         _ = js("(Object.defineProperty(document,'visibilityState',{configurable:true,get:()=>'visible'}),1)")
-        callPage("tool", "kakao")
+        // 처음 불러오다 잠깐 실패하면 오류 대신 스피너. 곧 저절로 다시 읽음.
+        (kakaoSource as? KakaoFake)?.problem = .list
+        callPage("tool", "kakao"); wait(0.8)
+        let trouble = "document.getElementById('kkl').textContent.includes('보여 줄 수 없어요')"
+        check("카톡 처음에는 스피너", js("!!document.querySelector('.kkspin .kkbr')&&!\(trouble)") == "true")
+        check("카톡 탭에는 × 없음", js("!!document.querySelector('.ptab.on [data-tab]')&&!document.querySelector('.ptab.on [data-tx]')") == "true")
+        wait(8, until: { js("R.kkLook().KK.since>0") == "true" })
+        _ = js("(R.kkLook().KK.since=Date.now()-21000,1)")
+        wait(12, until: { js(trouble) == "true" })
+        check("카톡 오래 안 되면 오류", js(trouble) == "true")
+        _ = js("(document.querySelector('[data-kk=again]').click(),1)"); wait(0.4)
+        check("카톡 다시 읽기는 스피너부터", js("!!document.querySelector('.kkspin')&&!\(trouble)") == "true")
+        (kakaoSource as? KakaoFake)?.problem = nil
+        wait(8, until: { js("document.querySelectorAll('[data-kkr]').length") == "4" })
         see("카톡 방 목록", "document.querySelectorAll('[data-kkr]').length", "4")
+        // 20초는 이어서 못 읽을 때만 셈.
+        check("카톡 꺼졌다 켜지면 다시 스피너부터", js("(()=>{const{KK,kkAsk,kkRows}=R.kkLook();R.kakaoInfo({op:'rooms',ask:KK.ask,err:'off',why:'꺼짐'});const off=!!KK.err&&KK.since===0;R.kakaoInfo({op:'rooms',ask:KK.ask,err:'list',why:'켜지는 중'});return off&&!KK.err})()") == "true")
+        check("카톡 떠나 있던 시간은 뺌", js("(()=>{const{KK,kkAsk,kkRows}=R.kkLook();KK.since=KK.tried=Date.now()-300000;KK.pend=0;kkAsk(true);return Date.now()-KK.since<2000})()") == "true")
+        check("카톡 한 번 읽히면 새로 셈", js("(()=>{const{KK,kkAsk,kkRows}=R.kkLook();KK.since=Date.now()-15000;R.kakaoInfo({op:'same',ask:KK.ask});return KK.since===0})()") == "true")
+        check("카톡 5초 넘으면 문구", js("(()=>{const{KK,kkAsk,kkRows}=R.kkLook();const r=KK.rooms,s=KK.since;KK.rooms=null;KK.since=Date.now()-6000;const a=kkRows().includes('카톡 창을 여는 중');KK.rooms=r;KK.since=s;return a})()") == "true")
         // 얼굴 폴더가 있으면 그림, 없으면 첫 글자.
         see("카톡 방 얼굴", "[...document.querySelectorAll('.kkp')].filter(x=>x.textContent||getComputedStyle(x).backgroundImage.startsWith('url')).length", "4")
         _ = js("(document.querySelector('[data-kkr]').click(),1)")
