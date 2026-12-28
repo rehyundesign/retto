@@ -7494,6 +7494,15 @@ extension AssistantWindow {
             }
             check("끌기 띠 아래 + 와 탭 윗부분은 클릭됨", stripHit("#ctadd", dy: 2) !== dragStrip && stripHit(".ctab:not(.on)", dy: 2) !== dragStrip
                 && stripHit("#ctadd", dy: -10) === dragStrip)
+            // 대화 화면 빈 곳을 두 번 누르면 창이 숨겨지고, 말풍선 위는 그대로.
+            func dbl(_ selector: String) { _ = js("(document.querySelector('\(selector)').dispatchEvent(new MouseEvent('dblclick',{bubbles:true,cancelable:true})),1)"); wait(0.4) }
+            if js("!!document.querySelector('#col .bub')") == "true" {
+                dbl("#col .bub")
+                check("말풍선 두 번 누름은 창 그대로", window.isVisible)
+            }
+            dbl("#log")
+            check("빈 곳 두 번 누르면 창 숨기기", !window.isVisible)
+            window.orderFront(nil); wait(0.4)
             _ = js("(document.getElementById('ctadd').click(),1)"); wait(0.4)
             check("+ 를 누르면 새 대화", current == nil)
             if let second, let conversation = conversation(second) { select(conversation); wait(0.4) }

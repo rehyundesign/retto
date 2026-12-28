@@ -1325,7 +1325,9 @@ let HOLES='';function tellHoles(){const lim=40;
  if(s!==HOLES){HOLES=s;post('cmd',{c:'holes',r})}}
 setInterval(tellHoles,700);window.addEventListener('resize',tellHoles);document.addEventListener('transitionend',tellHoles);
 // 위 막대의 빈 곳을 두 번 누르면 창 숨기기.
-document.querySelector('.bar').addEventListener('dblclick',e=>{if(e.target.closest('button,a,input,.ctab,[data-ctab]'))return;e.preventDefault();post('cmd',{c:'hideWin'})});
+// 위 막대와 대화 화면의 빈 곳을 두 번 누르면 창 숨기기. 말풍선, 단추, 글 칸, 코드, 카드 위는 빼서 글 고르기와 이름 바꾸기는 그대로.
+const EMPTY_SKIP='button,a,input,textarea,select,[contenteditable],.ctab,[data-ctab],.msg,.bub,.askc,.picks,pre,code,.lproom,.player,.kk,.pane,#pane,.rail,.dock,.side,.sbox,.sidec,.dlg,#dlg';
+document.addEventListener('dblclick',e=>{const t=e.target;if(!(t instanceof Element)||t.closest(EMPTY_SKIP))return;if(!t.closest('.bar,#log,.main,.chat,.home'))return;const sel=getSelection&&getSelection();if(sel&&String(sel).trim())return;e.preventDefault();post('cmd',{c:'hideWin'})});
 // ⌃Tab 은 글칸이 먼저 받아 메뉴까지 안 갈 수 있어 여기서도 처리함.
 document.addEventListener('keydown',e=>{if(e.key==='Tab'&&e.ctrlKey&&!e.metaKey&&!e.altKey){e.preventDefault();e.stopPropagation();key({n:e.shiftKey?'prev':'next',typing:false})}},true);
 /* 단축키(메뉴에서 옴). 옆 보기를 만지는 중이면 옆 보기 탭, 입력칸이나 대화면 위 대화 탭에 적용 */

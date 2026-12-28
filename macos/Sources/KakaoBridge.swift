@@ -41,7 +41,7 @@ struct KakaoPiece {
 }
 
 enum KakaoProblem: String, Error {
-    case permission, off, list, room, twins, opened, draft, focus, send, unsure, long, gone, elsewhere, noMedia, noMenu, expired, noFile, already, folder, sheet, busySave, upload
+    case permission, off, list, room, twins, opened, draft, leftDraft, focus, send, unsure, long, gone, elsewhere, noMedia, noMenu, expired, noFile, already, folder, sheet, busySave, upload
     var message: String {
         switch self {
         case .permission: return "레토가 카톡 창을 읽으려면 손쉬운 사용 권한이 필요해요."
@@ -62,7 +62,8 @@ enum KakaoProblem: String, Error {
         case .upload: return "카톡이 파일을 올리지 못했어요. 카톡에서 그 파일의 다시 보내기를 눌러 주세요."
         case .busySave: return "앞에 누른 것을 받는 중이에요. 끝난 뒤 다시 눌러 주세요."
         case .gone: return "방을 다시 여는 중이에요."
-        case .draft: return "카톡에서 이 방에 글을 쓰는 중이라 보내지 않았어요. 카톡에서 마저 보내거나 지운 뒤 다시 해 주세요."
+        case .draft: return "카톡에서 방금 이 방에 글을 치고 있어서 보내지 않았어요. 카톡에서 마저 보내거나 지운 뒤 다시 해 주세요."
+        case .leftDraft: return "카톡 입력칸에 멘션(@)이나 이모티콘이 든 글이 남아 있어서 보내지 않았어요. 치우면 멘션과 그림이 사라져요. 카톡에서 그 글을 보내거나 지운 뒤 다시 해 주세요."
         case .focus: return "카톡에서 다른 칸을 쓰는 중이라 멈췄어요. 잠시 뒤 다시 해 주세요."
         case .send: return "보내지 못했어요. 쓴 글은 그대로 남겨 뒀어요."
         case .unsure: return "보냈는지 확인하지 못했어요. 두 번 보내지 않게 카톡에서 먼저 확인해 주세요."
@@ -75,16 +76,25 @@ enum KakaoProblem: String, Error {
 func kakaoDigits(_ text: String) -> Int { Int(text.filter { $0.isASCII && $0.isNumber }) ?? 0 }
 
 /// 보낸 글과 화면의 글을 견줄 때 줄바꿈과 빈칸 차이는 무시함.
-func kakaoSame(_ a: String, _ b: String) -> Bool {
-    func plain(_ s: String) -> String { String(String.UnicodeScalarView(s.unicodeScalars.filter { !CharacterSet.whitespacesAndNewlines.contains($0) && $0 != "\u{FFFC}" && $0 != "\u{200B}" })) }
-    return plain(a) == plain(b)
-}
+func kakaoSame(_ a: String, _ b: String) -> Bool { kakaoPlain(a) == kakaoPlain(b) }
+func kakaoPlain(_ s: String) -> String { String(String.UnicodeScalarView(s.unicodeScalars.filter { !CharacterSet.whitespacesAndNewlines.contains($0) && $0 != "\u{FFFC}" && $0 != "\u{200B}" })) }
 
 /// 대화에 보이는 글이 보낸 글인지. 긴 글은 카톡이 접어서 앞부분만 보일 수 있음.
 func kakaoSent(_ shown: String, _ message: String) -> Bool {
     if kakaoSame(shown, message) { return true }
     let head = String(message.filter { !$0.isWhitespace }.prefix(100))
     return head.count == 100 && message.count > 300 && shown.filter { !$0.isWhitespace }.hasPrefix(head)
+}
+
+/// 레토가 이 방 입력칸에 넣고 보냈는지 확인 못 한 글의 지문. 글 원문은 남기지 않음.
+func kakaoWroteMark(_ room: String, _ text: String) -> String {
+    SHA256.hash(data: Data((room + "\n" + kakaoPlain(text)).utf8)).map { String(format: "%02x", $0) }.joined()
+}
+/// 카톡 입력칸의 글이 레토가 전에 이 방에 넣고 남은 글(카톡이 줄바꿈이나 빈칸을 바꾼 것 포함)인지.
+/// 짧은 글("네")은 사람이 똑같이 쳤을 수 있어 4자 이상만, 이모티콘은 레토가 넣지 않으므로 섞이면 아님.
+func kakaoWroteBefore(_ draft: String, room: String, _ marks: [String]) -> Bool {
+    guard kakaoPlain(draft).count >= 4, !draft.unicodeScalars.contains("\u{FFFC}") else { return false }
+    return marks.contains(kakaoWroteMark(room, draft))
 }
 
 /// 카톡 입력칸에 있던 글을 잠깐 치워도 되는지. 이모티콘이나 멘션(@이름)처럼 글자로 되돌릴 수 없는 것이 섞였으면 안 됨.
@@ -290,9 +300,35 @@ struct KakaoShelf {
 }
 
 /// 모든 함수는 한 줄로 된 뒤쪽 큐에서만 부름.
+/// 카톡에 실제로 키를 친 때. 카톡이 맨 앞인 동안 레토 밖에서 누른 키만 셈.
+/// 카톡이 스스로 앞으로 나와 입력칸에 초점이 가 있는 것만으로 "쓰는 중"으로 보지 않게 함(2026-12-28 luxia 가 카톡을 안 건드렸는데 막힘).
+final class KakaoTyping {
+    static let shared = KakaoTyping()
+    private let lock = NSLock()
+    private var last = Date.distantPast
+    private var monitor: Any?
+    private init() {
+        DispatchQueue.main.async {
+            self.monitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] _ in
+                guard NSWorkspace.shared.frontmostApplication?.bundleIdentifier == KakaoApp.bundle else { return }
+                self?.lock.lock(); self?.last = Date(); self?.lock.unlock()
+            }
+        }
+    }
+    /// 최근 몇 초 안에 카톡에 키를 쳤는지.
+    func recently(_ seconds: TimeInterval = 8) -> Bool { lock.lock(); defer { lock.unlock() }; return Date().timeIntervalSince(last) < seconds }
+}
+
 final class KakaoApp: KakaoSource {
     static let bundle = "com.kakao.KakaoTalkMac"
     var inUse: Bool { NSWorkspace.shared.frontmostApplication?.bundleIdentifier == Self.bundle }
+    private let typing = KakaoTyping.shared
+    /// 레토가 카톡 입력칸에 넣고 아직 보낸 것을 확인 못 한 글의 지문(방 이름과 글의 해시). 원문은 남기지 않음.
+    /// 입력칸에 남으면 다음 보내기 때 쓰던 글로 오해하지 않고 비움. 보낸 것이 확인되면 지움. 레토를 다시 켜도 알아보게 저장, 최근 5개만.
+    private var wrote: [String] {
+        get { UserDefaults.standard.stringArray(forKey: "kakao.wrote") ?? [] }
+        set { UserDefaults.standard.set(Array(newValue.suffix(5)), forKey: "kakao.wrote") }
+    }
     private var pid: pid_t = 0
     /// 목록 창을 뒤에서 열어 본 때. 저절로 읽을 때마다 키를 보내지 않게 함.
     private var opening = Date.distantPast
@@ -547,15 +583,18 @@ final class KakaoApp: KakaoSource {
     private func setAside(_ box: AXUIElement, _ root: AXUIElement) throws -> String {
         guard let draft = typed(box) else { throw KakaoProblem.send }
         if draft.isEmpty { return "" }
-        if inUse, let focus = element(root, "AXFocusedUIElement"), CFEqual(focus, box) { throw KakaoProblem.draft }
-        guard kakaoCanSetAside(draft) else { throw KakaoProblem.draft }
+        // 쓰는 중: 카톡이 맨 앞이고 초점이 이 칸이며, 방금 카톡에 실제로 키를 쳤을 때만. 레토가 남긴 글을 고치는 중이어도 건드리지 않음.
+        if inUse, typing.recently(), let focus = element(root, "AXFocusedUIElement"), CFEqual(focus, box) { throw KakaoProblem.draft }
+        // 레토가 전에 이 방에 넣고 남은 글이면 쓰던 글이 아님. 비우고 돌려놓지 않음.
+        let mine = kakaoWroteBefore(draft, room: roomName, wrote)
+        guard mine || kakaoCanSetAside(draft) else { throw KakaoProblem.leftDraft }
         write(box, "")
         guard waitFor(1, { typed(box)?.isEmpty == true }) else {
             if typed(box) != draft { write(box, draft) }
             throw KakaoProblem.draft
         }
-        // 빈칸이나 줄바꿈만 있던 것은 돌려놓지 않음.
-        return kakaoSame(draft, "") ? "" : draft
+        // 빈칸이나 줄바꿈만 있던 것과 레토가 남긴 글은 돌려놓지 않음.
+        return mine || kakaoSame(draft, "") ? "" : draft
     }
     /// 그사이 새로 쓴 글이 있거나 창이 닫혔으면 덮지 않고, 레토가 보여 주게 남겨 둠.
     private func putBack(_ draft: String, _ box: AXUIElement) {
@@ -860,12 +899,16 @@ final class KakaoApp: KakaoSource {
         }
         // 레토가 넣은 글일 때만 비움. 그사이 카톡에 직접 쓴 글은 지우지 않음.
         func clear() { if let now = typed(box), kakaoSame(now, message) { AXUIElementSetAttributeValue(box, "AXValue" as CFString, "" as CFString) } }
+        let mark = kakaoWroteMark(roomName, message)
+        wrote = wrote.filter { $0 != mark } + [mark]
+        // 나갈 때 입력칸에 이 글이 그대로 남아 있을 때만 지문을 둠. 비웠거나 보냈으면 지움(사람이 나중에 같은 글을 써도 지우지 않게).
+        defer { if typed(box).map({ kakaoSame($0, message) }) != true { wrote = wrote.filter { $0 != mark } } }
         AXUIElementSetAttributeValue(box, "AXValue" as CFString, message as CFString)
         let ready = waitFor(1) { typed(box).map { kakaoSame($0, message) } == true && (value(button, "AXEnabled") as? Bool ?? false) }
         guard ready, text(window, "AXTitle") == roomName else { clear(); throw KakaoProblem.send }
         // 카톡은 보내고도 오류를 돌려줌(26.11.0). 돌려준 값 대신 대화에 생긴 글로 판단하고, 다시 누르지 않음.
         press(button)
-        if waitFor(5, landed) { return }
+        if waitFor(5, landed) { wrote = wrote.filter { $0 != mark }; return }
         guard let left = typed(box), kakaoSame(left, message) else { throw KakaoProblem.unsure }
         clear()
         throw landed() ? KakaoProblem.unsure : KakaoProblem.send
@@ -1459,6 +1502,11 @@ func kakaoSelfTest() -> Bool {
     let row = kakaoRoom([word("모임 3", 73), word("12명", 175, id: "Count Label"), word("오후 10:11, 새 메시지", 245), preview, word("안읽음 128", 270)])
     let plain = kakaoRoom([word("하늘", 73), word("어제", 245), preview])
     guard kakaoCanSetAside("쓰던 글\n"), !kakaoCanSetAside("이모티콘 \u{FFFC}"), !kakaoCanSetAside("@하늘 안녕") else { return false }
+    let marks = [kakaoWroteMark("하늘", "저녁에 도서관 앞에서 봐요"), kakaoWroteMark("하늘", "@하늘 내일 봐요"), kakaoWroteMark("하늘", "네")]
+    guard kakaoWroteBefore("저녁에 도서관\n앞에서 봐요", room: "하늘", marks), kakaoWroteBefore("@하늘 내일 봐요", room: "하늘", marks),
+          !kakaoWroteBefore("저녁에 도서관 앞에서 봐요", room: "다른 방", marks), !kakaoWroteBefore("네", room: "하늘", marks),
+          !kakaoWroteBefore("다른 글 쓰는 중", room: "하늘", marks), !kakaoWroteBefore("저녁에 도서관 앞에서 봐요 \u{FFFC}", room: "하늘", marks),
+          !marks[0].contains("저녁") else { return false }
     guard row == KakaoRoom(name: "모임 3", people: 12, time: "오후 10:11", preview: "곧 가요", unread: 128),
           plain == KakaoRoom(name: "하늘", people: 0, time: "어제", preview: "곧 가요", unread: 0), kakaoRoom([word("하늘", 73)]) == nil else { return false }
     var who = ""
