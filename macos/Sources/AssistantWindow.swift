@@ -1024,12 +1024,18 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         return conversation
     }
 
-    /// 같은 작업 폴더를 쓰는 다른 대화가 답하는 중인지. 같은 폴더에서 두 대화가 동시에 파일을 고치거나 커밋하지 않게 함.
+    /// 같은 작업 폴더를 쓰는 다른 대화가 답하는 중이거나 파일을 되돌리는 중인지. 파일 되돌리기 전에만 봄(되돌리기가 다른 대화의 변경을 덮지 않게).
+    /// 답 시작은 막지 않음. 시작은 workspaceRestoring 을 봄.
     private func workspaceBusy(_ id: String) -> Bool {
         guard let key = conversations.first(where: { $0.id == id })?.workspaceKey ?? (current?.id == id ? current?.workspaceKey : nil) else { return false }
-        // 파일을 되돌리는 동안에도 같은 작업 폴더의 대화(자기 포함)는 시작하지 않고 줄을 섬.
         return runs.keys.contains { other in other != id && conversations.first { $0.id == other }?.workspaceKey == key }
             || restoring.contains { other in conversations.first { $0.id == other }?.workspaceKey == key }
+    }
+    /// 같은 작업 폴더에서 파일을 되돌리는 중인지. 그때만 새 답을 미룸.
+    /// 같은 작업 폴더의 다른 대화가 답하는 중이어도 대화마다 따로 돌림(Orca 처럼). 파일 되돌리기만 그 대화들이 끝난 뒤에 함.
+    private func workspaceRestoring(_ id: String) -> Bool {
+        guard let key = conversations.first(where: { $0.id == id })?.workspaceKey ?? (current?.id == id ? current?.workspaceKey : nil) else { return false }
+        return restoring.contains { other in conversations.first { $0.id == other }?.workspaceKey == key }
     }
     private var currentRun: AssistantActiveRun? { current.flatMap { runs[$0.id] } }
     /// 답을 만들고 있는 대화가 하나라도 있는지. ⌘Q 가 묻기 전에 봄.
@@ -4427,7 +4433,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         guard let current, show else { queueShown = nil; dockMoved(); return }
         let running = isRunning(current.id)
         queuePanel.note = held.contains(current.id) ? "멈춰 있어요. \"지금 보내기\"를 누르면 이어서 보내요"
-            : running ? "" : workspaceBusy(current.id) ? "같은 작업 폴더의 다른 대화가 끝나면 보내요"
+            : running ? "" : workspaceRestoring(current.id) ? "파일을 되돌리는 중이에요. 끝나면 보내요"
             : runs.count >= Self.maxRuns ? "다른 대화가 끝나면 보내요" : ""
         queuePanel.onNow = { [weak self] order in self?.queueNow(order) }
         queuePanel.onEdit = { [weak self] order in self?.queueEdit(order) }
@@ -4490,8 +4496,8 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
             pushChat()
             pushLive()
             pushSideLive(current.id)
-        } else if workspaceBusy(current.id) {
-            // 같은 작업 폴더의 다른 대화가 끝나면 보냄(판 안내에 표시).
+        } else if workspaceRestoring(current.id) {
+            // 파일 되돌리기가 끝나면 보냄(판 안내에 표시).
         } else if runs.count >= Self.maxRuns {
             // 사람이 직접 누른 "지금 보내기"는 한꺼번에 도는 수를 넘어도 바로 시작.
             if let slot = queueIndices(current.id).first {
@@ -5145,7 +5151,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
 
     /// 지금 대화에 말 하나를 보냄. 답하는 중이면 줄을 세움. 입력칸은 건드리지 않음.
     private func deliver(_ text: String, _ items: [PendingAttachment]) {
-        if currentRun != nil || runs.count >= Self.maxRuns || current.map({ workspaceBusy($0.id) }) == true {
+        if currentRun != nil || runs.count >= Self.maxRuns || current.map({ workspaceRestoring($0.id) }) == true {
             // 이 대화가 답하는 중이면(또는 한꺼번에 돌 수 있는 수가 찼으면) 버리지 않고 이어서 보낼 말로 넣어 둠.
             var target: AssistantConversation
             if let current { target = current } else {
@@ -5207,7 +5213,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         queue.removeAll { conversation($0.conversationId) == nil }
         let order = (preferred.map { [$0] } ?? []) + conversations.map(\.id)
         var started = Set<String>()
-        for id in order where runs.count < Self.maxRuns && !started.contains(id) && !isRunning(id) && !held.contains(id) && !workspaceBusy(id) {
+        for id in order where runs.count < Self.maxRuns && !started.contains(id) && !isRunning(id) && !held.contains(id) && !workspaceRestoring(id) {
             guard let index = queueIndices(id).first else { continue }
             started.insert(id)
             let next = queue.remove(at: index)
@@ -5219,7 +5225,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
     /// 한 턴 시작. conversationId 가 nil 이면 새 대화를 만듦. 보고 있지 않은 대화면 화면은 그대로 둠.
     private func startTurn(conversationId: String?, text: String, items: [PendingAttachment], promptPrefix: String = "") {
         // 같은 대화가 이미 답하는 중이면 겹쳐 돌리지 않고 줄 세움.
-        if let conversationId, isRunning(conversationId) || workspaceBusy(conversationId) {
+        if let conversationId, isRunning(conversationId) || workspaceRestoring(conversationId) {
             queue.append(QueuedSend(conversationId: conversationId, text: text, items: items))
             updateChrome()
             pushSide(conversationId)
@@ -5241,8 +5247,8 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         if conversationId == nil || conversation.id == current?.id { current = conversation }
         defer { pushSide(conversation.id) }
         conversations = sortedConversations()
-        // 같은 작업 폴더의 다른 대화가 답하는 중이면 그 대화가 끝난 뒤 보냄.
-        if workspaceBusy(conversation.id) {
+        // 같은 작업 폴더에서 파일을 되돌리는 중이면 끝난 뒤 보냄.
+        if workspaceRestoring(conversation.id) {
             queue.append(QueuedSend(conversationId: conversation.id, text: text, items: items))
             reloadConversations()
             pushChat()
