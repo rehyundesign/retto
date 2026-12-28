@@ -6717,6 +6717,11 @@ extension AssistantWindow {
         callPage("openSide", page); wait(3, until: { !browser.host.isHidden })
         check("모아보기 전 웹 화면이 보임", !browser.host.isHidden)
         updateTasks(previewAssistantTasks()); wait(0.2)
+        // 왼쪽에는 쉬는 중을 뺀 수만 보임.
+        see("왼쪽 +N", "document.querySelector('.lpdoor em').textContent", "+\(tasks.filter { $0.kind != .idle }.count)")
+        updateTasks(tasks.filter { $0.kind == .idle }); wait(0.2)
+        see("쉬는 중만 있으면 숫자 없음", "!!document.querySelector('.lpdoor em')", "false")
+        updateTasks(previewAssistantTasks()); wait(0.2)
         let tabCount = js("R.where().tabs.length")
         _ = js("(document.querySelector('.lpdoor').click(),1)"); wait(2, until: { tasksOpen && browser.host.isHidden })
         check("모아보기가 웹 화면과 입력칸을 덮음", tasksOpen && browser.host.isHidden && dock.isHidden)
