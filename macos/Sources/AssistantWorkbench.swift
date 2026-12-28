@@ -12,6 +12,8 @@ let assistantWorkbenchCSS = #"""
 /* 오른쪽 끝 도구 막대. 늘 같은 자리 */
 .win .main{margin-right:54px}.win.paned:not(.pover) .main{margin-right:calc(var(--pw) + 54px)}.win .pane{right:54px}
 .rail{position:fixed;top:0;right:0;bottom:0;width:54px;z-index:24;display:flex;flex-direction:column;align-items:center;gap:7px;padding:40px 0 14px;background:#F1EBD9;border-left:1.5px solid #E3D8BC;color:#69543F}
+/* 카톡은 작업 도구와 떨어뜨려 맨 아래 */
+.rail [data-tool=kakao]{margin-top:auto}
 .rail button{position:relative;display:grid;place-items:center;width:40px;height:40px;border-radius:13px}.rail button:hover{background:#E4DAC0}.rail button.on{background:#FFFDF6;box-shadow:0 2px 0 #DDCFAE;color:#2F4A1C}.rail svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
 .rail u{position:absolute;top:-3px;right:-4px;min-width:18px;height:18px;padding:0 4px;border-radius:9px;background:#B9532F;color:#fff;font:700 11.5px/18px ui-rounded,sans-serif;text-align:center;text-decoration:none}.rail u[hidden]{display:none}
 /* 좁은 창: 도구를 문서 위에 겹침 */
@@ -78,8 +80,10 @@ function railState(){const q=paneOf(),k=q.on,see=!$('pane').hidden;document.quer
  const n=((GIT[pk()]||{}).repos||[]).reduce((a,r)=>a+(r.files||[]).length,0),u=$('gitn');u.hidden=!n;u.textContent=n>99?'99+':n}
 let SPLIT0=true,LOW_H=0,SIDE_W=0,ONE=false;
 $('pane').innerHTML='<div class="psplit" id="psplit" role="separator" aria-label="대화와 옆 보기 사이 폭" tabindex="0"></div><div class="pgrid" id="pgrid"><section class="pmain" id="pmain" aria-label="문서와 웹 화면" hidden></section><aside class="pside" id="pside" aria-label="작업 도구" hidden></aside><section class="ntray" id="ntray" aria-label="AI에게 보낼 메모" hidden></section><section class="plow" id="plow" aria-label="터미널" hidden></section></div>';
-function saveLayout(){post('layout',{v:[SPLIT0?0:split,SIDE_W,LOW_H]})}
-function useLayout(v){if(!v||v.length!==3)return;if(v[0]>=.3&&v[0]<=.75){split=v[0];SPLIT0=false}SIDE_W=v[1]>0?Math.max(190,Math.min(480,v[1])):0;LOW_H=v[2]>0?Math.max(110,Math.min(700,v[2])):0;sizeAreas()}
+/* 카톡은 PC 카톡 창처럼 좁게 엶(pt). 끌어서 바꾼 폭은 문서와 웹의 폭과 따로 기억함 */
+let KKW=380;const kakaoWidth=w=>{KKW=Math.round(Math.max(300,Math.min(560,w)))};
+function saveLayout(){post('layout',{v:[SPLIT0?0:split,SIDE_W,LOW_H,KKW]})}
+function useLayout(v){if(!v||v.length<3)return;if(v[3]>0)kakaoWidth(v[3]);if(v[0]>=.3&&v[0]<=.75){split=v[0];SPLIT0=false}SIDE_W=v[1]>0?Math.max(190,Math.min(480,v[1])):0;LOW_H=v[2]>0?Math.max(110,Math.min(700,v[2])):0;sizeAreas()}
 function sizeAreas(){const s=$('pane').style;SIDE_W?s.setProperty('--psw',SIDE_W+'px'):s.removeProperty('--psw');LOW_H?s.setProperty('--plh',LOW_H+'px'):s.removeProperty('--plh')}
 /* 넓이에 맞춰 보일 자리를 정함. w 는 옆 보기 폭(웹 px) */
 function placeAreas(w){const q=paneOf(),main=!!q.on,both=main&&!!q.side;ONE=both&&w<NARROW;const side=!!q.side&&!(ONE&&q.front!=='side'),mid=main;
