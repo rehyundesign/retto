@@ -206,6 +206,8 @@ protocol KakaoSource: AnyObject {
     func settle(_ files: [URL])
     /// 방 창을 앞으로 올리고 사용자에게 넘김. 그 뒤로 레토가 닫지 않음.
     func show()
+    /// 사용자가 직접 카톡을 앞으로 부를 때. 쓰던 앱으로 되돌리지 않게 함.
+    func freeFocus()
     func leave()
 }
 
@@ -447,6 +449,11 @@ final class KakaoApp: KakaoSource {
     }
 
     func rooms(limit: Int, query: String, auto: Bool = false) throws -> (rooms: [KakaoRoom], total: Int) {
+        // 저절로 자주 읽을 때는 지키지 않음. 그사이 직접 카톡으로 간 것을 되돌리지 않게.
+        if auto { return try readRooms(limit: limit, query: query, auto: true) }
+        return try focus.during { try readRooms(limit: limit, query: query, auto: false) }
+    }
+    private func readRooms(limit: Int, query: String, auto: Bool) throws -> (rooms: [KakaoRoom], total: Int) {
         let rows = children(try roomTable(switchTab: !auto || !inUse, auto: auto).table)
         if query.isEmpty { return (rows.prefix(limit).compactMap { kakaoRoom(cell($0)) }, rows.count) }
         var found: [KakaoRoom] = []
@@ -459,7 +466,10 @@ final class KakaoApp: KakaoSource {
         return (found, found.count)
     }
 
-    func open(_ room: KakaoRoom, at hint: Int?, auto: Bool) throws {
+    private let focus = KakaoFocusGuard()
+    func freeFocus() { focus.stop() }
+    func open(_ room: KakaoRoom, at hint: Int?, auto: Bool) throws { try focus.during { try openRoom(room, at: hint, auto: auto) } }
+    private func openRoom(_ room: KakaoRoom, at hint: Int?, auto: Bool) throws {
         leave()
         let (window, table) = try roomTable(auto: auto)
         let root = try root()
@@ -728,7 +738,8 @@ final class KakaoApp: KakaoSource {
     }
     private func dismiss(_ menu: AXUIElement) { AXUIElementPerformAction(menu, "AXCancel" as CFString) }
 
-    func save(_ id: String) throws -> KakaoSaving {
+    func save(_ id: String) throws -> KakaoSaving { try focus.during { try saveMedia(id) } }
+    private func saveMedia(_ id: String) throws -> KakaoSaving {
         let window = try currentRoom(), root = try root()
         guard let before = try? FileManager.default.contentsOfDirectory(atPath: kakaoDownloads().path) else { throw KakaoProblem.folder }
         guard !id.isEmpty, let table = child(window, where: { text($0, "AXRole") == "AXTable" }) else { throw KakaoProblem.noMedia }
@@ -756,7 +767,8 @@ final class KakaoApp: KakaoSource {
         return saving
     }
 
-    func send(files: [URL]) throws {
+    func send(files: [URL]) throws { try focus.during { try sendFiles(files) } }
+    private func sendFiles(_ files: [URL]) throws {
         let window = try currentRoom(), root = try root()
         func sheet() -> AXUIElement? { children(window).first { text($0, "AXRole") == "AXSheet" } }
         guard !files.isEmpty, let box = input(window), let table = child(window, where: { text($0, "AXRole") == "AXTable" }) else { throw KakaoProblem.sheet }
@@ -816,6 +828,7 @@ final class KakaoApp: KakaoSource {
 
     func show() {
         guard let window = try? currentRoom() else { return }
+        focus.stop()
         handed = (window, listName)
         openedHere = false
         // 다른 데스크톱에 있으면 앞으로 오라는 말만으로는 안 나올 때가 있어 앱 열기를 씀. 앱이 앞에 온 뒤 방 창을 맨 위로 올림.
@@ -831,7 +844,8 @@ final class KakaoApp: KakaoSource {
         }
     }
 
-    func send(_ message: String) throws {
+    func send(_ message: String) throws { try focus.during { try sendText(message) } }
+    private func sendText(_ message: String) throws {
         let window = try currentRoom(), root = try root()
         guard let box = input(window), let button = children(window).first(where: { text($0, "AXRole") == "AXButton" && text($0, "AXTitle") == "전송" }) else { throw KakaoProblem.send }
         guard let table = child(window, where: { text($0, "AXRole") == "AXTable" }) else { throw KakaoProblem.send }
@@ -916,6 +930,7 @@ final class KakaoFake: KakaoSource {
         return work
     }
     func show() { shown = true }
+    func freeFocus() {}
     func leave() { opened = nil }
     var sentFiles: [String] = [], saved = "", shown = false
 }

@@ -1781,7 +1781,9 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         case "kakao":
             switch message["op"] as? String {
             case "allow": ClaudeAppNavigator.requestPermission()
-            case "app": NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: "/Applications/KakaoTalk.app"), configuration: .init())
+            case "app":
+                kakaoSource.freeFocus()
+                NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: "/Applications/KakaoTalk.app"), configuration: .init())
             case "seen": checkKakaoNews(seen: true)
             case "pick":
                 let room = message["room"] as? String ?? ""
