@@ -734,6 +734,8 @@ struct AssistantInstructionOptions {
     var readOnly = false
     /// 계획 먼저: 읽기만 하면서 계획을 답으로 씀.
     var plan = false
+    /// 다 허용: 카드 없이 바로 실행됨을 알림.
+    var allowAll = false
     var memory = true
     var picks = true
     var custom = ""
@@ -770,6 +772,9 @@ func assistantInstructions(owner: String, repos: [AssistantRepo], memoryPath: St
     }
     if options.plan {
         text += "\n- luxia 가 \"계획 먼저\"를 골랐어. 관련 파일을 충분히 읽은 뒤 계획을 답으로 써. 무엇을 어떤 순서로 바꿀지, 바꿀 파일, 확인할 방법, luxia 가 정할 것을 적어. 계획 도구(ExitPlanMode)는 쓰지 말고 답 글로만 써. luxia 가 \"이 계획대로 하기\"를 누르면 고칠 수 있게 바뀌어."
+    }
+    if options.allowAll {
+        text += "\n\n다 허용\n- luxia 가 \"다 허용\"을 골랐어. `retto-run` 과, Claude 라면 연결 도구(슬랙, 노션 등)도 허락 카드 없이 바로 실행돼. 카드가 확인해 주지 않으니 luxia 가 시킨 일인지, 받는 곳과 대상이 맞는지 실행 전에 직접 확인해. 완전 삭제, 강제 push, 열쇠와 설정 파일 고치기는 계속 막혀 있으니 다른 길로 하지 마."
     }
     if let pickedRepo {
         text += "\n\n이 대화의 레포\n- " + assistantPickedRepoNote(pickedRepo)
@@ -1171,7 +1176,7 @@ let assistantToolWriteWords: Set<String> = ["generate", "use", "respond", "upser
 func assistantModeWrites(_ mode: String) -> Bool { mode == "all" || mode == "edit" }
 
 /// 연결 도구(mcp__서버__도구)가 바깥에 쓰는 일인지. 도구 이름의 낱말로 봄.
-/// "다 허용" 작업 방식에서도 이런 도구는 카드로 물음(슬랙 보내기, 노션 쓰기처럼 바깥에 남는 일).
+/// "바로 하기"에서는 이런 도구를 카드로 물음(슬랙 보내기, 노션 쓰기처럼 바깥에 남는 일). "다 허용"은 묻지 않음.
 func assistantToolWrites(_ tool: String) -> Bool {
     guard tool.hasPrefix("mcp__") else { return false }
     let parts = tool.components(separatedBy: "__")
@@ -1187,20 +1192,94 @@ func assistantToolWrites(_ tool: String) -> Bool {
     return !list[..<firstWrite].contains { read.contains($0) }
 }
 
-/// "다 허용"에서 카드 없이 허용할 도구. 읽기만 하는 기본 도구와, 이름이 읽기 낱말로 시작하고 쓰기 낱말이 없는 연결 도구.
-/// 판정이 안 되는 이름은 물음. codex 서버는 바깥 AI 에 글을 보내는 일이라 늘 물음.
-func assistantToolReads(_ tool: String) -> Bool {
-    if ["Read", "Glob", "Grep", "LS", "WebFetch", "WebSearch"].contains(tool) { return true }
-    let parts = tool.components(separatedBy: "__")
-    guard tool.hasPrefix("mcp__"), parts.count >= 3, !parts[1].lowercased().contains("codex") else { return false }
-    let words = { (text: String) in
-        text.replacingOccurrences(of: "([a-z])([A-Z])", with: "$1 $2", options: .regularExpression).lowercased().split { "_- ".contains($0) }.map(String.init)
+/// "다 허용"에서도 거절할 셸 명령인지. 완전 삭제와, 열쇠, 설정, 라이브러리, git 내부, 시스템 자리를 건드리는 명령.
+/// Claude 가 허락을 물은 명령에만 씀. 글자로 보는 검사라 변수나 스크립트 안에 숨긴 것까지는 못 잡음.
+func assistantCommandGuarded(_ command: String, ownFolders: [String] = [], home: String = NSHomeDirectory()) -> Bool {
+    // 줄을 이어 쓴 명령은 한 줄로. 메시지 글과 여기 문서(heredoc) 내용은 명령이 아니라서 뺌(셸에 넘기는 것은 그대로 봄).
+    var text = command.replacingOccurrences(of: "\\\n", with: " ")
+        .replacingOccurrences(of: "(?m)^((?:(?!\\b(?:ba|z)?sh\\b).)*?)<<-?\\s*['\"]?(\\w+)['\"]?(.*)\\n(?:[\\s\\S]*?\\n)??\\s*\\2\\b", with: "$1$3", options: .regularExpression)
+        .replacingOccurrences(of: "(\\s(?:-m|--message|--title|--body|--grep)[ =])(?:\"[^\"$`]*\"|'[^']*')", with: "$1x", options: .regularExpression)
+        .replacingOccurrences(of: "\\s-exec(?:dir)?\\s", with: " ; ", options: .regularExpression)
+    for shape in ["\\", "\"", "'"] { text = text.replacingOccurrences(of: shape, with: "") }
+    // 레토 폴더와 iCloud Drive 는 라이브러리 안에 있어서 먼저 이름을 바꿔 둠. 거기서 .. 로 나가는 경로는 아래에서 거절.
+    let safe = "@own@"
+    for folder in ownFolders where !folder.isEmpty { text = text.replacingOccurrences(of: folder, with: safe, options: .caseInsensitive) }
+    for shape in ["${HOME}", "$HOME", home, "~" + (home as NSString).lastPathComponent] {
+        text = text.replacingOccurrences(of: shape, with: "~", options: .caseInsensitive)
     }
-    let server = Set(words(parts[1]))
-    let list = Array(words(parts.dropFirst(2).joined(separator: "__")).drop { server.contains($0) })
-    let read: Set<String> = ["get", "list", "search", "read", "fetch", "query", "describe", "find", "view", "check", "status"]
-    guard let first = list.first, read.contains(first) else { return false }
-    return !list.contains { assistantToolWriteWords.contains($0) }
+    text = text.replacingOccurrences(of: "~/Library/Mobile Documents/com~apple~CloudDocs", with: safe, options: .caseInsensitive)
+    let deletes: Set<String> = ["rm", "rmdir", "unlink", "srm", "shred", "truncate", "-delete"]
+    let wrappers: Set<String> = ["env", "xargs", "nohup", "time", "timeout", "exec", "command", "sudo", "do", "then", "else", "if", "elif", "while", "until", "!", "{",
+                                 "bash", "sh", "zsh", "/bin/bash", "/bin/sh", "/bin/zsh"]
+    let settings = [".zsh", ".zprofile", ".bash", ".profile", ".ssh", ".aws", ".gnupg", ".netrc", ".gitconfig", ".config", ".claude", ".codex"]
+    let system = ["~/.", "~/{", "~/library", "~/applications", "/library", "/system", "/applications", "/etc", "/private/etc", "/usr", "/opt", "/bin", "/sbin"]
+    // 겹친 / 와 . , .. 을 정리해 실제 자리로 봄.
+    func tidy(_ word: String) -> String {
+        var parts: [Substring] = []
+        for part in word.split(separator: "/") where part != "." {
+            if part == "..", let last = parts.last, last != "..", last != "~" { parts.removeLast() } else { parts.append(part) }
+        }
+        return (word.hasPrefix("/") ? "/" : "") + parts.joined(separator: "/")
+    }
+    func guardedPlace(_ word: String) -> Bool {
+        if word.contains(safe), word.contains("..") { return true }
+        // 맥 앱과 브라우저를 다루는 orca 는 응용 프로그램 폴더 안에 있음.
+        let place = tidy(word)
+        if place.hasPrefix("/applications/orca.app/contents/resources/bin/") { return false }
+        let first = place.split(separator: "/").first { $0 != ".." } ?? ""
+        return system.contains { place.hasPrefix($0) || word.hasPrefix($0) } || settings.contains { first.hasPrefix($0) }
+            || place.split(separator: "/").contains(".git")
+    }
+    let lines = text.lowercased().replacingOccurrences(of: ">", with: " > ").components(separatedBy: CharacterSet(charactersIn: ";&|()`\n"))
+    return lines.contains { line in
+        let words = line.components(separatedBy: CharacterSet(charactersIn: " \t<")).filter { !$0.isEmpty }
+        // 실행할 프로그램 자리: 앞의 변수 대입과 env, xargs 같은 말을 건너뛴 첫 낱말. 이 자리만 시스템 폴더여도 됨.
+        let start = words.firstIndex { !wrappers.contains($0) && !$0.hasPrefix("-") && $0.range(of: "^([a-z_][a-z0-9_]*=|[0-9]+[smh]?$)", options: .regularExpression) == nil }
+        let program = start.flatMap { words[$0] == ">" ? nil : $0 }
+        let names = words.map { ($0 as NSString).lastPathComponent }
+        if let program, names[program] == "git" {
+            var rest = Array(words[(program + 1)...])
+            while let option = rest.first, option.hasPrefix("-") { rest.removeFirst(["-c", "--git-dir", "--work-tree"].contains(option) ? min(2, rest.count) : 1) }
+            if let sub = rest.first, ["clean", "rm"].contains(sub) { return true }
+            if rest.first == "push", rest.dropFirst().contains(where: { word in
+                word.hasPrefix("+") || word.hasPrefix(":") || ["--force", "--delete", "--mirror", "--prune"].contains { word.hasPrefix($0) }
+                    || word.range(of: "^-[a-z]*[fd]", options: .regularExpression) != nil
+            }) { return true }
+        } else if names.contains(where: deletes.contains) { return true }
+        return words.enumerated().contains { index, word in
+            // 앱을 여는 일과 프로그램 앞의 변수 대입은 그 자리에 쓰지 않음.
+            if let program, index < program || (names[program] == "open" && word.hasPrefix("/applications/")) { return false }
+            if index == program { return settings.contains { word.hasPrefix($0) } || word.hasPrefix("~/.") }
+            return word.components(separatedBy: CharacterSet(charactersIn: "={},")).contains(where: guardedPlace) || guardedPlace(word)
+        }
+    }
+}
+
+/// 다 허용: 완전 삭제와 열쇠, 설정, 시스템 자리를 건드리는 셸 명령만 거절하는지, 지시문에 알리는지.
+func assistantAllowAllSelfTest(plainInstructions: String) -> Bool {
+    let own = ["/Users/t/Library/Application Support/Retto/w"]
+    let blocked = ["rm -rf ~/Documents/a", "/bin/rm a", "cd x && rm a", "find . -delete", "echo a >> ~/.zshrc", "echo a >>$HOME/.ssh/config",
+                   "echo a > /Users/t/.aws/x", "cd ~; echo a >> .zshrc", "cp a /Library/x", "cp a repo/.git/config", "cp a '/Users/t/Library/x'",
+                   "cp a \"$HOME\"/.zshrc", "echo k >> \"${HOME}\"/.ssh/authorized_keys", "cp a ~t/.ssh/config", "cp a ~/Documents/../.zshrc", "cp a ~//.zshrc",
+                   "git clean -fdx ~/Documents/r", "/usr/bin/git -C ~/Documents/r push --force origin main", "/usr/bin/git push origin +main",
+                   "truncate -s 0 ~/Documents/a", "cp a /usr/local/bin/x", "cp a /opt/homebrew/bin/git",
+                   "> /etc/hosts", ">/Library/x cat a", "> /usr/local/bin/x echo a", "echo a>/etc/hosts", "dd if=a of=/etc/hosts",
+                   "cp a ~/Library/Mobile\\ Documents/../Preferences/x", "cp a ~/Library/Mobile\\ Documents/com~apple~CloudDocs/../../Preferences/x",
+                   "cp a \"\(own[0])/../other/x\"", "cp a ~/{.zshrc,b}", "cp a ~/{Library/x,b}", "cp a /Users/T/.zshrc",
+                   "/usr/bin/git push origin --delete main", "/usr/bin/git push origin :main", "/usr/bin/git push --mirror", "find . | xargs rm",
+                   "cp a \\\n  ~/Library/Preferences/x", "cp a \\\n /usr/local/bin/x", "cp a \\\n repo/.git/config", "cat > ~/.zshrc <<'EOF'\nhi\nEOF", "bash <<EOF\nrm a\nEOF",
+                   "cat > a <<EOF\nhi\nEOF\nrm b", "for r in a b; do git -C $r clean -fd; done", "if true; then git clean -fd; fi", "bash -c 'git clean -fd'", "timeout 60 git clean -fd",
+                   "for r in a; do /usr/bin/git -C $r push --force; done", "find . -exec rm {} +", "sh -c 'rm a'"]
+    let open = ["echo a > ~/Documents/a.txt", "cp a /Users/t/Desktop/b", "npm run form", "/usr/bin/python3 a.py", "A=1 /usr/bin/python3 a.py > ~/Documents/b", "env /usr/bin/python3 a.py", "ls | xargs /usr/bin/grep a", "git checkout clean", "git tag -a v1 -m \"$(cat <<'EOF'\n정리\n- rm 대신 trash\nEOF\n)\"", "git tag -a v1 -m \"정리 (rm 제거)\"",
+                "for f in a b; do /usr/bin/sips $f; done", "ls | xargs -n 1 /usr/bin/grep a", "find . -exec /usr/bin/grep a {} +", "timeout 60 /usr/bin/python3 a.py",
+                "PATH=/opt/homebrew/bin:$PATH node a.js > ~/Documents/x", "open -a /Applications/Safari.app", "git log --grep \"clean up rm\" > ~/Documents/b", "/usr/bin/git push origin main", "cp a ~/Library/Mobile\\ Documents/com~apple~CloudDocs/b", "echo a > '\(own[0])/a'",
+                "touch /Users/t/Library/Application\\ Support/Retto/w/a", "/Applications/Orca.app/Contents/Resources/bin/orca computer list"]
+    var all = AssistantInstructionOptions()
+    all.allowAll = true
+    return blocked.allSatisfy { assistantCommandGuarded($0, ownFolders: own, home: "/Users/t") }
+        && open.allSatisfy { !assistantCommandGuarded($0, ownFolders: own, home: "/Users/t") }
+        && !plainInstructions.contains("카드 없이 바로 실행")
+        && assistantInstructions(owner: "o", repos: [], memoryPath: "/m", options: all).contains("카드 없이 바로 실행")
 }
 
 /// 이어가는 Codex 대화에 바뀐 지시문을 알릴지. 지시문 지문이 마지막으로 알린 것과 다르면 다음 말 앞에 한 번 붙임.
@@ -2532,22 +2611,10 @@ func runAssistantSelfTest() -> Int32 {
         }()
         && trimmed.contains("브라우저는 읽기만")
         && assistantPortsSelfTest() && assistantProblemsSelfTest() && assistantScheduleSelfTest(temp: temp)
-        // 다 허용: 바깥에 쓰는 연결 도구와 push, gh, 바꿔 넣기만 묻고 나머지는 묻지 않음.
         && assistantToolWrites("mcp__plugin_slack_slack__slack_send_message") && assistantToolWrites("mcp__notion__notion-create-pages")
         && !assistantToolWrites("mcp__notion__notion-search") && !assistantToolWrites("mcp__notion__notion-get-draft") && !assistantToolWrites("Bash")
-        && assistantToolReads("Read") && assistantToolReads("mcp__notion__notion-fetch") && assistantToolReads("mcp__plugin_slack_slack__slack_read_channel")
-        && !assistantToolReads("Write") && !assistantToolReads("Bash") && !assistantToolReads("mcp__codex__codex") && !assistantToolReads("mcp__github__star_repository")
-        && !assistantToolReads("mcp__notion__notion-get-draft-and-send") && !assistantToolReads("mcp__x")
         && assistantModeWrites("all") && assistantModeWrites("edit") && !assistantModeWrites("plan") && !assistantModeWrites("read")
-        && AssistantAskPlan(title: "", command: "", details: [], alwaysScope: nil, action: .process(name: "git", arguments: ["push", "origin", "x"], directory: "")).asksEvenWhenAllowed
-        && AssistantAskPlan(title: "", command: "", details: [], alwaysScope: nil, action: .process(name: "gh", arguments: ["pr", "create"], directory: "")).asksEvenWhenAllowed
-        && AssistantAskPlan(title: "", command: "", details: [], alwaysScope: nil, action: .replace(from: "a", to: "b")).asksEvenWhenAllowed
-        && AssistantAskPlan(title: "", command: "", details: [AssistantAskChecker.hookLine], alwaysScope: nil, action: .process(name: "git", arguments: ["commit"], directory: "")).asksEvenWhenAllowed
-        && !AssistantAskPlan(title: "", command: "", details: [], alwaysScope: nil, action: .process(name: "git", arguments: ["commit", "-m", "x"], directory: "")).asksEvenWhenAllowed
-        && !AssistantAskPlan(title: "", command: "", details: [], alwaysScope: nil, action: .trash(["/tmp/a"])).asksEvenWhenAllowed
-        && AssistantAskPlan(title: "", command: "", details: [], alwaysScope: nil, action: .process(name: "brew", arguments: ["install", "x"], directory: "")).asksEvenWhenAllowed
-        && AssistantAskPlan(title: "", command: "", details: [], alwaysScope: nil, action: .process(name: "git", arguments: ["commit"], directory: ""), hooks: true).asksEvenWhenAllowed
-        && !AssistantAskPlan(title: "", command: "", details: [], alwaysScope: nil, action: .makeFolders(["/tmp/a"])).asksEvenWhenAllowed
+        && assistantAllowAllSelfTest(plainInstructions: fullText)
         && {
             // 연결 도구 쓰기 고르기, 허락 묻기 해석, 실행 인자, 이어가는 Codex 지시문 알림.
             let file = temp.appendingPathComponent("perm-settings.json")
