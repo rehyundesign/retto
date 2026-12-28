@@ -4338,6 +4338,9 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
             run.keepQueue = true
             run.stoppedByUser = true
             run.runner.stop()
+            run.state = "멈추고 바로 보내는 중"
+            pushLive()
+            pushSideLive(current.id)
         } else if workspaceBusy(current.id) {
             // 같은 작업 폴더의 다른 대화가 끝나면 보냄(판 안내에 표시).
         } else if runs.count >= Self.maxRuns {
@@ -5024,6 +5027,10 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         run.keepQueue = true
         run.stoppedByUser = true
         run.runner.stop()
+        // 멈추는 데 몇 초 걸릴 수 있어 바로 안내함. 다시 누르지 않아도 됨.
+        run.state = "멈추고 바로 보내는 중"
+        pushLive()
+        pushSideLive(current.id)
         updateChrome()
     }
 
@@ -5434,7 +5441,8 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
     }
 
     private func setLiveState(_ state: String, conversationId: String) {
-        guard let run = runs[conversationId], run.state != state else { return }
+        // "지금 보내기"로 멈추는 중이면 그 안내를 그대로 둠.
+        guard let run = runs[conversationId], run.state != state, !run.keepQueue else { return }
         run.state = state
         if conversationId == current?.id { pushLive() }
         pushSideLive(conversationId)
@@ -5445,7 +5453,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         if case .delta(let piece) = event {
             guard let run = runs[conversationId] else { return }
             run.text += piece
-            run.state = "답 쓰는 중"
+            if !run.keepQueue { run.state = "답 쓰는 중" }
             if conversationId == current?.id { pushLive() }
             pushSideLive(conversationId)
             return
@@ -5464,7 +5472,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
             updateChrome()
         case .delta(let piece):
             runs[conversationId]?.text += piece
-            runs[conversationId]?.state = "답 쓰는 중"
+            if runs[conversationId]?.keepQueue == false { runs[conversationId]?.state = "답 쓰는 중" }
             if isCurrent { pushLive() }
         case .text(let text):
             runs[conversationId]?.text = ""
@@ -5502,6 +5510,8 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
                 store.append(AssistantEntry(at: now, role: .assistant, text: partial, engine: conversation.engine),
                              to: conversation)
             }
+            // 사람이 멈춘 답은 엔진이 붙인 오류 이름(error_during_execution) 대신 "멈춤".
+            let message = runs[conversationId].map { $0.stoppedByUser && $0.runner.stopped } == true ? "멈춤" : message
             appendEntry(AssistantEntry(at: now, role: .error, text: message, engine: conversation.engine),
                         conversation: conversation)
         case .permission(let id, let tool, let input, let summary):
@@ -6162,7 +6172,9 @@ extension AssistantWindow {
         # 말은 stream-json 첫 줄로도 옴(허락 묻기를 받으려고). 인자와 함께 적음.
         { printf '%s\\n' "$@"; head -n 1; } > '\(seen.path)'
         id="s-$$"
-        [ -e '\(store.root.path)/slow' ] && sleep 20
+        # 진짜 claude 처럼 멈춤 신호를 받으면 실패 결과를 내고 끝남.
+        trap 'echo "{\\"type\\":\\"result\\",\\"subtype\\":\\"error_during_execution\\",\\"is_error\\":true,\\"session_id\\":\\"$id\\"}"; exit 0' INT
+        [ -e '\(store.root.path)/slow' ] && { sleep 20 & wait; }
         [ -e '\(store.root.path)/broken' ] && { echo '{"type":"result","subtype":"error","is_error":true,"result":"No conversation found"}'; exit 1; }
         echo '{"type":"system","subtype":"init","session_id":"'$id'","model":"claude-opus-5-6"}'
         echo '{"type":"assistant","message":{"content":[{"type":"text","text":"답 '$id'"}]},"session_id":"'$id'"}'
@@ -6414,6 +6426,29 @@ extension AssistantWindow {
         let quick = finish()
         check("추천 말을 보내도 쓰던 글", quick.contains("추천 말") && input.string == "쓰던 글")
         input.string = ""
+        // 답하는 중 ⌘엔터: 지금 답을 멈추고 입력칸 말을 바로 보냄.
+        let slow = store.root.appendingPathComponent("slow")
+        FileManager.default.createFile(atPath: slow.path, contents: Data())
+        select(first); wait(0.4)
+        startTurn(conversationId: first.id, text: "느린 질문", items: []); wait(1.5)
+        window.makeFirstResponder(input)
+        input.string = "지금 질문"; inputChanged()
+        try? FileManager.default.removeItem(at: slow)
+        if let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: window.windowNumber,
+                                        context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36) {
+            input.keyDown(with: event)
+        }
+        // 멈추는 동안 답 조각이나 상태가 와도 안내가 그대로.
+        let stoppingSaid = runs[first.id]?.state == "멈추고 바로 보내는 중"
+        handle(.delta("조각"), conversationId: first.id)
+        setLiveState("명령 실행 중", conversationId: first.id)
+        let stillSaid = runs[first.id].map { $0.state == "멈추고 바로 보내는 중" } ?? false
+        wait(1, until: { input.string.isEmpty })
+        let sentNow = input.string.isEmpty && stoppingSaid && stillSaid
+        wait(8, until: { store.entries(first).contains { $0.role == .user && $0.text == "지금 질문" } })
+        let nowArgs = finish()
+        check("답하는 중 ⌘엔터는 바로 보냄", sentNow && nowArgs.contains("지금 질문") && queue.isEmpty
+            && store.entries(first).contains { $0.role == .error && $0.text == "멈춤" } && !store.entries(first).contains { $0.text == "error_during_execution" })
         try? FileManager.default.removeItem(at: assistantGuardURL)
         toolbox.killAll()
         let data = try? JSONSerialization.data(withJSONObject: ["ok": failed.isEmpty, "failed": failed] as [String: Any], options: .withoutEscapingSlashes)
