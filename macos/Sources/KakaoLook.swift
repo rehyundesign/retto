@@ -6,7 +6,6 @@ let kakaoLookCSS = #"""
 /* 카톡: 밝은 터미널 */
 .kk{background:#FBF6E9;color:#3F2E1F;font-family:ui-monospace,SFMono-Regular,Menlo,"Apple SD Gothic Neo",monospace;font-size:14.5px}
 .kk button,.kk input,.kk textarea{font-family:inherit}
-.kk[data-v=list]:before{content:"~/마을 $ 쪽지 보기";flex:none;padding:14px 16px 6px;font-weight:600;color:#3F6B22}
 .kk[data-v=list] .kkl{order:1}
 .kk[data-v=list] .kkh{order:2;flex-wrap:wrap;gap:2px 8px;padding:10px 16px 12px;border-bottom:0;border-top:1.5px dashed #D9CBA6}
 .kk[data-v=list] .kkh:focus-within{background:#F1EFD8}
@@ -21,7 +20,7 @@ let kakaoLookCSS = #"""
 .kkbr:before{content:"⠋\A⠙\A⠹\A⠸\A⠼\A⠴\A⠦\A⠧\A⠇\A⠏";display:block;white-space:pre;animation:kkbr .8s steps(10) infinite}
 @keyframes kkbr{to{transform:translateY(-200px)}}
 @media (prefers-reduced-motion:reduce){.kkhop{animation:none}.kkbr:before{animation-duration:3s}}
-.kkl{padding:4px 8px 14px}
+.kkl{padding:8px 8px 14px}
 .kkr{position:relative;grid-template-columns:42px minmax(0,max-content) minmax(max-content,1fr);gap:3px 10px;align-items:baseline;padding:9px 10px 9px 28px;border-radius:9px}
 .kkr:hover{background:#F3EDD9}.kkr:focus,.kkr:focus-visible,.kk:has(#kkq:focus) .kkr:first-child{background:#E6EDCF;outline:0}
 .kkr:focus:before,.kk:has(#kkq:focus) .kkr:first-child:before{content:"❯";position:absolute;left:10px;top:10px;font-weight:700;color:#3F6B22}
@@ -37,9 +36,12 @@ let kakaoLookCSS = #"""
 .kkf textarea,.kkf textarea:focus{padding:10px 0;border:0;border-radius:0;outline:0;background:none;caret-color:#5F8A3A}
 .kkf .kkadd{order:1;width:32px;background:none;color:#3F6B22}.kkf .kkadd:hover{background:#E6EDCF}
 .kkf:after{content:"Enter 보내기   ⇧Enter 줄바꿈";order:2;flex-basis:100%;white-space:pre;font-size:12.5px;color:#75604B}
-/* 목록으로: 글자 대신 < 아이콘. 이름 "목록"은 화면 읽기용으로 남음 */
-.kkh [data-kk=back]{display:grid;place-items:center;align-content:center;width:32px;padding:0;background:none;font-size:0;color:#3F6B22}.kkh [data-kk=back]:hover{background:#E6EDCF}
-.kkh [data-kk=back]:before{content:"";width:9px;height:9px;margin-left:4px;border-left:2.2px solid;border-bottom:2.2px solid;border-radius:1px;transform:rotate(45deg)}
+/* 탭 줄의 카톡 자리. 이름 "목록"은 화면 읽기용 */
+.ptab.kktab{flex:0 0 auto;max-width:100%;background:none;box-shadow:none;font-family:ui-monospace,SFMono-Regular,Menlo,"Apple SD Gothic Neo",monospace;font-size:14.5px;color:#3F6B22}
+.kktab [data-tab]:last-child{flex:0 1 auto;display:flex;align-items:baseline;gap:7px;padding:0 6px;line-height:32px}.kktab b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700;color:#3F2E1F}.kktab small{flex:none;font-size:12.5px;font-weight:400;color:#75604B}
+.kktab [data-kk=back]{flex:none;display:grid;place-items:center;width:32px;height:32px;border-radius:9px}.kktab [data-kk=back]:hover{background:#E4DAC0}
+.kktab [data-kk=back]:before{content:"";width:9px;height:9px;margin-left:4px;border-left:2.2px solid;border-bottom:2.2px solid;border-radius:1px;transform:rotate(45deg)}
+.kkout{flex:none;height:30px;padding:0 10px;border-radius:9px;background:#F3E4BF;font-size:13px;font-weight:600;color:#4A3827}.kkout:hover{background:#EBD8A8}.kkout[hidden]{display:none}
 .kkm{gap:5px;padding:14px 16px;background:#FBF6E9}
 .kkd{align-self:stretch;margin:12px 0 4px;text-align:left;color:#75604B}.kkd:before{content:"# "}
 .kkw{margin:9px 0 0;font-size:14px;font-weight:700;color:#3F6B22}

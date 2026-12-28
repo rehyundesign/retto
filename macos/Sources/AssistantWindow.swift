@@ -5938,6 +5938,10 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
             let name = arguments[index + 1]
             callPage("tool", name)
             spin(until: { false }, timeout: 0.6)
+            // --kakao-room: 카톡 첫 방을 연 모습(가짜 카톡).
+            if name == "kakao", arguments.contains("--kakao-room") {
+                web.evaluateJavaScript("document.querySelector('[data-kkr]').click()"); spin(until: { false }, timeout: 0.8)
+            }
             if name == "term", let at = arguments.firstIndex(of: "--term-cmd"), at + 1 < arguments.count {
                 // 사람마다 셸 설정이 달라 뜨는 데 몇 초 걸리기도 함. 첫 글이 나올 때까지 기다림.
                 var told = false, asking = false
@@ -6961,6 +6965,8 @@ extension AssistantWindow {
         (kakaoSource as? KakaoFake)?.problem = nil
         wait(8, until: { js("document.querySelectorAll('[data-kkr]').length") == "4" })
         see("카톡 방 목록", "document.querySelectorAll('[data-kkr]').length", "4")
+        // 탭 줄: 목록에서는 쪽지 보기, 방에서는 뒤로 가기와 이름, 다른 탭을 보는 동안은 "카톡".
+        see("카톡 탭 자리 목록", "document.querySelector('.kktab').textContent+document.querySelector('.kkout').hidden+document.querySelectorAll('.kktab [data-kk=back]').length", "~/마을 $ 쪽지 보기true0")
         // 20초는 이어서 못 읽을 때만 셈.
         check("카톡 꺼졌다 켜지면 다시 스피너부터", js("(()=>{const{KK,kkAsk,kkRows}=R.kkLook();R.kakaoInfo({op:'rooms',ask:KK.ask,err:'off',why:'꺼짐'});const off=!!KK.err&&KK.since===0;R.kakaoInfo({op:'rooms',ask:KK.ask,err:'list',why:'켜지는 중'});return off&&!KK.err})()") == "true")
         check("카톡 떠나 있던 시간은 뺌", js("(()=>{const{KK,kkAsk,kkRows}=R.kkLook();KK.since=KK.tried=Date.now()-300000;KK.pend=0;kkAsk(true);return Date.now()-KK.since<2000})()") == "true")
@@ -6969,6 +6975,18 @@ extension AssistantWindow {
         // 얼굴 폴더가 있으면 그림, 없으면 첫 글자.
         see("카톡 방 얼굴", "[...document.querySelectorAll('.kkp')].filter(x=>x.textContent||getComputedStyle(x).backgroundImage.startsWith('url')).length", "4")
         _ = js("(document.querySelector('[data-kkr]').click(),1)")
+        see("카톡 탭 자리 방", "document.querySelector('.kktab').textContent+document.querySelector('.kkout').hidden+document.querySelectorAll('.kktab [data-kk=back]').length", "주말 등산 모임5명false1")
+        // 파일 탭과 함께 열어도 뒤로 가기가 보이고 눌림.
+        callPage("openSide", folder.appendingPathComponent("a.txt").path); wait(0.4); callPage("openSide", folder.appendingPathComponent("h.txt").path); wait(0.4)
+        check("카톡 다른 탭을 보면 이름은 카톡", js("[...document.querySelectorAll('.ptab [data-tab]')].filter(x=>x.textContent==='카톡').length") == "1")
+        _ = js("([...document.querySelectorAll('.ptab [data-tab]')].find(x=>x.textContent==='카톡').click(),1)"); wait(0.8)
+        see("카톡 탭이 여럿이어도 뒤로 가기", "(()=>{const b=document.querySelector('.kktab [data-kk=back]');if(!b)return 'x';const r=b.getBoundingClientRect(),e=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return !!e&&e===b&&r.width>=30})()", "true")
+        // 이름이 짧은 방을 목록에서 바로 눌러도.
+        _ = js("(document.querySelector('.kktab [data-kk=back]').click(),1)"); wait(0.4)
+        _ = js("(document.querySelectorAll('[data-kkr]')[1].click(),1)"); wait(0.5)
+        see("카톡 짧은 이름도 뒤로 가기", "(()=>{const b=document.querySelector('.kktab [data-kk=back]');if(!b)return 'x';const r=b.getBoundingClientRect(),e=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return !!e&&e===b&&r.width>=30})()", "true")
+        _ = js("(document.querySelector('.kktab [data-kk=back]').click(),1)"); wait(0.4)
+        _ = js("(document.querySelector('[data-kkr]').click(),1)"); wait(0.5)
         see("카톡 방 열기", "document.querySelectorAll('.kkb').length+','+document.querySelectorAll('.kkw').length", "5,3")
         see("카톡 보내기 단추는 빈 글이면 꺼짐", "document.querySelector('#kkf [type=submit]').disabled", "true")
         _ = js("(()=>{const t=document.getElementById('kkt');t.value='<b>안녕</b>\\n둘째 줄';t.oninput();document.getElementById('kkf').requestSubmit();return 1})()")
@@ -7024,7 +7042,7 @@ extension AssistantWindow {
         _ = js("(document.querySelector('.kkb:not(.me) [data-kkm=save]').click(),1)")
         see("카톡 전에 받은 사진", "document.querySelector('.kkb:not(.me) .kkg img').src.startsWith('data:image/jpeg')+','+!!document.querySelector('.kkb:not(.me) [role=alert]')", "true,false")
         fake?.found = []
-        _ = js("(document.querySelector('.kkh [data-kk=app]').click(),1)")
+        _ = js("(document.querySelector('.kkout').click(),1)")
         wait(2, until: { fake?.shown == true })
         check("카톡에서 열기", fake?.shown == true)
         // 카톡에서 연 뒤에도, 한 번 끊긴 뒤에도 새 글이 저절로 보임.
@@ -7112,7 +7130,7 @@ extension AssistantWindow {
         _ = js("(document.getElementById('kkq').value='없는 방',1)"); press("Enter")
         see("카톡 찾는 중 Enter 는 방을 안 엶", "!!document.getElementById('kkq')", "true")
         _ = js("(document.getElementById('kkq').value='',1)"); press("Enter")
-        see("카톡 Enter 로 맨 위 방", "(document.querySelector('.kkh b')||{textContent:''}).textContent.trim()", "엄마")
+        see("카톡 Enter 로 맨 위 방", "(document.querySelector('.kktab b')||{textContent:''}).textContent.trim()", "엄마")
         _ = js("(document.querySelector('[data-kk=back]').click(),1)")
         see("카톡 다시 목록", "document.querySelectorAll('[data-kkr]').length", "4")
         // 이름이 같은 방 둘: 목록이 바뀌어도 다른 사람 방으로 옮겨가지 않고, 고르던 방이 빠지면 Enter 를 눌러도 안 열림.
