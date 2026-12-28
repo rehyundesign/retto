@@ -9,6 +9,7 @@ final class SlackSettingsWindow: NSObject {
     private let appToken = NSSecureTextField()
     private let dm = NSButton(checkboxWithTitle: "DM 알림 (그룹 DM 포함)", target: nil, action: nil)
     private let mentions = NSButton(checkboxWithTitle: "내 멘션 알림", target: nil, action: nil)
+    private let threads = NSButton(checkboxWithTitle: "내 스레드 답글 알림 (내가 쓰거나 참여한 스레드)", target: nil, action: nil)
     private let preview = NSButton(checkboxWithTitle: "메시지 내용 미리보기", target: nil, action: nil)
     private let channelRows = NSStackView()
     private var channelHeight: NSLayoutConstraint!
@@ -16,7 +17,7 @@ final class SlackSettingsWindow: NSObject {
 
     init(integration: SlackIntegration) {
         self.integration = integration
-        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 650),
+        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 690),
                           styleMask: [.titled, .closable], backing: .buffered, defer: false)
         super.init()
         window.title = "Slack 설정"
@@ -56,11 +57,11 @@ final class SlackSettingsWindow: NSObject {
         let actions = NSStackView(views: [connect, disconnect, guide]); actions.spacing = 8
         root.addArrangedSubview(actions)
         add(label("알림 받을 메시지", bold: true))
-        for button in [dm, mentions, preview] {
+        for button in [dm, mentions, threads, preview] {
             button.target = self; button.action = #selector(savePreferences)
             root.addArrangedSubview(button)
         }
-        add(label("추가로 선택한 채널에서는 모든 새 메시지를 알려줍니다. 선택하지 않은 채널의 내 멘션도 위 설정을 따릅니다."))
+        add(label("추가로 선택한 채널에서는 모든 새 메시지를 알려줍니다. 선택하지 않은 채널의 내 멘션과 내 스레드 답글도 위 설정을 따릅니다. 레토를 켜면 최근 3일의 안 읽은 메시지를 다시 가져옵니다."))
         let reload = NSButton(title: "채널 목록 새로고침", target: self, action: #selector(refreshChannels))
         let retry = NSButton(title: "연결 다시 시도", target: self, action: #selector(reconnectSlack))
         let tools = NSStackView(views: [reload, retry]); tools.spacing = 8
@@ -90,6 +91,7 @@ final class SlackSettingsWindow: NSObject {
         status.stringValue = [integration.status, integration.readSyncIssue].compactMap { $0 }.joined(separator: "\n")
         dm.state = integration.preferences.directMessages ? .on : .off
         mentions.state = integration.preferences.mentions ? .on : .off
+        threads.state = integration.preferences.threadReplies ? .on : .off
         preview.state = integration.preferences.preview ? .on : .off
         guard forceChannels || renderedChannels != integration.channels else { return }
         renderedChannels = integration.channels
@@ -142,6 +144,7 @@ final class SlackSettingsWindow: NSObject {
         var value = integration.preferences
         value.directMessages = dm.state == .on
         value.mentions = mentions.state == .on
+        value.threadReplies = threads.state == .on
         value.preview = preview.state == .on
         integration.preferences = value
     }
