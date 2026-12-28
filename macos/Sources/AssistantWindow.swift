@@ -6708,6 +6708,8 @@ extension AssistantWindow {
         _ = js("(Object.defineProperty(document,'visibilityState',{configurable:true,get:()=>'visible'}),1)")
         callPage("tool", "kakao")
         see("카톡 방 목록", "document.querySelectorAll('[data-kkr]').length", "4")
+        // 얼굴 폴더가 있으면 그림, 없으면 첫 글자.
+        see("카톡 방 얼굴", "[...document.querySelectorAll('.kkp')].filter(x=>x.textContent||getComputedStyle(x).backgroundImage.startsWith('url')).length", "4")
         _ = js("(document.querySelector('[data-kkr]').click(),1)")
         see("카톡 방 열기", "document.querySelectorAll('.kkb').length+','+document.querySelectorAll('.kkw').length", "5,3")
         see("카톡 보내기 단추는 빈 글이면 꺼짐", "document.querySelector('#kkf button').disabled", "true")
