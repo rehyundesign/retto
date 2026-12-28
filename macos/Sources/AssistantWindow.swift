@@ -2251,7 +2251,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
     }
 
     /// 작업 폴더 정리. 커밋 안 된 변경이나 합쳐지지 않은 커밋이 있으면 개수를 보여 주고 멈춤.
-    /// 다 깨끗하면 작업 폴더를 지우고 retto/ 브랜치도 지움(합쳐진 것만이라 git branch -d).
+    /// 다 깨끗하면 작업 폴더를 지우고 이 대화의 브랜치도 지움(합쳐진 것만이라 git branch -d).
     @objc private func tidyWorktrees(_ sender: NSMenuItem) {
         guard let (target, _) = menuTarget(sender) else { return }
         let folders = store.worktrees(target)
@@ -2302,7 +2302,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
             return
         }
         ask("작업 폴더를 정리할까요?",
-            folders.map(\.lastPathComponent).joined(separator: ", ") + " 작업 폴더와 \(target.branch ?? "retto/") 브랜치를 지워요. 커밋은 다 기본 브랜치에 합쳐져 있어요."
+            folders.map(\.lastPathComponent).joined(separator: ", ") + " 작업 폴더와 \(target.branch ?? "대화") 브랜치를 지워요. 커밋은 다 기본 브랜치에 합쳐져 있어요."
                 + (ignored > 0 ? " git 이 무시하는 파일 \(ignored)개(.env, 빌드 결과 등)도 함께 지워져요." : "") + " 대화 기록은 남아요.",
             [("정리", ignored > 0 ? "lose" : "go"), ("취소", "")]) { [weak self] n in
             if n == 0 { self?.removeWorktrees(target, folders, run) }
@@ -3616,7 +3616,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
             listRow("추가한 레포", items: AssistantPrefs.addedRepos.enumerated().map { ["t": $0.element.replacingOccurrences(of: home, with: "~"), "s": "직접 추가함", "x": "addedRemove:\($0.offset)"] },
                     empty: "개인 레포가 아니어도 여기서 추가하면 레토가 고칠 수 있어요", [("레포 추가…", "addRepo")]),
             ["k": "text", "label": "브랜치 이름", "sub": "대화마다 따로 만듦. push 와 합치기는 직접",
-             "text": "retto/<대화 제목>-<ID 4자>"],
+             "text": owner.isEmpty ? "retto/<대화 제목>-<ID 4자>" : "\(owner)/<대화 제목>"],
             btnRow("작업 폴더 위치", text: store.root.appendingPathComponent("worktrees").path.replacingOccurrences(of: home, with: "~"),
                    [("열기", "worktrees")]),
         ]])
@@ -5298,7 +5298,13 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         var conversation = self.conversation(original.id) ?? original
         // 브랜치는 첫 실행 때 제목으로 정하고, 제목이 바뀌어도 그대로 둔다.
         if conversation.branch == nil {
-            conversation.branch = assistantBranchName(title: conversation.title, id: conversation.id)
+            // luxia 의 브랜치나 다른 대화의 브랜치와 겹치지 않는 이름. 여기서 모르는 레포는 retto-worktree 가 한 번 더 막음.
+            let used = Set(store.list().compactMap { $0.branch?.lowercased() })
+            // 같은 레포의 작업 폴더가 여럿이어도 레포마다 한 번만 봄.
+            let places = conversation.repoPath.map { [$0] } ?? Array(Dictionary(self.repos.map { ($0.gitDir ?? $0.path, $0.path) }) { first, _ in first }.values)
+            conversation.branch = assistantBranchName(title: conversation.title, id: conversation.id, owner: owner) { name in
+                used.contains(name.lowercased()) || places.contains { !toolbox.runGit(URL(fileURLWithPath: $0), assistantBranchLookup(name)).1.isEmpty }
+            }
             update(conversation)
         }
         let engine = conversation.engine
@@ -5386,7 +5392,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
                 .merging(environment.filter { ["RETTO_WORKTREES", "RETTO_BRANCH", "RETTO_REPO", "RETTO_BASE", "RETTO_PARENT"].contains($0.key) }) { $1 }
             run.broker = AssistantAskBroker(
                 home: store.homeURL, checker: checker,
-                ownGit: engine == .codex ? assistantOwnGit(codex: executable, repos: repos, store: store, worktreesPath: worktreesPath, searchPath: searchPath) : nil,
+                ownGit: engine == .codex ? assistantOwnGit(codex: executable, repos: repos, store: store, worktreesPath: worktreesPath, searchPath: searchPath, branch: conversation.branch) : nil,
                 environment: open,
                 isCancelled: { [weak run] in run?.runner.stopped ?? true },
                 isAlways: { [weak self] in self?.askAlways[conversationId]?.contains($0) == true },

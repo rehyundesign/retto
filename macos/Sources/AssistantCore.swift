@@ -309,8 +309,9 @@ func assistantTitle(from text: String) -> String {
     return trimmed.count > 30 ? String(trimmed.prefix(30)) + "…" : trimmed
 }
 
-/// 대화 제목으로 브랜치 이름을 만든다. `retto/<제목>-<ID 앞 4자>`. 제목이 비면 ID 만.
-func assistantBranchName(title: String, id: String) -> String {
+/// 대화 제목으로 브랜치 이름을 만든다. Orca 와 같은 `<GitHub 아이디>/<제목>`. 제목이 비면 ID.
+/// 이미 있는 이름이면 뒤에 숫자를 붙인다. 아이디를 모르면 겹치지 않는 예전 이름 `retto/<제목>-<ID 앞 4자>`를 쓴다.
+func assistantBranchName(title: String, id: String, owner: String = "", taken: (String) -> Bool = { _ in false }) -> String {
     var slug = ""
     var lastDash = false
     for scalar in title.unicodeScalars {
@@ -327,7 +328,17 @@ func assistantBranchName(title: String, id: String) -> String {
     if slug.count > 30 { slug = String(slug.prefix(30)) }
     while slug.hasSuffix("-") { slug.removeLast() }
     let suffix = String(id.prefix(4))
-    return "retto/" + (slug.isEmpty || slug == "새-대화" ? String(id.prefix(8)) : "\(slug)-\(suffix)")
+    let untitled = slug.isEmpty || slug == "새-대화"
+    if owner.range(of: "^[A-Za-z0-9][A-Za-z0-9-]*$", options: .regularExpression) != nil, owner.lowercased() != "retto" {
+        let name = owner + "/" + (untitled ? String(id.prefix(8)) : slug)
+        for next in [name] + (2...20).map({ "\(name)-\($0)" }) where !taken(next) { return next }
+    }
+    return "retto/" + (untitled ? String(id.prefix(8)) : "\(slug)-\(suffix)")
+}
+
+/// 이 이름을 쓰는 브랜치가 이 맥이나 GitHub 쪽에 있는지 묻는 git 인자. 맥은 대소문자만 다른 이름도 같은 파일로 본다.
+func assistantBranchLookup(_ name: String) -> [String] {
+    ["for-each-ref", "--ignore-case", "--count=1", "--format=%(refname)", "refs/heads/" + name, "refs/remotes/*/" + name]
 }
 
 // MARK: - API 키
@@ -1284,11 +1295,11 @@ func assistantLaunch(engine: AssistantEngine, prompt: String, sessionId: String?
 }
 
 /// 앱이 대신 할 git 의 설정. 빈 폴더는 AI 가 쓸 수 없는 레토 폴더 바로 아래에 둔다.
-func assistantOwnGit(codex: URL, repos: [AssistantRepo], store: AssistantStore, worktreesPath: String, searchPath: String) -> AssistantOwnGit? {
+func assistantOwnGit(codex: URL, repos: [AssistantRepo], store: AssistantStore, worktreesPath: String, searchPath: String, branch: String? = nil) -> AssistantOwnGit? {
     guard let git = assistantExecutable("git", searchPath: searchPath) else { return nil }
     return AssistantOwnGit(gitDirs: Array(Set(repos.compactMap(\.gitDir))).sorted(), worktreesPath: worktreesPath,
                            roomPath: store.root.appendingPathComponent("git-room").path, codex: codex.path, git: git.path,
-                           worktreeScript: assistantGuardURL.appendingPathComponent("retto-worktree").path)
+                           worktreeScript: assistantGuardURL.appendingPathComponent("retto-worktree").path, branch: branch)
 }
 
 /// AI 한 턴을 돌린다. 사건은 메인 스레드로 넘긴다.
@@ -1971,6 +1982,41 @@ func assistantWorktreeScript(git: String) -> String {
       done
     fi
     mine="refs/heads/$RETTO_BRANCH"
+    case "$RETTO_BRANCH" in
+      retto/*) ;;
+      *)
+        # 아이디로 시작하는 이름은 luxia 의 브랜치와 같은 자리에 있다. 이미 있는 브랜치는 절대 옮기지 않고(-B 를 안 씀),
+        # 이 대화가 만든 바로 그 브랜치일 때만 이어 간다. 지웠다 같은 이름으로 다시 만든 것은 첫 기록(시각과 커밋)이 달라 가려진다.
+        made="$RETTO_WORKTREES/.branches"
+        tab=$(printf '\\t')
+        [ ! -L "$made" ] || { echo "브랜치 기록 파일이 링크라 멈췄어요: $made" >&2; exit 1; }
+        common=$("$GIT" -C "$top" rev-parse --path-format=absolute --git-common-dir)
+        log="$common/logs/$mine"
+        if [ -n "$("$GIT" -C "$top" for-each-ref --ignore-case --count=1 --format=x "$mine")" ]; then
+          born=$(head -n 1 "$log" 2>/dev/null)
+          if [ -z "$born" ] || ! grep -qF "$RETTO_BRANCH$tab$born$tab" "$made" 2>/dev/null; then
+            echo "같은 이름의 브랜치가 이 레포에 있는데 이 대화가 만든 기록을 확인할 수 없어 건드리지 않아요: $RETTO_BRANCH. 이 레포를 골라 새 대화로 시작해 주세요." >&2
+            exit 1
+          fi
+          "$GIT" -C "$top" worktree add "$dest" "$RETTO_BRANCH" >&2 || exit 1
+          echo "이 대화의 브랜치에서 이어 가요: $RETTO_BRANCH" >&2
+        else
+          if [ -n "$("$GIT" -C "$top" for-each-ref --ignore-case --count=1 --format=x "refs/remotes/*/$RETTO_BRANCH")" ] && ! grep -F "$RETTO_BRANCH$tab" "$made" 2>/dev/null | grep -qF "$tab$common"; then
+            echo "이름이 같은 브랜치가 GitHub 쪽에 이미 있어 만들지 않아요: $RETTO_BRANCH. 이 레포를 골라 새 대화로 시작해 주세요." >&2
+            exit 1
+          fi
+          [ -n "$base" ] || { echo "$problem" >&2; exit 1; }
+          "$GIT" -C "$top" worktree add --no-track -b "$RETTO_BRANCH" "$dest" "$base" >&2
+          code=$?
+          # 파일을 꺼내다 실패해도 브랜치는 남는다. 방금 만든 것이므로 적어 두어 다음에 이어 갈 수 있게 한다.
+          born=$(head -n 1 "$log" 2>/dev/null)
+          [ -z "$born" ] || printf '%s\\t%s\\t%s\\n' "$RETTO_BRANCH" "$born" "$common" >> "$made"
+          [ "$code" = 0 ] || exit 1
+          echo "시작 브랜치: $base" >&2
+        fi
+        echo "$dest"
+        exit 0 ;;
+    esac
     # 이 대화 브랜치의 끝 커밋이 다른 브랜치에도 들어 있으면 옮겨도 잃는 커밋이 없다.
     # push 해 둔 자기 브랜치는 다른 브랜치로 보지 않는다. 옮기면 PR 과 갈라진다.
     # 갈라져 나간 대화의 브랜치(retto/, push 한 것도)도 빼서, 갈래가 있다고 원래 대화 브랜치가 옮겨지지 않게 한다.
@@ -2236,6 +2282,11 @@ func runAssistantSelfTest() -> Int32 {
     let branchOK = assistantBranchName(title: "retto 최근 PR 정리!", id: "abcd1234") == "retto/retto-최근-PR-정리-abcd"
         && assistantBranchName(title: "새 대화", id: "abcd1234") == "retto/abcd1234"
         && assistantBranchName(title: "?!", id: "abcd1234") == "retto/abcd1234"
+        && assistantBranchName(title: "최근 PR 정리!", id: "abcd1234", owner: "octo") == "octo/최근-PR-정리"
+        && assistantBranchName(title: "새 대화", id: "abcd1234", owner: "octo") == "octo/abcd1234"
+        && assistantBranchName(title: "etc", id: "abcd1234", owner: "octo", taken: { ["octo/etc", "octo/etc-2"].contains($0) }) == "octo/etc-3"
+        && assistantBranchName(title: "etc", id: "abcd1234", owner: "octo", taken: { _ in true }) == "retto/etc-abcd"
+        && assistantBranchName(title: "etc", id: "abcd1234", owner: "../x") == "retto/etc-abcd"
         && {
             let parsed = parseAssistantBranches("refs/heads/etc\t\nrefs/remotes/origin/etc\t\nrefs/remotes/origin/fix\t\nrefs/heads/main\t\nrefs/remotes/origin/HEAD\trefs/remotes/origin/main\n")
             return parsed.defaultName == "main" && parsed.others == [AssistantBaseBranch(ref: "refs/heads/etc", label: "etc"),
@@ -2252,7 +2303,7 @@ func runAssistantSelfTest() -> Int32 {
         let repo = temp.appendingPathComponent("wt-repo")
         let space = temp.appendingPathComponent("wt-space")
         try? fm.createDirectory(at: repo, withIntermediateDirectories: true)
-        func run(_ executable: URL, _ arguments: [String], env: [String: String] = [:]) -> (Int32, String) {
+        func run(_ executable: URL, _ arguments: [String], env: [String: String] = [:], input: String? = nil) -> (Int32, String) {
             let process = Process()
             process.executableURL = executable
             process.arguments = arguments
@@ -2262,7 +2313,10 @@ func runAssistantSelfTest() -> Int32 {
             let pipe = Pipe()
             process.standardOutput = pipe
             process.standardError = FileHandle.nullDevice
+            let feed = input.map { _ in Pipe() }
+            if let feed { process.standardInput = feed }
             guard (try? process.run()) != nil else { return (-1, "") }
+            if let feed, let input { feed.fileHandleForWriting.write(Data(input.utf8)); try? feed.fileHandleForWriting.close() }
             let data = pipe.fileHandleForReading.readDataToEndOfFile()
             process.waitUntilExit()
             return (process.terminationStatus, String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "")
@@ -2330,6 +2384,46 @@ func runAssistantSelfTest() -> Int32 {
         let forkMoved = againFork("refs/heads/main") == "init" && againFork("refs/heads/retto/picked") == "own work"
         _ = run(git, ["-C", forked.1, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "fork work"])
         let keptForked = parentKept && forkMoved && againFork("refs/heads/main") == "fork work"
+        // 아이디로 시작하는 이름: luxia 가 이미 쓰는 브랜치는 건드리지 않고, 자기가 만든 것은 이어 간다.
+        _ = run(git, ["-C", repo.path, "branch", "octo/mine", "feature"])
+        let mineAt = run(git, ["-C", repo.path, "rev-parse", "octo/mine"]).1
+        let foreign = ["octo/mine", "octo/MINE"].allSatisfy { start("foreign", [repo.path], ["RETTO_BRANCH": $0]).0 == 1 }
+            && run(git, ["-C", repo.path, "rev-parse", "octo/mine"]).1 == mineAt && !fm.fileExists(atPath: temp.appendingPathComponent("wt-foreign/wt-repo").path)
+        let lookup = !run(git, ["-C", repo.path] + assistantBranchLookup("octo/Mine")).1.isEmpty && run(git, ["-C", repo.path] + assistantBranchLookup("octo/none")).1.isEmpty
+        let named = ["RETTO_BRANCH": "octo/일", "RETTO_REPO": repo.path]
+        let ownNamed = start("named", [], named)
+        _ = run(git, ["-C", ownNamed.1, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "named work"])
+        // 같은 커밋이 다른 브랜치에도 있고 시작 브랜치를 바꿔 골라도, 자기 브랜치를 옮기지 않는다.
+        _ = run(git, ["-C", repo.path, "branch", "octo/갈래", "octo/일"])
+        _ = run(git, ["-C", repo.path, "update-ref", "refs/remotes/fork/octo/일", "refs/heads/octo/일"])
+        _ = run(git, ["-C", repo.path, "worktree", "remove", "--force", ownNamed.1])
+        let ownAgain = start("named", [], named.merging(["RETTO_BASE": "refs/heads/main"]) { $1 })
+        // 레토가 만들었던 이름이라도, 지우고 luxia 가 다시 만든 브랜치면 건드리지 않는다.
+        let sample = start("reborn", [repo.path], ["RETTO_BRANCH": "octo/reborn"])
+        _ = run(git, ["-C", repo.path, "worktree", "remove", "--force", sample.1])
+        _ = run(git, ["-C", repo.path, "branch", "-D", "octo/reborn"])
+        _ = run(git, ["-C", repo.path, "branch", "octo/reborn", "octo/일"])
+        let reborn = sample.0 == 0 && start("reborn", [repo.path], ["RETTO_BRANCH": "octo/reborn"]).0 == 1
+            && run(git, ["-C", repo.path, "rev-parse", "octo/reborn"]).1 == run(git, ["-C", repo.path, "rev-parse", "octo/일"]).1
+        _ = run(git, ["-C", repo.path, "update-ref", "refs/remotes/origin/octo/far", "refs/heads/main"])
+        let far = start("far", [repo.path], ["RETTO_BRANCH": "octo/far"]).0 == 1
+        // 파일을 꺼내다 실패해 브랜치만 남아도, 고친 뒤 다시 부르면 이어 간다.
+        try? "* filter=broken\n".write(to: repo.appendingPathComponent(".git/info/attributes"), atomically: true, encoding: .utf8)
+        _ = run(git, ["-C", repo.path, "config", "filter.broken.smudge", "false"])
+        _ = run(git, ["-C", repo.path, "config", "filter.broken.required", "true"])
+        try? "글".write(to: repo.appendingPathComponent("f.txt"), atomically: true, encoding: .utf8)
+        let blob = run(git, ["-C", repo.path, "hash-object", "-w", "--no-filters", "f.txt"]).1
+        let tree = run(git, ["-C", repo.path, "-c", "core.quotepath=false", "mktree", "--missing"], input: "100644 blob \(blob)\tf.txt\n").1
+        let withFile = run(git, ["-C", repo.path, "-c", "user.name=t", "-c", "user.email=t@t", "commit-tree", tree, "-m", "file"]).1
+        _ = run(git, ["-C", repo.path, "update-ref", "refs/heads/with-file", withFile])
+        let halfEnv = ["RETTO_BRANCH": "octo/half", "RETTO_REPO": repo.path, "RETTO_BASE": "refs/heads/with-file"]
+        let broke = start("half", [], halfEnv)
+        try? fm.removeItem(at: repo.appendingPathComponent(".git/info/attributes")); try? fm.removeItem(at: repo.appendingPathComponent("f.txt"))
+        let mended = start("half", [], halfEnv)
+        let half = !withFile.isEmpty && broke.0 == 1 && mended.0 == 0 && subject(mended.1) == "file"
+        let namedOK = foreign && lookup && reborn && far && half && ownNamed.0 == 0 && subject(ownAgain.1) == "named work"
+            && run(git, ["-C", ownAgain.1, "branch", "--show-current"]).1 == "octo/일"
+        if !namedOK { FileHandle.standardError.write(Data("branch names: foreign=\(foreign) lookup=\(lookup) reborn=\(reborn) far=\(far) half=\(half) \(broke) \(mended) made=\(ownNamed) again=\(ownAgain)\n".utf8)) }
         // 고른 브랜치에서 시작만 하고 자기 커밋이 없으면, 갈라진 다른 브랜치로도 옮겨진다.
         _ = run(git, ["-C", repo.path, "branch", "side", "main"])
         _ = run(git, ["-C", repo.path, "checkout", "-q", "side"])
@@ -2353,7 +2447,7 @@ func runAssistantSelfTest() -> Int32 {
             && wrongRepo.0 == 1 && goneBase.0 == 1
             && fromRemote.0 == 0 && remoteStart == "feature work" && upstream.0 != 0
         worktreeOK = baseOK && first.0 == 0 && first.1.hasSuffix("/wt-repo") && second.1 == first.1
-            && branch.1 == "retto/selftest-abcd" && missing.0 == 2 && clash.0 == 1
+            && namedOK && branch.1 == "retto/selftest-abcd" && missing.0 == 2 && clash.0 == 1
     }
 
     let skillHome = temp.appendingPathComponent("skill-home")
