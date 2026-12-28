@@ -331,17 +331,20 @@ final class AssistantShadeView: NSView {
 
 /// 제목 막대 대신 창을 끄는 띠. 창 맨 위 28pt.
 final class AssistantDragStrip: NSView {
+    /// 띠 아래에 깔린 화면의 단추와 탭 자리(창 기준). 그 자리는 클릭을 화면으로 넘김.
+    var isHole: (NSPoint) -> Bool = { _ in false }
+    /// 빈 곳 더블클릭: 창 숨기기.
+    var onDoubleClick: (() -> Void)?
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard let hit = super.hitTest(point), hit === self else { return super.hitTest(point) }
+        return isHole(convert(point, from: superview)) ? nil : hit
+    }
     override func mouseDown(with event: NSEvent) {
         guard event.clickCount == 2 else {
             window?.performDrag(with: event)
             return
         }
-        // 제목 막대 더블클릭 동작은 시스템 설정을 따른다.
-        switch UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") {
-        case "Minimize": window?.performMiniaturize(nil)
-        case "None": break
-        default: window?.performZoom(nil)
-        }
+        onDoubleClick?()
     }
 }
 
@@ -950,6 +953,13 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
     private let folderButton = NSButton()
     private let branchButton = NSButton()
     private let dragStrip = AssistantDragStrip()
+    /// 창 끌기 띠가 클릭을 화면으로 넘길 자리. 화면이 "holes" 로 알려 줌.
+    private var barHoles: [NSRect] = []
+
+    private func hideChatWindow() {
+        usagePanel.close()
+        window.orderOut(nil)
+    }
     /// / 나 $ 로 스킬을 부를 때 뜨는 목록.
     private let completion = AssistantCompletionList()
     private var skillCache: [AssistantEngine: [AssistantSkill]] = [:]
@@ -1310,6 +1320,14 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         dock.translatesAutoresizingMaskIntoConstraints = false
         content.addSubview(dock)
         dragStrip.translatesAutoresizingMaskIntoConstraints = false
+        dragStrip.isHole = { [weak self] point in
+            guard let self, let strip = self.dragStrip.superview else { return false }
+            let local = self.web.convert(self.dragStrip.convert(point, to: strip), from: strip)
+            let top = self.web.isFlipped ? local.y : self.web.bounds.height - local.y
+            let css = NSPoint(x: local.x / assistantScale, y: top / assistantScale)
+            return self.barHoles.contains { $0.contains(css) }
+        }
+        dragStrip.onDoubleClick = { [weak self] in self?.hideChatWindow() }
         content.addSubview(dragStrip)
         completion.view.translatesAutoresizingMaskIntoConstraints = false
         completion.onPick = { [weak self] skill in self?.insertSkill(skill) }
@@ -1665,6 +1683,12 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
                 let local = point.map { web.isFlipped ? $0 : NSPoint(x: $0.x, y: web.bounds.height - $0.y) } ?? web.convert(window.mouseLocationOutsideOfEventStream, from: nil)
                 menu.popUp(positioning: nil, at: local, in: web)
             case "addRepo": addRepo()
+            case "hideWin": hideChatWindow()
+            case "holes":
+                // 창 끌기 띠 아래에 깔린 단추와 탭 자리(화면 CSS 좌표).
+                barHoles = (message["r"] as? [[NSNumber]] ?? []).compactMap { r in
+                    r.count == 4 ? NSRect(x: r[0].doubleValue, y: r[1].doubleValue, width: r[2].doubleValue, height: r[3].doubleValue) : nil
+                }
             case "sendNow":
                 // 대화 화면에서 누른 ⌘엔터: 입력칸 글을 보냄. 답하는 중이면 멈추고 바로.
                 guard !isAsking, !completion.isVisible, !tasksOpen else { return }
@@ -2864,8 +2888,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
             window.toggleFullScreen(nil)
         case "minimize": window.performMiniaturize(nil)
         case "hide":
-            usagePanel.close()
-            window.orderOut(nil)
+            hideChatWindow()
         case "quit":
             requestQuit()
         case "dictate":
@@ -7345,6 +7368,20 @@ extension AssistantWindow {
                 applyRename(first, was)
                 if let second, let back = conversation(second) { select(back); wait(0.4) }
             }
+            // 창 끌기 띠 아래에 깔린 + 와 탭 윗부분도 클릭이 화면으로 감. 빈 곳은 띠가 받음.
+            wait(1)
+            func stripHit(_ selector: String, dy: Double) -> NSView? {
+                let r = js("(b=>[b.left+b.width/2,b.top].join(','))(document.querySelector('\(selector)').getBoundingClientRect())").split(separator: ",").compactMap { Double($0) }
+                guard r.count == 2, let host = dragStrip.superview else { return nil }
+                let css = NSPoint(x: r[0] * assistantScale, y: (r[1] + dy) * assistantScale)
+                let inWeb = web.isFlipped ? css : NSPoint(x: css.x, y: web.bounds.height - css.y)
+                return dragStrip.hitTest(host.convert(inWeb, from: web))
+            }
+            check("끌기 띠 아래 + 와 탭 윗부분은 클릭됨", stripHit("#ctadd", dy: 2) !== dragStrip && stripHit(".ctab:not(.on)", dy: 2) !== dragStrip
+                && stripHit("#ctadd", dy: -10) === dragStrip)
+            _ = js("(document.getElementById('ctadd').click(),1)"); wait(0.4)
+            check("+ 를 누르면 새 대화", current == nil)
+            if let second, let conversation = conversation(second) { select(conversation); wait(0.4) }
         }
 
         if js("!!document.getElementById('ctabs')") == "true" {
