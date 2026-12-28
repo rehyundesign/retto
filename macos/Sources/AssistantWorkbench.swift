@@ -74,7 +74,7 @@ const areaOf=k=>k==='retto:term'?'low':k==='retto:files'||k==='retto:find'||k===
 const someOpen=q=>!!(q.tabs.length||q.side||q.low);
 const NARROW=520,RAIL=54;// 이보다 좁으면 오른쪽 도구를 문서 위에 겹침(웹 px). RAIL 은 오른쪽 끝 막대 폭
 /* 막대 단추의 켜짐 표시와 바뀐 파일 수 */
-function railState(){const q=paneOf(),k=q.on,see=!$('pane').hidden;document.querySelectorAll('#rail [data-tool]').forEach(b=>{const on=b.dataset.tool==='term'?q.low:q.side==='retto:'+b.dataset.tool&&!(ONE&&q.front!=='side');b.classList.toggle('on',see&&on);b.setAttribute('aria-pressed',see&&on)});$('splitb').classList.toggle('on',see&&(k==='retto:split'||!!chatOf(k)));
+function railState(){const q=paneOf(),k=q.on,see=!$('pane').hidden;document.querySelectorAll('#rail [data-tool]').forEach(b=>{const on=b.dataset.tool==='term'?q.low:b.dataset.tool==='kakao'?q.on==='retto:kakao':q.side==='retto:'+b.dataset.tool&&!(ONE&&q.front!=='side');b.classList.toggle('on',see&&on);b.setAttribute('aria-pressed',see&&on)});$('splitb').classList.toggle('on',see&&(k==='retto:split'||!!chatOf(k)));
  const n=((GIT[pk()]||{}).repos||[]).reduce((a,r)=>a+(r.files||[]).length,0),u=$('gitn');u.hidden=!n;u.textContent=n>99?'99+':n}
 let SPLIT0=true,LOW_H=0,SIDE_W=0,ONE=false;
 $('pane').innerHTML='<div class="psplit" id="psplit" role="separator" aria-label="대화와 옆 보기 사이 폭" tabindex="0"></div><div class="pgrid" id="pgrid"><section class="pmain" id="pmain" aria-label="문서와 웹 화면" hidden></section><aside class="pside" id="pside" aria-label="작업 도구" hidden></aside><section class="ntray" id="ntray" aria-label="AI에게 보낼 메모" hidden></section><section class="plow" id="plow" aria-label="터미널" hidden></section></div>';

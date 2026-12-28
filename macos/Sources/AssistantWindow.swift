@@ -1135,6 +1135,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
     /// 앱을 끌 때 터미널에서 돌던 명령을 바로 끔(개발 서버가 남지 않게).
     /// 앱을 끌 때 터미널 명령과 돌고 있는 답을 모두 멈춤.
     func killTools() {
+        kakao.leaveNow()
         toolbox.killAll()
         runs.values.forEach { $0.runner.stop() }
     }
@@ -1142,6 +1143,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
     func windowWillClose(_ notification: Notification) {
         // 다음에 열 때 목록이 아니라 대화부터 보이게 함.
         closeTasks()
+        kakao.leave()
         usagePanel.close()
         timeTimer?.invalidate()
         timeTimer = nil
@@ -1724,6 +1726,12 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         case "replace", "hunks", "stageHunk", "gitCommitStaged", "history", "historyShow", "ports", "problems",
              "schedList", "schedAdd", "schedToggle", "schedDel":
             receiveExtra(action, message)
+        case "kakao":
+            switch message["op"] as? String {
+            case "allow": ClaudeAppNavigator.requestPermission()
+            case "app": NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: "/Applications/KakaoTalk.app"), configuration: .init())
+            default: kakao.receive(message)
+            }
         case "webRect", "webHide", "webClose", "webGo", "webPick", "pr", "prSend", "notes", "notesSend", "cpInfo", "undoFiles", "layout", "planGo":
             receiveWork(action, message)
         case "answer":
@@ -3086,6 +3094,10 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         default: break
         }
     }
+
+    /// 카톡 탭. 미리보기와 자체 시험에서는 가짜 카톡을 씀.
+    private lazy var kakao = KakaoDesk(source: kakaoSource) { [weak self] in self?.callPage("kakaoInfo", $0) }
+    private lazy var kakaoSource: KakaoSource = CommandLine.arguments.contains { $0.hasPrefix("--self-test") || $0.contains("preview") } ? KakaoFake() : KakaoApp()
 
     // MARK: Orca, VS Code 에서 가져온 기능(바꾸기, 덩어리 담기, 파일 기록, 열린 포트, 문제 목록, 예약 실행)
 
@@ -6657,6 +6669,36 @@ extension AssistantWindow {
         see("문제 목록", "document.querySelectorAll('[data-pq]').length", "2")
         _ = js("(document.querySelector('[data-pq]').click(),1)")
         see("문제를 누르면 파일이 열림", "R.where().on", folder.appendingPathComponent("a.txt").path)
+
+        // 카톡: 가짜 카톡으로 목록, 방, 보내기, 실패를 봄.
+        // 시험 창은 화면에 없어 "안 보임"으로 나옴. 보는 중에만 새로 읽는 동작까지 시험하려고 보이는 것으로 둠.
+        _ = js("(Object.defineProperty(document,'visibilityState',{configurable:true,get:()=>'visible'}),1)")
+        callPage("tool", "kakao")
+        see("카톡 방 목록", "document.querySelectorAll('[data-kkr]').length", "4")
+        _ = js("(document.querySelector('[data-kkr]').click(),1)")
+        see("카톡 방 열기", "document.querySelectorAll('.kkb').length+','+document.querySelectorAll('.kkw').length", "5,3")
+        see("카톡 보내기 단추는 빈 글이면 꺼짐", "document.querySelector('#kkf button').disabled", "true")
+        _ = js("(()=>{const t=document.getElementById('kkt');t.value='<b>안녕</b>\\n둘째 줄';t.oninput();document.getElementById('kkf').requestSubmit();return 1})()")
+        see("카톡 보낸 글", "(()=>{const l=document.querySelectorAll('.kkb.me p');return l[l.length-1].textContent})()", "<b>안녕</b>\n둘째 줄")
+        see("카톡 보낸 뒤 입력칸 비움", "document.getElementById('kkt').value+'.'", ".")
+        (kakaoSource as? KakaoFake)?.problem = .draft
+        _ = js("(()=>{const t=document.getElementById('kkt');t.value='남을 글';t.oninput();document.getElementById('kkf').requestSubmit();return 1})()")
+        see("카톡 못 보내면 알림", "!!document.querySelector('.kkn')", "true")
+        see("카톡 못 보낸 글은 남음", "document.getElementById('kkt').value", "남을 글")
+        (kakaoSource as? KakaoFake)?.problem = nil
+        _ = js("(()=>{const t=document.getElementById('kkt');t.value='가'.repeat(5001);t.oninput();document.getElementById('kkf').requestSubmit();return 1})()")
+        see("카톡 너무 긴 글은 알리고 풀림", "document.querySelector('.kkn span').textContent.includes('5,000자')&&!document.getElementById('kkt').readOnly", "true")
+        _ = js("(()=>{const t=document.getElementById('kkt');t.focus();t.value='자리 시험';t.oninput();document.getElementById('kkf').requestSubmit();t.blur();document.querySelector('[data-kk=back]').focus();return 1})()")
+        see("카톡 자리 시험 보냄", "document.getElementById('kkt').value+'.'", ".")
+        see("카톡 보낸 뒤 커서를 가져가지 않음", "document.activeElement.dataset.kk", "back")
+        kakao.leave()
+        wait(1, until: { (kakaoSource as? KakaoFake)?.opened == nil })
+        check("카톡 방 닫힘", (kakaoSource as? KakaoFake)?.opened == nil)
+        wait(8, until: { (kakaoSource as? KakaoFake)?.opened != nil })
+        see("카톡 방이 닫히면 다시 엶", "document.querySelectorAll('.kkb').length>5&&!document.querySelector('.kkn')", "true")
+        check("카톡 가짜 방이 다시 열림", (kakaoSource as? KakaoFake)?.opened == "주말 등산 모임")
+        _ = js("(document.querySelector('[data-kk=back]').click(),1)")
+        see("카톡 목록으로", "document.querySelectorAll('[data-kkr]').length", "4")
 
         // 예약 실행: 지금 대화에 넣고, 때가 되면 보냄.
         callPage("openSide", "retto:sched")
