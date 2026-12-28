@@ -1126,6 +1126,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         loadModels()
         refreshTimeOfDay()
         timeTimer?.invalidate()
+        watchKakaoNews()
         timeTimer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in self?.refreshTimeOfDay() }
     }
 
@@ -1146,6 +1147,8 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         // 다음에 열 때 목록이 아니라 대화부터 보이게 함.
         closeTasks()
         kakao.leave()
+        kakaoNewsTimer?.invalidate()
+        kakaoNewsTimer = nil
         usagePanel.close()
         timeTimer?.invalidate()
         timeTimer = nil
@@ -1584,6 +1587,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
             pageReady = true
             taskDeck.reset()
             pushAll()
+            checkKakaoNews()
             pushSettings()
         case "select":
             if let id = message["id"] as? String, let target = conversations.first(where: { $0.id == id }) {
@@ -1746,6 +1750,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
             switch message["op"] as? String {
             case "allow": ClaudeAppNavigator.requestPermission()
             case "app": NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: "/Applications/KakaoTalk.app"), configuration: .init())
+            case "seen": checkKakaoNews(seen: true)
             default: kakao.receive(message)
             }
         case "webRect", "webHide", "webClose", "webGo", "webPick", "pr", "prSend", "notes", "notesSend", "cpInfo", "undoFiles", "layout", "planGo":
@@ -3119,6 +3124,40 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
 
     /// 카톡 탭. 미리보기와 자체 시험에서는 가짜 카톡을 씀.
     private lazy var kakao = KakaoDesk(source: kakaoSource) { [weak self] in self?.callPage("kakaoInfo", $0) }
+    /// 새 카톡 수. 검사와 미리보기는 진짜 카톡을 보지 않음.
+    fileprivate var kakaoIcon: Int? = 0
+    private lazy var kakaoNews = kakaoSource is KakaoFake ? KakaoNews(defaults: nil) { [weak self] in self?.kakaoIcon } : KakaoNews()
+    private let kakaoNewsQueue = DispatchQueue(label: "com.luxia.retto.kakao-news", qos: .utility)
+    private var kakaoNewsTimer: Timer?
+    private var kakaoWatch: [NSObjectProtocol] = []
+
+    /// 창이 보이는 동안 5초마다 봄. 카톡 앱을 앞에 두고 보는 중이면 본 것으로 함.
+    private func watchKakaoNews() {
+        checkKakaoNews()
+        // 카톡 앱을 앞에 두거나 떠날 때 본 것으로 함. 잠깐 보고 돌아와도, 대화 창을 닫아 둔 사이에도 놓치지 않음.
+        if kakaoWatch.isEmpty {
+            kakaoWatch = [NSWorkspace.didActivateApplicationNotification, NSWorkspace.didDeactivateApplicationNotification].map {
+                NSWorkspace.shared.notificationCenter.addObserver(forName: $0, object: nil, queue: .main) { [weak self] note in
+                    guard (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleIdentifier == KakaoApp.bundle else { return }
+                    self?.checkKakaoNews(seen: true)
+                }
+            }
+        }
+        guard kakaoNewsTimer == nil else { return }
+        kakaoNewsTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
+            guard let self, self.window.isVisible, !self.window.isMiniaturized else { return }
+            self.checkKakaoNews()
+        }
+    }
+    private func checkKakaoNews(seen: Bool = false) {
+        let looking = seen || NSWorkspace.shared.frontmostApplication?.bundleIdentifier == KakaoApp.bundle
+        let news = kakaoNews
+        kakaoNewsQueue.async { [weak self] in
+            let count = news.count(seen: looking)
+            DispatchQueue.main.async { self?.callPage("kakaoInfo", ["op": "news", "n": count]) }
+        }
+    }
+
     private lazy var kakaoSource: KakaoSource = CommandLine.arguments.contains { $0.hasPrefix("--self-test") || $0.contains("preview") } ? KakaoFake() : KakaoApp()
 
     // MARK: Orca, VS Code 에서 가져온 기능(바꾸기, 덩어리 담기, 파일 기록, 열린 포트, 문제 목록, 예약 실행)
@@ -6870,6 +6909,19 @@ extension AssistantWindow {
             _ = js(press); see("막대 \(name) 열림", on, "true")
             _ = js(press); see("막대 \(name) 닫힘", on, "false")
         }
+        // 새 카톡 수: 있을 때만 숫자가 뜨고, 카톡 탭을 열면 사라짐. 예전부터 안 읽은 681개는 세지 않음.
+        let badge = "document.getElementById('kknew').hidden+' '+document.getElementById('kknew').textContent"
+        kakaoIcon = 681; checkKakaoNews(seen: true); wait(0.2)
+        see("새 카톡 없으면 숫자 없음", "document.getElementById('kknew').hidden", "true")
+        kakaoIcon = 683; checkKakaoNews()
+        see("새 카톡 2개", badge, "false 2")
+        _ = js("(document.querySelector('#rail [data-tool=kakao]').click(),1)")
+        see("카톡을 열면 숫자가 사라짐", "document.getElementById('kknew').hidden", "true")
+        wait(0.2); kakaoIcon = 684; checkKakaoNews(); wait(0.3); checkKakaoNews()
+        see("보는 중에 온 것은 안 셈", "document.getElementById('kknew').hidden", "true")
+        _ = js("(document.querySelector('#rail [data-tool=kakao]').click(),1)"); wait(0.2)
+        kakaoIcon = 685; checkKakaoNews()
+        see("닫은 뒤 새로 온 것", badge, "false 1")
         check("카톡 단추가 맨 아래", js("document.querySelector('#rail').lastElementChild.dataset.tool") == "kakao")
         callPage("tool", "find"); callPage("tool", "term"); wait(0.2)
         callPage("openSide", page); wait(0.3)

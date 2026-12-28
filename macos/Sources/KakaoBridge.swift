@@ -436,6 +436,82 @@ struct KakaoFaces {
     }
 }
 
+/// `lsappinfo info -only StatusLabel` 의 답에서 카톡 앱 아이콘 숫자. 숫자가 없으면 0, 앱이 꺼졌거나 모르는 답이면 nil.
+func kakaoIconCount(_ text: String) -> Int? {
+    guard text.contains("StatusLabel") else { return nil }
+    guard let label = text.range(of: #""label"\s*=\s*"[^"]*""#, options: .regularExpression) else { return 0 }
+    return kakaoDigits(String(text[label].drop { $0 != "=" }))
+}
+
+/// 마지막으로 카톡을 본 뒤 새로 온 메시지 수. 앱 아이콘 숫자는 안 읽은 것 전부(몇백 개일 수 있음)라, 봤을 때의 숫자를 빼서 셈.
+/// 방을 열거나 읽지 않고 숫자만 봄. 카톡에서 다른 방을 읽어 숫자가 줄면 그 숫자부터 다시 셈.
+final class KakaoNews {
+    private let defaults: UserDefaults?
+    private let read: () -> Int?
+    private var base: Int?
+    /// 숫자 없음이 이어진 횟수. 카톡이 켜지거나 로그아웃된 사이에도 숫자가 비어서, 한동안 이어질 때만 다 읽은 것으로 봄.
+    private var blanks = 0
+    static let blankLimit = 12
+    private static let key = "RettoKakaoSeenCount"
+
+    init(defaults: UserDefaults? = .standard, read: @escaping () -> Int? = KakaoNews.iconCount) {
+        self.defaults = defaults
+        self.read = read
+        base = defaults?.object(forKey: Self.key) as? Int
+    }
+
+    /// 뒤쪽 큐에서 부름. seen 이면 지금까지 온 것을 본 것으로 함.
+    func count(seen: Bool) -> Int {
+        guard let now = read() else { blanks = 0; return 0 }
+        blanks = now == 0 ? blanks + 1 : 0
+        if now == 0, let base, base > 0, blanks < Self.blankLimit { return 0 }
+        if seen || base == nil || now < base! { setBase(now) }
+        return now - (base ?? now)
+    }
+    private func setBase(_ value: Int) {
+        guard base != value else { return }
+        base = value
+        defaults?.set(value, forKey: Self.key)
+    }
+
+    static func iconCount() -> Int? {
+        guard let app = NSRunningApplication.runningApplications(withBundleIdentifier: KakaoApp.bundle).first(where: { !$0.isTerminated }) else { return nil }
+        // 막 켜진 카톡은 숫자를 채우는 중일 수 있어 1분은 세지 않음.
+        if let start = app.launchDate, Date().timeIntervalSince(start) < 60 { return nil }
+        let process = Process(), pipe = Pipe()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/lsappinfo")
+        process.arguments = ["info", "-only", "StatusLabel", KakaoApp.bundle]
+        process.standardOutput = pipe
+        process.standardError = FileHandle.nullDevice
+        guard (try? process.run()) != nil else { return nil }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        return kakaoIconCount(String(decoding: data, as: UTF8.self))
+    }
+}
+
+func kakaoNewsSelfTest() -> Bool {
+    let suite = "retto-kakao-news-\(UUID().uuidString)"
+    guard let defaults = UserDefaults(suiteName: suite) else { return false }
+    defer { defaults.removePersistentDomain(forName: suite) }
+    var icon: Int? = 681
+    let news = KakaoNews(defaults: defaults) { icon }
+    var got = [news.count(seen: false)]
+    for next in [682, 684, nil, 684, 500, 501] as [Int?] { icon = next; got.append(news.count(seen: false)) }
+    // 레토를 껐다 켜도 이어서 셈.
+    icon = 503
+    let again = KakaoNews(defaults: defaults) { icon }
+    got += [again.count(seen: false), again.count(seen: true), again.count(seen: false)]
+    // 숫자가 잠깐 비었다 돌아와도 기준은 그대로. 한동안 비면 다 읽은 것.
+    icon = 0; got.append(again.count(seen: true)); icon = 505; got.append(again.count(seen: false))
+    icon = 0; for _ in 0..<KakaoNews.blankLimit { _ = again.count(seen: false) }
+    icon = 2; got.append(again.count(seen: false))
+    let read = kakaoIconCount(#""StatusLabel"={ "label"="681" }"#) == 681 && kakaoIconCount(#""StatusLabel"=[ NULL ]"#) == 0
+        && kakaoIconCount("") == nil && kakaoIconCount(#""StatusLabel"={ "label"="1,204" }"#) == 1204
+    print("kakao news: \(got), read \(read)")
+    return got == [0, 1, 3, 0, 3, 0, 1, 3, 0, 0, 0, 2, 2] && read
+}
+
 /// 화면이 보낸 일을 뒤쪽 큐에서 차례로 하고 결과를 돌려줌. 방마다 표(token)를 붙여, 옛 화면의 보내기가 새 방으로 가지 않게 함.
 final class KakaoDesk {
     private let queue = DispatchQueue(label: "com.luxia.retto.kakao", qos: .userInitiated)
@@ -555,7 +631,7 @@ const kkTint=n=>['#F8E2A0','#CFE3D2','#CFE6EE','#F6D5C6','#E4D8F0','#DDE8B8'][[.
 function kkFaces(){const w=[...new Set((KK.rooms||[]).map(r=>r.f).filter(f=>f&&!(f in KK.faces)))];if(w.length){w.forEach(f=>KK.faces[f]=false);post('kakao',{op:'faces',names:w})}}
 const kkKey=r=>r.n+'\n'+r.p;
 function kkAsk(auto){KK.last=Date.now();post('kakao',{op:'rooms',n:KK.n,q:KK.q,ask:++KK.ask,auto:!!auto})}
-function kkOpened(){KK.err=null;if(!KK.room)kkAsk();else if(!KK.token)kkOpen(KK.room)}
+function kkOpened(){kkNews(0);post('kakao',{op:'seen'});KK.err=null;if(!KK.room)kkAsk();else if(!KK.token)kkOpen(KK.room)}
 function kkOpen(r){KK.room=r;KK.token=0;KK.msgs=null;KK.note=null;KK.last=Date.now();post('kakao',{op:'open',n:r.n,p:r.p,v:r.v,i:KK.q?-1:r.i??-1,ask:++KK.ask});kkDraw()}
 function kkBack(){KK.room=null;KK.token=0;KK.msgs=null;KK.note=null;post('kakao',{op:'leave'});kkAsk();kkDraw()}
 function kkDraw(){if(paneOf().on==='retto:kakao'&&$('pbody'))drawKakao()}
@@ -584,7 +660,10 @@ function drawKakao(){const o=$('pbody'),key=KK.room?'r:'+kkKey(KK.room):'list';
  if(KK.room){const m=$('kkm'),stay=m.dataset.sig&&m.scrollHeight-m.scrollTop-m.clientHeight>60,at=m.scrollTop;kkFill(m,kkTalk());m.scrollTop=stay?at:m.scrollHeight;kkState()}else kkFill($('kkl'),kkRows())}
 function kkState(){const t=$('kkt');if(!t)return;t.readOnly=KK.busy;const b=$('kkf').querySelector('button');b.disabled=KK.busy||!KK.token||!t.value.trim();b.textContent=KK.busy?'보내는 중':'보내기'}
 function kkSend(){const t=$('kkt');if(!t||KK.busy||!KK.token||!t.value.trim())return;KK.busy=true;KK.note=null;KK.sent='r:'+kkKey(KK.room);post('kakao',{op:'send',token:KK.token,t:t.value});kkDraw()}
+/* 막대 단추의 새 카톡 수. 카톡 탭을 보고 있으면 본 것으로 함 */
+function kkNews(n){const u=$('kknew'),b=u.closest('button');if(n&&kkOn()&&document.visibilityState==='visible'){post('kakao',{op:'seen'});n=0}u.hidden=!n;u.textContent=n>99?'99+':n;b.setAttribute('aria-label',n?`카톡, 새 메시지 ${n}개`:'카톡')}
 function kakaoInfo(d){
+ if(d.op==='news'){kkNews(d.n);return}
  if(d.op==='sent'){KK.busy=false;if(!d.err){delete KK.draft[KK.sent];const t=$('kkt');if(t&&$('kk').dataset.v===KK.sent){t.value='';t.oninput()}}else KK.note=(KK.room&&'r:'+kkKey(KK.room)===KK.sent?'':`"${KK.sent.slice(2).split('\n')[0]}" 방: `)+d.why;kkDraw();return}
  if(d.op==='rooms'){if(d.ask!==KK.ask||KK.room)return;if(d.err)KK.err=d;else{KK.err=null;KK.rooms=d.rooms;KK.total=d.total;kkFaces()}kkDraw();return}
  if(d.op==='faces'){const s=document.createElement('style');s.textContent=Object.entries(d.art).map(([n,u])=>{KK.faces[n]=true;return `.kkr .kkf-${n}{background-image:url(${u})}`}).join('');document.head.append(s);kkDraw();return}
