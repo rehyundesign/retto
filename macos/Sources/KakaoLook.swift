@@ -41,6 +41,7 @@ let kakaoLookCSS = #"""
 .kkm>.kkb.me:not(:first-child){margin-top:6px;margin-bottom:6px}
 .kkl:focus{outline:0}
 .kkb.me{margin-left:-8px;margin-right:-8px;padding:6px 8px;border-radius:9px;background:#E6EDCF}.kkb.me:before{content:"❯";font-weight:700;color:#3F6B22}.kkb.me small{color:#5F4D3B}
+.kkb.held{flex-wrap:wrap;background:#FBF0CF}.kkb.held:before{content:"!"}.kkb.held small{flex-basis:100%;margin-left:2ch;text-align:left;color:#5E430A}.kkb.held button{margin-top:5px;padding:3px 9px;border-radius:7px;background:#F3E4BF;font-size:12.5px;font-weight:600;color:#4A3827}
 .kkb small i:before{content:"안 읽음 "}.kkb small i{font-weight:600}
 /* 사진과 파일 칸(.kkg)은 rehyundesign/retto-kakao 에서 들어옴 */
 .kkg,.kkb.me .kkg{padding:0;border-radius:0;background:none}
@@ -58,7 +59,5 @@ $('pane').addEventListener('keydown',e=>{const q=$('kkq'),t=e.target,row=t.close
  if(e.key==='ArrowDown'){e.preventDefault();(l[row?i+1:t===q?Math.min(1,l.length-1):0]||row||q).focus()}
  else if(e.key==='ArrowUp'&&row){e.preventDefault();(l[i-1]||q).focus()}
  else if(e.key==='Enter'&&t===q){e.preventDefault();if(KK.rooms&&q.value.trim()===KK.q&&l[0])l[0].click()}});
-/* 막대 단추로 열면 바로 방향키를 쓸 수 있게 찾기 칸에 커서를 둠 */
-$('rail').addEventListener('click',e=>{if(e.target.closest('[data-tool=kakao]'))setTimeout(()=>{if(kkOn()&&$('kkq'))$('kkq').focus()})});
 $('pane').addEventListener('focusin',e=>{const b=e.target.closest('[data-kkr]'),r=b&&(KK.rooms||[])[+b.dataset.kkr];if(r)KK.cur={k:kkKey(r),v:r.v,d:KK.rooms.filter(x=>kkKey(x)===kkKey(r)).length>1}});
 """#

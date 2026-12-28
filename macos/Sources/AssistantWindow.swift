@@ -6944,6 +6944,8 @@ extension AssistantWindow {
         _ = js("(()=>{const t=document.getElementById('kkt');t.value='<b>안녕</b>\\n둘째 줄';t.oninput();document.getElementById('kkf').requestSubmit();return 1})()")
         see("카톡 보낸 글", "(()=>{const l=document.querySelectorAll('.kkb.me p');return l[l.length-1].textContent})()", "<b>안녕</b>\n둘째 줄")
         see("카톡 보낸 뒤 입력칸 비움", "document.getElementById('kkt').value+'.'", ".")
+        _ = js("(()=>{const t=document.getElementById('kkt'),f=document.getElementById('kkf');for(const x of ['하나','둘','셋']){t.value=x;t.oninput();f.requestSubmit()}return 1})()")
+        see("카톡 잇달아 보내면 차례로", "[...document.querySelectorAll('.kkb.me:not(.wait) p')].slice(-3).map(x=>x.textContent).join()+document.querySelectorAll('.kkb.wait').length", "하나,둘,셋0")
         // 안 보이는 시험 창에서는 맥이 화면 타이머를 늦춰서, 새로 읽기를 직접 부름.
         func ticks(_ seconds: TimeInterval, until done: () -> Bool) {
             let end = Date().addingTimeInterval(seconds)
@@ -7010,6 +7012,23 @@ extension AssistantWindow {
         _ = js("(()=>{const t=document.getElementById('kkt');t.value='남을 글';t.oninput();document.getElementById('kkf').requestSubmit();return 1})()")
         see("카톡 못 보내면 알림", "!!document.querySelector('.kkn')", "true")
         see("카톡 못 보낸 글은 남음", "document.getElementById('kkt').value", "남을 글")
+        // 기다리지 않는 보내기: 누르자마자 입력칸이 비고 이어서 쓸 수 있음. 실패하면 쓰던 글 앞에 돌아옴.
+        _ = js("(()=>{const t=document.getElementById('kkt');t.value='먼저 쓴 글';t.oninput();document.getElementById('kkf').requestSubmit();window.kkSeen=[t.value,t.readOnly,!!document.querySelector('.kkb.wait')].join();t.value='이어 쓴 글';t.oninput();return 1})()")
+        check("카톡 보내는 중에도 씀", js("window.kkSeen") == ",false,true")
+        see("카톡 실패하면 앞에 돌아옴", "document.getElementById('kkt').value+'|'+document.querySelectorAll('.kkb.wait').length", "먼저 쓴 글\n이어 쓴 글|0")
+        // 보냈는지 모르는 글은 입력칸에 섞지 않고 따로 보임. 실수로 두 번 보내지 않게.
+        (kakaoSource as? KakaoFake)?.problem = .unsure
+        _ = js("(()=>{const t=document.getElementById('kkt');t.value='갔을 수도 있는 글';t.oninput();document.getElementById('kkf').requestSubmit();t.value='쓰는 중';t.oninput();return 1})()")
+        see("카톡 모르는 글은 따로", "document.getElementById('kkt').value+'|'+[...document.querySelectorAll('.kkb.held p')].map(x=>x.textContent).join()", "쓰는 중|갔을 수도 있는 글")
+        _ = js("(document.querySelector('[data-kkh=back]').click(),1)")
+        see("카톡 직접 고르면 입력칸으로", "document.getElementById('kkt').value+'|'+document.querySelectorAll('.kkb.held').length", "쓰는 중\n갔을 수도 있는 글|0")
+        // 카톡에 못 돌려놓은 글도 잃지 않고 보여 줌.
+        (kakaoSource as? KakaoFake)?.problem = nil
+        (kakaoSource as? KakaoFake)?.leftover = "카톡에 쓰던 글"
+        _ = js("(()=>{const t=document.getElementById('kkt');t.value='보낼 글';t.oninput();document.getElementById('kkf').requestSubmit();return 1})()")
+        see("카톡 못 돌려놓은 글", "(document.querySelector('.kkb.held p')||{textContent:''}).textContent", "카톡에 쓰던 글")
+        _ = js("(document.querySelector('[data-kkh=drop]').click(),1)")
+        see("카톡 따로 둔 글 지우기", "document.querySelectorAll('.kkb.held').length", "0")
         (kakaoSource as? KakaoFake)?.problem = nil
         _ = js("(()=>{const t=document.getElementById('kkt');t.value='가'.repeat(5001);t.oninput();document.getElementById('kkf').requestSubmit();return 1})()")
         see("카톡 너무 긴 글은 알리고 풀림", "document.querySelector('.kkn span').textContent.includes('5,000자')&&!document.getElementById('kkt').readOnly", "true")
@@ -7024,6 +7043,23 @@ extension AssistantWindow {
         check("카톡 가짜 방이 다시 열림", (kakaoSource as? KakaoFake)?.opened == "주말 등산 모임")
         _ = js("(document.querySelector('[data-kk=back]').click(),1)")
         see("카톡 목록으로", "document.querySelectorAll('[data-kkr]').length", "4")
+        // 보내자마자 목록으로 나가면, 아직 안 넘긴 글은 그 방 입력칸에 남기고 알림. 다른 방에는 섞이지 않음.
+        _ = js("(document.querySelector('[data-kkr]').click(),1)"); wait(0.5)
+        _ = js("(()=>{const t=document.getElementById('kkt'),f=document.getElementById('kkf');for(const x of ['첫 글','남은 글']){t.value=x;t.oninput();f.requestSubmit()}document.querySelector('[data-kk=back]').click();return 1})()")
+        see("카톡 나가면 남은 글을 알림", "(document.querySelector('.kkn span')||{textContent:''}).textContent.includes('안 보낸 글 1개')", "true")
+        _ = js("(document.querySelectorAll('[data-kkr]')[1].click(),1)"); see("카톡 다른 방 입력칸은 빔", "document.getElementById('kkt').value+document.querySelectorAll('.kkb.wait').length", "0")
+        _ = js("(document.querySelector('[data-kk=back]').click(),1)"); wait(0.3)
+        _ = js("(document.querySelector('[data-kkr]').click(),1)"); see("카톡 남은 글은 그 방에", "document.getElementById('kkt').value", "남은 글")
+        _ = js("(()=>{const t=document.getElementById('kkt');t.value='';t.oninput();document.querySelector('[data-kk=back]').click();return 1})()")
+        see("카톡 다시 목록으로", "document.querySelectorAll('[data-kkr]').length", "4")
+        // 앞 방에 못 돌려놓은 글은, 그사이 다른 방에서 보내고 있어도 앞 방에 남음.
+        (kakaoSource as? KakaoFake)?.leftover = "앞 방에 쓰던 글"
+        _ = js("(document.querySelector('[data-kkr]').click(),1)"); wait(0.5)
+        _ = js("(()=>{const say=x=>{const t=document.getElementById('kkt');t.value=x;t.oninput();document.getElementById('kkf').requestSubmit()};say('앞 방 글');document.querySelector('[data-kk=back]').click();document.querySelectorAll('[data-kkr]')[1].click();say('뒷 방 글');return 1})()")
+        see("카톡 앞 방에 쓰던 글을 알림", "(document.querySelector('.kkn span')||{textContent:''}).textContent.includes('주말 등산 모임')+'|'+document.querySelectorAll('.kkb.held').length", "true|0")
+        _ = js("(document.querySelector('[data-kk=back]').click(),1)"); wait(0.3)
+        _ = js("(document.querySelector('[data-kkr]').click(),1)"); see("카톡 앞 방에 남음", "(document.querySelector('.kkb.held p')||{textContent:''}).textContent", "앞 방에 쓰던 글")
+        _ = js("(document.querySelector('[data-kkh=drop]').click(),document.querySelector('[data-kk=back]').click(),1)"); wait(0.3)
         // 목록 방향키: 찾기 칸에서 내려가고 올라오며, 목록이 바뀌어도 고르던 방을 따라감.
         func press(_ key: String) { _ = js("(document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'\(key)',bubbles:true,cancelable:true})),1)") }
         let picked = "document.activeElement.dataset.kkr||document.activeElement.id"
@@ -7388,6 +7424,40 @@ extension AssistantWindow {
             _ = js("(document.getElementById('ctadd').click(),1)"); wait(0.4)
             check("+ 를 누르면 새 대화", current == nil)
             if let second, let conversation = conversation(second) { select(conversation); wait(0.4) }
+            // 진짜 마우스 이벤트로 누름. 마우스 포인터는 안 움직임. 뒤에 있는 창은 첫 클릭을 걸러서, 창이 고른 받는 곳에 바로 넣음.
+            var serial = 1000
+            func mouse(_ selector: String, clicks: Int = 1) {
+                // 안 보이는 시험 창은 단추 자리를 0.7초마다만 앱에 알림.
+                wait(0.9)
+                let r = js("(x=>{if(!x)return '';const b=x.getBoundingClientRect();return [b.left+b.width/2,b.top+b.height/2].join(',')})(document.querySelector('\(selector)'))").split(separator: ",").compactMap { Double($0) }
+                guard r.count == 2 else { check("누를 곳 있음 " + selector, false); return }
+                let css = NSPoint(x: r[0] * assistantScale, y: r[1] * assistantScale)
+                let at = web.convert(web.isFlipped ? css : NSPoint(x: css.x, y: web.bounds.height - css.y), to: nil)
+                // 창이 고른 받는 곳(끌기 띠인지 화면인지)을 그대로 따름.
+                guard let frame = window.contentView?.superview, let target = frame.hitTest(frame.convert(at, from: nil)) else { check("클릭 받는 곳 " + selector, false); return }
+                for n in 1...clicks {
+                    serial += 1
+                    for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                        if let event = NSEvent.mouseEvent(with: type, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: serial, clickCount: n, pressure: type == .leftMouseDown ? 1 : 0) { type == .leftMouseDown ? target.mouseDown(with: event) : target.mouseUp(with: event) }
+                        wait(0.03)
+                    }
+                    wait(0.08)
+                }
+                wait(0.6)
+            }
+            if let first, let second, let was = conversation(first)?.title {
+                let tab = { (id: String) in "[data-ctab=\"\(id)\"]" }, field = "document.querySelector('#ctabs input')"
+                mouse(tab(first)); check("마우스: 다른 탭으로", current?.id == first)
+                mouse(tab(second), clicks: 2); check("마우스: 두 번 누르면 이름 칸", js("!!\(field)") == "true" && current?.id == second && window.isVisible)
+                if js("!!\(field)") == "true" {
+                    check("마우스: 이름 칸이 글쇠를 받음", js("document.activeElement===\(field)") == "true" && (window.firstResponder as? NSView)?.isDescendant(of: web) == true)
+                    mouse(tab(first)); check("마우스: 고치다 다른 탭", current?.id == first && js("!!\(field)") == "false")
+                }
+                mouse("[data-ctx=\"\(second)\"]"); check("마우스: × 로 닫기", js(chats) == "1" && current?.id == first && window.isVisible)
+                press("T", [.command, .shift], code: 17); check("마우스 시험 뒤 다시 열기", js(chats) == "2" && conversation(first)?.title == was)
+                mouse("#ctadd"); check("마우스: + 새 대화", current == nil)
+                if let back = conversation(second) { select(back); wait(0.4) }
+            }
         }
 
         if js("!!document.getElementById('ctabs')") == "true" {

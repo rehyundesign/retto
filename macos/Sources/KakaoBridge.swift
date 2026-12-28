@@ -59,7 +59,7 @@ enum KakaoProblem: String, Error {
         case .upload: return "카톡이 파일을 올리지 못했어요. 카톡에서 그 파일의 다시 보내기를 눌러 주세요."
         case .busySave: return "앞에 누른 것을 받는 중이에요. 끝난 뒤 다시 눌러 주세요."
         case .gone: return "방을 다시 여는 중이에요."
-        case .draft: return "카톡 입력칸에 쓰던 글이 있어서 보내지 않았어요. 카톡에서 먼저 정리해 주세요."
+        case .draft: return "카톡에서 이 방에 글을 쓰는 중이라 보내지 않았어요. 카톡에서 마저 보내거나 지운 뒤 다시 해 주세요."
         case .focus: return "카톡에서 다른 칸을 쓰는 중이라 멈췄어요. 잠시 뒤 다시 해 주세요."
         case .send: return "보내지 못했어요. 쓴 글은 그대로 남겨 뒀어요."
         case .unsure: return "보냈는지 확인하지 못했어요. 두 번 보내지 않게 카톡에서 먼저 확인해 주세요."
@@ -83,6 +83,9 @@ func kakaoSent(_ shown: String, _ message: String) -> Bool {
     let head = String(message.filter { !$0.isWhitespace }.prefix(100))
     return head.count == 100 && message.count > 300 && shown.filter { !$0.isWhitespace }.hasPrefix(head)
 }
+
+/// 카톡 입력칸에 있던 글을 잠깐 치워도 되는지. 이모티콘이나 멘션(@이름)처럼 글자로 되돌릴 수 없는 것이 섞였으면 안 됨.
+func kakaoCanSetAside(_ draft: String) -> Bool { !draft.unicodeScalars.contains("\u{FFFC}") && !draft.contains("@") }
 
 /// 방 창 제목이 목록의 이름과 맞는지. 이름을 안 정한 단체방은 제목에 사람 이름이 일부만 나옴.
 func kakaoTitleFits(_ title: String, _ name: String) -> Bool {
@@ -192,6 +195,8 @@ protocol KakaoSource: AnyObject {
     func messages(limit: Int) throws -> [KakaoMessage]
     func send(_ text: String) throws
     func send(files: [URL]) throws
+    /// 보내려고 치웠다가 카톡 입력칸에 못 돌려놓은 글.
+    func takeLeftover() -> String?
     /// 사진이나 파일을 카톡이 다운로드 폴더에 저장하게 함. 누르기 전의 폴더 모습을 돌려줌.
     func save(_ id: String) throws -> KakaoSaving
     /// 방 창을 앞으로 올리고 사용자에게 넘김. 그 뒤로 레토가 닫지 않음.
@@ -456,6 +461,31 @@ final class KakaoApp: KakaoSource {
     /// 입력칸의 글. 읽지 못했으면 nil(빈 글로 보지 않음).
     private func typed(_ box: AXUIElement) -> String? { value(box, "AXValue") as? String }
 
+    private func write(_ box: AXUIElement, _ text: String) { AXUIElementSetAttributeValue(box, "AXValue" as CFString, text as CFString) }
+
+    /// 쓰던 글이 있으면 비우고 그 글을 돌려줌. 끝나면 putBack 으로 돌려놓음. 카톡에서 이 칸에 쓰는 중이면 건드리지 않음.
+    private func setAside(_ box: AXUIElement, _ root: AXUIElement) throws -> String {
+        guard let draft = typed(box) else { throw KakaoProblem.send }
+        if draft.isEmpty { return "" }
+        if inUse, let focus = element(root, "AXFocusedUIElement"), CFEqual(focus, box) { throw KakaoProblem.draft }
+        guard kakaoCanSetAside(draft) else { throw KakaoProblem.draft }
+        write(box, "")
+        guard waitFor(1, { typed(box)?.isEmpty == true }) else {
+            if typed(box) != draft { write(box, draft) }
+            throw KakaoProblem.draft
+        }
+        // 빈칸이나 줄바꿈만 있던 것은 돌려놓지 않음.
+        return kakaoSame(draft, "") ? "" : draft
+    }
+    /// 그사이 새로 쓴 글이 있거나 창이 닫혔으면 덮지 않고, 레토가 보여 주게 남겨 둠.
+    private func putBack(_ draft: String, _ box: AXUIElement) {
+        guard !draft.isEmpty else { return }
+        if waitFor(1, { typed(box)?.isEmpty == true }) { write(box, draft); if waitFor(1, { typed(box) == draft }) { return } }
+        leftover = draft
+    }
+    private var leftover: String?
+    func takeLeftover() -> String? { defer { leftover = nil }; return leftover }
+
     private func input(_ window: AXUIElement) -> AXUIElement? {
         for area in children(window) where text(area, "AXRole") == "AXScrollArea" {
             if let box = children(area).first(where: { text($0, "AXRole") == "AXTextArea" }) { return box }
@@ -543,8 +573,10 @@ final class KakaoApp: KakaoSource {
     func send(files: [URL]) throws {
         let window = try currentRoom(), root = try root()
         func sheet() -> AXUIElement? { children(window).first { text($0, "AXRole") == "AXSheet" } }
-        guard !files.isEmpty, let box = input(window), let table = child(window, where: { text($0, "AXRole") == "AXTable" }), let draft = typed(box) else { throw KakaoProblem.sheet }
-        guard draft.isEmpty, sheet() == nil else { throw KakaoProblem.draft }
+        guard !files.isEmpty, let box = input(window), let table = child(window, where: { text($0, "AXRole") == "AXTable" }) else { throw KakaoProblem.sheet }
+        guard sheet() == nil else { throw KakaoProblem.sheet }
+        let draft = try setAside(box, root)
+        defer { putBack(draft, box) }
         guard let menu = menu(box, in: window, root: root) else { throw KakaoProblem.sheet }
         // 카톡은 파일을 클립보드로만 받음. 잠깐 빌려 쓰고 원래 것으로 돌려놓음.
         borrowing = true
@@ -614,10 +646,11 @@ final class KakaoApp: KakaoSource {
     }
 
     func send(_ message: String) throws {
-        let window = try currentRoom()
+        let window = try currentRoom(), root = try root()
         guard let box = input(window), let button = children(window).first(where: { text($0, "AXRole") == "AXButton" && text($0, "AXTitle") == "전송" }) else { throw KakaoProblem.send }
-        guard let table = child(window, where: { text($0, "AXRole") == "AXTable" }), let draft = typed(box) else { throw KakaoProblem.send }
-        guard draft.isEmpty else { throw KakaoProblem.draft }
+        guard let table = child(window, where: { text($0, "AXRole") == "AXTable" }) else { throw KakaoProblem.send }
+        let draft = try setAside(box, root)
+        defer { putBack(draft, box) }
         let before = children(table).count
         // 대화 끝 쪽에 새 줄로 생긴 내 글만 보낸 것으로 봄.
         func landed() -> Bool {
@@ -666,6 +699,8 @@ final class KakaoFake: KakaoSource {
     var problem: KakaoProblem?
     var inUse = false
     let borrowing = false
+    var leftover: String?
+    func takeLeftover() -> String? { defer { leftover = nil }; return leftover }
     var saving = KakaoSaving()
     var opened: String?
     private func check() throws { if let problem { throw problem } }
@@ -933,7 +968,7 @@ final class KakaoDesk {
                 }
                 guard message["token"] as? Int == token else { fail("sent", KakaoProblem.room, ["token": message["token"] as? Int ?? 0]); return }
                 // 카톡이 느려 오래 걸려도, 끝나자마자 방을 닫지 않게 함.
-                defer { beat = Date() }
+                defer { beat = Date(); if let left = source.takeLeftover() { say(["op": "left", "k": "r:" + roomKey, "t": left]) } }
                 do {
                     try source.send(text)
                     say(["op": "sent", "token": token])
@@ -941,7 +976,7 @@ final class KakaoDesk {
                 } catch { fail("sent", error, ["token": token]) }
             case "sendFiles":
                 guard message["token"] as? Int == token else { fail("sent", KakaoProblem.room, ["token": message["token"] as? Int ?? 0]); return }
-                defer { beat = Date() }
+                defer { beat = Date(); if let left = source.takeLeftover() { say(["op": "left", "k": "r:" + roomKey, "t": left]) } }
                 do {
                     guard !files.isEmpty, files.count == (message["ids"] as? [Int])?.count, files.allSatisfy({ FileManager.default.isReadableFile(atPath: $0.path) }) else { throw KakaoProblem.sheet }
                     try source.send(files: files)
@@ -1031,7 +1066,7 @@ let kakaoCSS = #"""
 
 let kakaoJS = #"""
 /* ===== 카톡: 이 맥의 카카오톡 앱을 앱 쪽(KakaoBridge)이 읽고 보냄. 내용은 레토에게 보내지 않음 ===== */
-const KK={tries:0,pend:0,out:[],rooms:null,total:0,n:40,q:'',ask:0,room:null,token:0,msgs:null,draft:{},busy:false,note:null,err:null,last:0,faces:{},files:{},got:{},wait:null};
+const KK={tries:0,pend:0,out:[],rooms:null,total:0,n:40,q:'',ask:0,room:null,token:0,msgs:null,draft:{},busy:false,note:null,err:null,last:0,faces:{},files:{},got:{},wait:null,line:[],hold:[],seq:0,moved:0};
 const kkOn=()=>paneOf().on==='retto:kakao'&&!$('pane').hidden&&!!$('kk');
 const kkTint=n=>['#F8E2A0','#CFE3D2','#CFE6EE','#F6D5C6','#E4D8F0','#DDE8B8'][[...n].reduce((a,c)=>(a*31+c.codePointAt(0))>>>0,7)%6];
 /* 얼굴 그림은 한 번만 받아 스타일로 넣어 둠. 없으면 방 이름 첫 글자 */
@@ -1040,12 +1075,12 @@ const kkKey=r=>r.n+'\n'+r.p;
 /* 앞에 물은 답이 아직이면 저절로는 또 묻지 않음. 자꾸 새로 물으면 앞의 답을 버려 영영 안 보임 */
 function kkAsk(auto){if(auto&&KK.pend&&Date.now()-KK.pend<25000)return;KK.last=KK.pend=Date.now();post('kakao',{op:'rooms',n:KK.n,q:KK.q,ask:++KK.ask,auto:!!auto})}
 function kkOpened(){kkNews(0);post('kakao',{op:'seen'});KK.err=null;if(!KK.room)kkAsk();else if(!KK.token)kkAgain()}
-function kkOpen(r){KK.room=r;KK.token=0;KK.msgs=null;KK.note=null;KK.got={};KK.wait=null;KK.tries=0;KK.last=Date.now();post('kakao',{op:'open',n:r.n,p:r.p,v:r.v,i:KK.q?-1:r.i??-1,ask:++KK.ask});kkDraw()}
+function kkOpen(r){kkReturn();KK.seq++;KK.room=r;KK.token=0;KK.msgs=null;KK.note=null;KK.got={};KK.wait=null;KK.tries=0;KK.last=Date.now();post('kakao',{op:'open',n:r.n,p:r.p,v:r.v,i:KK.q?-1:r.i??-1,ask:++KK.ask});kkDraw()}
 /* 끊긴 방에 다시 붙음. 보던 글과 알림은 그대로 두고, 세 번 안 되면 알림 */
 function kkAgain(){const r=KK.room;KK.token=0;KK.wait=null;for(const k in KK.got)if(k[0]==='~')delete KK.got[k];KK.last=Date.now();post('kakao',{op:'open',n:r.n,p:r.p,v:r.v,i:-1,ask:++KK.ask,auto:true})}
-function kkBack(){KK.room=null;KK.token=0;KK.msgs=null;KK.note=null;post('kakao',{op:'leave'});kkAsk();kkDraw()}
+function kkBack(){const n=kkReturn(),name=KK.room.n;KK.room=null;KK.token=0;KK.msgs=null;KK.note=n?`"${name}" 방에 아직 안 보낸 글 ${n}개를 그 방 입력칸에 남겨 뒀어요.`:null;post('kakao',{op:'leave'});kkAsk();kkDraw()}
 function kkDraw(){if(paneOf().on==='retto:kakao'&&$('pbody'))drawKakao()}
-const kkNote=()=>KK.note?`<div class="kkn" role="alert"><span>${esc(KK.note)}</span><button data-kk="app">카톡에서 열기</button><button data-kk="hush">닫기</button></div>`:'';
+const kkNote=()=>KK.note?`<div class="kkn" role="alert"><span>${esc(KK.note)}</span><button data-kk="hush">닫기</button></div>`:'';
 /* 사진, 파일 한 칸. 받기 전에는 받기 단추, 받은 뒤에는 그림이나 파일 이름과 여는 단추 */
 function kkMedia(m){const g=m.id&&KK.got[m.id],id=esc(m.id),img=m.k==='image';
  if(g&&g.length)return `<div class="kkg">${g.map((f,i)=>(f.img?`<button class="kki" data-kkm="look" data-id="${id}" data-at="${i}" aria-label="${esc(f.n)} 크게 보기"><img src="${esc(f.img)}" alt="${esc(f.n)}"></button>`:`<b>${esc(f.n)}</b>`)+`<div>${f.open?`<button data-kkm="look" data-id="${id}" data-at="${i}">${f.img?'크게 보기':'열기'}</button>`:''}<button data-kkm="reveal" data-id="${id}" data-at="${i}">Finder에서 보기</button></div>`).join('')}</div>`;
@@ -1057,7 +1092,10 @@ const kkLink=s=>esc(s).replace(/https?:\/\/[^\s<]+/g,u=>`<a data-kkurl="${u}">${
 function kkRows(){const l=KK.rooms;if(KK.err)return `<div class="pempty"><b>카톡을 보여 줄 수 없어요</b>${esc(KK.err.why)}<br>${KK.err.err==='permission'?'<button data-kk="allow">권한 열기</button>':'<button data-kk="app">카톡 열기</button>'} <button data-kk="again">다시 읽기</button></div>`;
  if(!l)return '<div class="pempty"><b>불러오는 중</b></div>';if(!l.length)return '<div class="pempty"><b>맞는 방이 없어요</b></div>';
  return l.map((r,i)=>`<button class="kkr" data-kkr="${i}"><i class="kkp${KK.faces[r.f]?' kkf-'+r.f:''}" style="background-color:${kkTint(r.n)}" aria-hidden="true">${KK.faces[r.f]?'':esc([...r.n][0]||'')}</i><b>${esc(r.n)}${r.p?`<small>${r.p}</small>`:''}</b><time>${esc(r.t)}</time><span>${esc(r.v.replace(/\s+/g,' '))}</span>${r.u?`<em aria-label="안 읽은 메시지 ${r.u}개">${r.u>999?'999+':r.u}</em>`:'<i></i>'}</button>`).join('')+(!KK.q&&KK.total>l.length?'<button class="kkmore" data-kk="more">방 더 보기</button>':'')}
-function kkTalk(){const l=KK.msgs;if(!l)return '<div class="pempty"><b>방을 여는 중</b></div>';if(!l.length)return '<div class="pempty"><b>보여 줄 메시지가 없어요</b></div>';let w='';
+const kkWait=()=>KK.line.filter(o=>o.s===KK.seq).map(o=>`<div class="kkb me wait"><p>${kkLink(o.t)}</p><small>보내는 중</small></div>`).join('')
+ +KK.hold.filter(o=>o.k===kkRoomKey()).map(o=>`<div class="kkb me held"><p>${kkLink(o.t)}</p><small>${esc(o.why)}<br><button data-kkh="back" data-id="${o.id}">입력칸으로</button> <button data-kkh="drop" data-id="${o.id}">지우기</button></small></div>`).join('');
+function kkTalk(){return kkSaid()+kkWait()}
+function kkSaid(){const l=KK.msgs;if(!l)return '<div class="pempty"><b>방을 여는 중</b></div>';if(!l.length)return '<div class="pempty"><b>보여 줄 메시지가 없어요</b></div>';let w='';
  return l.map((m,i)=>{if(m.k==='day'||m.k==='notice'){w='';return `<div class="kkd">${esc(m.x)}</div>`}
   const head=!m.m&&m.w&&m.w!==w?`<div class="kkw">${esc(m.w)}</div>`:'';w=m.m?'':m.w;const x=l[i+1],show=m.t&&!(x&&x.t===m.t&&x.m===m.m&&x.w===m.w);
   return head+`<div class="kkb${m.m?' me':''}">${m.k==='text'?`<p>${kkLink(m.x)}</p>`:kkMedia(m)}<small>${m.u?`<i aria-label="안 읽은 사람 ${m.u}명">${m.u}</i>`:''}${show?esc(m.t):''}</small></div>`}).join('')}
@@ -1076,10 +1114,25 @@ function drawKakao(){const o=$('pbody'),key=KK.room?'r:'+kkKey(KK.room):'list';
   else{KK.foc=false;const q=$('kkq');q.value=KK.q;let h;q.oninput=()=>{clearTimeout(h);h=setTimeout(()=>{if(!q.isConnected)return;KK.q=q.value.trim();KK.rooms=null;kkAsk();kkDraw()},250)}}}
  kkFill($('kkn'),kkNote());
  if(KK.room){const m=$('kkm'),stay=m.dataset.sig&&m.scrollHeight-m.scrollTop-m.clientHeight>60,at=m.scrollTop;kkFill(m,kkTalk());kkFill($('kkc'),kkChips());m.scrollTop=stay?at:m.scrollHeight;kkState()}else kkFill($('kkl'),kkRows())}
-function kkState(){const t=$('kkt');if(!t)return;t.readOnly=KK.busy;const n=(KK.files[kkRoomKey()]||[]).length,b=$('kkf').querySelector('[type=submit]');b.disabled=KK.busy||!KK.token||!(t.value.trim()||n);b.textContent=KK.busy?'보내는 중':n?`${n}개 보내기`:'보내기';$('kkf').querySelector('.kkadd').disabled=KK.busy}
+function kkState(){const t=$('kkt');if(!t)return;const lock=kkLocked(),n=(KK.files[kkRoomKey()]||[]).length,b=$('kkf').querySelector('[type=submit]');t.readOnly=lock;b.disabled=n?KK.busy||!KK.token:lock||!t.value.trim();b.textContent=lock?'보내는 중':n?`${n}개 보내기`:'보내기';$('kkf').querySelector('.kkadd').disabled=lock}
 /* 고른 파일이 있으면 파일부터 보내고, 다 갔으면 쓴 글을 이어서 보냄 */
-function kkSend(){const t=$('kkt');if(!t||KK.busy||!KK.token)return;const f=KK.files[kkRoomKey()]||[];if(!f.length&&!t.value.trim())return;
- KK.busy=true;KK.note=null;KK.sent=kkRoomKey();KK.out=f.map(x=>x.id);post('kakao',f.length?{op:'sendFiles',token:KK.token,ids:f.map(x=>x.id)}:{op:'send',token:KK.token,t:t.value});kkDraw()}
+function kkSend(){const t=$('kkt');if(!t)return;const f=KK.files[kkRoomKey()]||[];
+ // 글만 보낼 때는 기다리지 않음: 입력칸을 바로 비우고, 대화에 "보내는 중"으로 보인 뒤 차례로 보냄. 방을 여는 중에도 됨.
+ if(!f.length){if(!t.value.trim()||kkLocked())return;KK.line.push({k:kkRoomKey(),s:KK.seq,at:Date.now(),t:t.value});KK.note=null;t.value='';t.oninput();kkPump();kkDraw();$('kkm').scrollTop=$('kkm').scrollHeight;return}
+ if(KK.busy||!KK.token)return;
+ KK.busy=true;KK.note=null;KK.sent=kkRoomKey();KK.out=f.map(x=>x.id);post('kakao',{op:'sendFiles',token:KK.token,ids:f.map(x=>x.id)});kkDraw()}
+/* 파일을 보내는 중. 글은 줄을 서므로 입력칸을 잠그지 않음 */
+const kkLocked=()=>KK.busy&&!KK.line.some(o=>o.go);
+/* 줄 선 글을 하나씩 보냄. 쓸 때 열려 있던 바로 그 방일 때만. 오래 기다린 글은 뒤늦게 나가지 않게 돌려놓음 */
+function kkPump(){if(kkStale())return;const o=KK.line[0];if(!o||KK.busy||!KK.token||o.s!==KK.seq)return;KK.busy=true;o.go=true;KK.sent=o.k;post('kakao',{op:'send',token:KK.token,t:o.t})}
+function kkStale(){const o=KK.line[0];if(!o||o.go||KK.busy||Date.now()-Math.max(o.at,KK.moved)<15000)return false;kkReturn();KK.note='방에 연결되지 않아 보내지 않았어요. 쓴 글은 입력칸에 돌려놨어요.';kkDraw();return true}
+/* 못 보낸 글을 그 방의 입력칸으로 돌려놓고 개수를 돌려줌. 그사이 쓴 글은 뒤에 이어 둠. all 이 아니면 이미 카톡에 넘긴 글은 둠.
+   이름과 인원이 같은 다른 방을 열어 둔 때는 그 방 입력칸에 섞이지 않게 따로 보여 줌 */
+function kkReturn(all){const back=KK.line.filter(o=>all||!o.go);KK.line=KK.line.filter(o=>!back.includes(o));const now=kkRoomKey(),mix=back.filter(o=>o.k===now&&o.s!==KK.seq),mine=back.filter(o=>!mix.includes(o));
+ mix.forEach(o=>kkHold(o.t,'이름이 같은 다른 방에 보내려던 글이에요',o.k));
+ for(const k of new Set(mine.map(o=>o.k))){const t=$('kkt'),here=t&&$('kk').dataset.v===k,was=here?t.value:KK.draft[k]||'',v=[...mine.filter(o=>o.k===k).map(o=>o.t),...(was?[was]:[])].join('\n');KK.draft[k]=v;if(here){t.value=v;t.oninput()}}return back.length}
+/* 바로 다시 보내면 안 되는 글: 대화 끝에 따로 보여 주고, 직접 고르게 함 */
+function kkHold(t,why,k){KK.hold.push({t,why,k,id:KK.hid=(KK.hid||0)+1})}
 /* 막대 단추의 새 카톡 수. 카톡 탭을 보고 있으면 본 것으로 함 */
 function kkNews(n){const u=$('kknew'),b=u.closest('button');if(n&&kkOn()&&document.visibilityState==='visible'){post('kakao',{op:'seen'});n=0}u.hidden=!n;u.textContent=n>99?'99+':n;b.setAttribute('aria-label',n?`카톡, 새 메시지 ${n}개`:'카톡')}
 function kakaoInfo(d){
@@ -1092,13 +1145,15 @@ function kakaoInfo(d){
  // 실제로 보낸 것만 목록에서 뺌. 보내는 사이에 더 고른 파일은 남음.
  if(d.op==='sent'&&d.files&&(!d.err||d.handed)){const f=(KK.files[KK.sent]||[]).filter(x=>!KK.out.includes(x.id));post('kakao',{op:'unpick',ids:KK.out});KK.out=[];if(f.length)KK.files[KK.sent]=f;else delete KK.files[KK.sent];
   if(!d.err){KK.busy=false;kkDraw();const t=$('kkt');if(!f.length&&t&&kkRoomKey()===KK.sent&&d.token===KK.token&&t.value.trim())kkSend();return}}
- if(d.op==='sent'){KK.busy=false;if(!d.err){delete KK.draft[KK.sent];const t=$('kkt');if(t&&$('kk').dataset.v===KK.sent){t.value='';t.oninput()}}else KK.note=(KK.room&&'r:'+kkKey(KK.room)===KK.sent?'':`"${KK.sent.slice(2).split('\n')[0]}" 방: `)+d.why;kkDraw();return}
+ if(d.op==='sent'){KK.busy=false;KK.moved=Date.now();if(!d.err)KK.line=KK.line.filter(o=>!o.go);else{if(d.err==='unsure'){KK.line.filter(o=>o.go).forEach(o=>kkHold(o.t,'보냈는지 확인하지 못했어요',o.k));KK.line=KK.line.filter(o=>!o.go)}kkReturn(true);KK.note=(KK.room&&'r:'+kkKey(KK.room)===KK.sent?'':`"${KK.sent.slice(2).split('\n')[0]}" 방: `)+d.why}kkDraw();kkPump();return}
+ if(d.op==='left'){const k=d.k;kkHold(d.t,'카톡에 쓰던 글인데 돌려놓지 못했어요',k);if(k!==kkRoomKey())KK.note=`"${k.slice(2).split('\n')[0]}" 방에 쓰던 글을 카톡에 돌려놓지 못해 그 방에 남겨 뒀어요.`;kkDraw();return}
  if(d.op==='rooms'){if(d.ask!==KK.ask||KK.room)return;if(d.err)KK.err=d;else{KK.err=null;KK.rooms=d.rooms;KK.total=d.total;kkFaces()}kkDraw();return}
  if(d.op==='faces'){const s=document.createElement('style');s.textContent=Object.entries(d.art).map(([n,u])=>{KK.faces[n]=true;return `.kkr .kkf-${n}{background-image:url(${u})}`}).join('');document.head.append(s);kkDraw();return}
- if(d.op==='open'){if(d.ask!==KK.ask)return;if(KK.msgs&&KK.room){if(++KK.tries>=3)KK.note='방을 새로 읽지 못하고 있어요. '+d.why;kkDraw();return}KK.room=null;KK.token=0;KK.note=d.why;kkAsk();kkDraw();return}
+ if(d.op==='open'){if(d.ask!==KK.ask)return;if(KK.msgs&&KK.room){if(++KK.tries>=3){KK.note='방을 새로 읽지 못하고 있어요. '+d.why;kkReturn()}kkDraw();return}kkReturn();KK.room=null;KK.token=0;KK.note=d.why;kkAsk();kkDraw();return}
  if(d.op==='tick'){if(d.err==='gone'){if(KK.room&&d.token===KK.token&&!KK.busy){KK.token=0;if(kkOn()&&document.visibilityState==='visible')kkAgain()}return}if(d.token===KK.token&&!KK.busy){KK.token=0;KK.last=Date.now()-5000;kkState()}return}
- if(d.op==='room'){if(!KK.room||(d.ask?d.ask!==KK.ask:d.token!==KK.token))return;KK.token=d.token;KK.msgs=d.msgs;KK.tries=0;kkDraw()}}
-$('pane').addEventListener('click',e=>{const u=e.target.closest('[data-kkurl]');if(u){post('link',{url:u.dataset.kkurl});return}
+ if(d.op==='room'){if(!KK.room||(d.ask?d.ask!==KK.ask:d.token!==KK.token))return;KK.token=d.token;KK.msgs=d.msgs;KK.tries=0;kkPump();kkDraw()}}
+$('pane').addEventListener('click',e=>{const h=e.target.closest('[data-kkh]');if(h){const o=KK.hold.find(x=>x.id===+h.dataset.id),t=$('kkt');if(o){KK.hold=KK.hold.filter(x=>x!==o);if(h.dataset.kkh==='back'&&t){t.value=t.value?t.value+'\n'+o.t:o.t;t.oninput();t.focus()}kkDraw()}return}
+ const u=e.target.closest('[data-kkurl]');if(u){post('link',{url:u.dataset.kkurl});return}
  const r=e.target.closest('[data-kkr]');if(r){const i=+r.dataset.kkr;KK.grab=true;kkOpen(Object.assign({i},KK.rooms[i]));return}
  const x=e.target.closest('[data-kkx]');if(x){const k=kkRoomKey();KK.files[k]=(KK.files[k]||[]).filter(f=>f.id!==+x.dataset.kkx);post('kakao',{op:'unpick',ids:[+x.dataset.kkx]});kkDraw();return}
  const y=e.target.closest('[data-kkm]');if(y){const o=y.dataset;if(o.kkm==='save'){if(KK.wait||!KK.token||KK.busy)return;KK.wait=o.id;KK.note=null;post('kakao',{op:'save',id:o.id,token:KK.token});kkDraw()}else post('kakao',{op:o.kkm,id:o.id,at:+o.at});return}
@@ -1107,8 +1162,8 @@ $('pane').addEventListener('click',e=>{const u=e.target.closest('[data-kkurl]');
  if(w==='app'&&KK.room&&KK.token){post('kakao',{op:'show',token:KK.token});return}
  if(w==='back')kkBack();else if(w==='more'){KK.n+=80;kkAsk()}else if(w==='again'){KK.err=null;KK.rooms=null;kkAsk();kkDraw()}else if(w==='hush'){KK.note=null;kkDraw()}else post('kakao',{op:w,room:kkRoomKey()})});
 /* 보고 있을 때만 새로 읽음: 방은 3초, 목록은 6초쯤마다. 다른 탭으로 가면 방을 닫고, 돌아오면 다시 엶 */
-function kkTick(){if(kkOn()&&document.visibilityState==='visible'){if(KK.room){if(KK.token&&!KK.busy)post('kakao',{op:'tick',token:KK.token});else if(!KK.token&&KK.msgs&&Date.now()-KK.last>8000)kkAgain()}else if(!KK.q&&Date.now()-KK.last>(KK.err?8000:4000))kkAsk(true)}
- else if(KK.token&&!KK.busy){KK.token=0;post('kakao',{op:'leave'})}}
+function kkTick(){kkStale();if(kkOn()&&document.visibilityState==='visible'){if(KK.room){if(KK.token&&!KK.busy)post('kakao',{op:'tick',token:KK.token});else if(!KK.token&&KK.msgs&&Date.now()-KK.last>8000)kkAgain()}else if(!KK.q&&Date.now()-KK.last>(KK.err?8000:4000))kkAsk(true)}
+ else{const n=kkReturn();if(n){KK.note='다른 화면으로 가서 보내지 않은 글을 입력칸에 돌려놨어요.';kkDraw()}if(KK.token&&!KK.busy){KK.token=0;post('kakao',{op:'leave'})}}}
 setInterval(kkTick,3000);
 """#
 
@@ -1118,6 +1173,7 @@ func kakaoSelfTest() -> Bool {
     let preview = KakaoPiece(role: "AXScrollArea", children: [area("곧 가요", 0)])
     let row = kakaoRoom([word("모임 3", 73), word("12명", 175, id: "Count Label"), word("오후 10:11, 새 메시지", 245), preview, word("안읽음 128", 270)])
     let plain = kakaoRoom([word("하늘", 73), word("어제", 245), preview])
+    guard kakaoCanSetAside("쓰던 글\n"), !kakaoCanSetAside("이모티콘 \u{FFFC}"), !kakaoCanSetAside("@하늘 안녕") else { return false }
     guard row == KakaoRoom(name: "모임 3", people: 12, time: "오후 10:11", preview: "곧 가요", unread: 128),
           plain == KakaoRoom(name: "하늘", people: 0, time: "어제", preview: "곧 가요", unread: 0), kakaoRoom([word("하늘", 73)]) == nil else { return false }
     var who = ""
