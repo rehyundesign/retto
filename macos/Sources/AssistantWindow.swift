@@ -6771,6 +6771,8 @@ extension AssistantWindow {
         let tabCount = js("R.where().tabs.length")
         _ = js("(document.querySelector('.lpdoor').click(),1)"); wait(2, until: { tasksOpen && browser.host.isHidden })
         check("모아보기가 웹 화면과 입력칸을 덮음", tasksOpen && browser.host.isHidden && dock.isHidden)
+        see("종료됨은 접혀 있음", "document.querySelectorAll('.lproom .song').length", String(tasks.filter { !taskShelf.canSweep($0) }.count))
+        _ = js("(document.querySelector('[data-ended]').click(),1)")
         see("작업마다 한 줄", "document.querySelectorAll('.lproom .song').length", String(tasks.count))
         _ = js("(document.querySelector('.lpapps [data-app=Orca]').click(),1)")
         see("앱으로 골라 보기", "document.querySelectorAll('.lproom .song').length", String(tasks.filter { $0.app == "Orca" }.count))
@@ -6781,7 +6783,7 @@ extension AssistantWindow {
         let quiet = tasks.filter { taskShelf.canSweep($0) }, asked = tasks.first { $0.asks }
         check("정리할 예시가 있음", quiet.count == 3 && asked != nil)
         _ = js("(document.querySelector('.lproom [data-pinj=\"\(quiet[0].id)\"]').click(),1)")
-        see("고정하면 정리에서 빠짐", "(document.querySelector('[data-sweep]')||{}).textContent", "3일 넘게 조용한 작업 2개 정리")
+        see("고정하면 종료됨에서 빠짐", "document.querySelector('[data-ended]').parentNode.textContent", "종료됨2접기모두 정리함으로")
         _ = js("(document.querySelector('[data-sweep]').click(),1)")
         see("한 번에 정리", "document.querySelectorAll('.lproom .song').length+' '+document.querySelector('[data-openbox]').textContent", "\(tasks.count - 2) 정리함 2")
         check("답을 기다렸던 것과 고정은 남음", js("!!document.querySelector('[data-job=\"\(asked?.id ?? "")\"]')&&!!document.querySelector('[data-job=\"\(quiet[0].id)\"]')") == "true")
