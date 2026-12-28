@@ -226,6 +226,16 @@ final class AssistantToyButton: NSButton {
         } else if !label.isEmpty {
             let attributes: [NSAttributedString.Key: Any] = [.font: labelFont, .foregroundColor: assistantInk]
             let size = (label as NSString).size(withAttributes: attributes)
+            // 좁은 창에서 단추가 줄면 이름 끝을 … 로 줄임.
+            let room = bounds.width - az(16)
+            if size.width > room {
+                let style = NSMutableParagraphStyle()
+                style.lineBreakMode = .byTruncatingTail
+                (label as NSString).draw(with: NSRect(x: az(8), y: body.midY - size.height / 2, width: room, height: size.height),
+                                         options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine],
+                                         attributes: attributes.merging([.paragraphStyle: style]) { $1 })
+                return
+            }
             (label as NSString).draw(at: NSPoint(x: body.midX - size.width / 2, y: body.midY - size.height / 2),
                                      withAttributes: attributes)
         }
@@ -1398,6 +1408,8 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         attachButton.setAccessibilityLabel("파일 첨부")
         attachButton.toolTip = "파일, 그림 첨부. 끌어다 놓거나 붙여넣어도 돼요."
         modelButton.isPill = true
+        // 모델 이름이 길고 창이 좁으면 입력칸을 밀어내지 않고 단추가 줄어듦.
+        modelButton.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         modelButton.faceHeight = 22
         modelButton.labelFont = roundedFont(11, weight: .semibold)
         modelButton.depth = 2
