@@ -23,6 +23,15 @@ let kakaoLookCSS = #"""
 .kkr b small:after{content:"명"}
 .kkr span{grid-column:2/4;width:0;min-width:100%;font-size:14px;color:#69543F}.kkr span:before,.kkb:before{content:"└ ";color:#8A7A66}
 .kkr em{grid-column:2/4;justify-self:start;padding:0 0 0 2ch;border-radius:0;background:none;color:#3F6B22;font-size:13px;text-align:left}.kkr em:before{content:"+ 새 글 "}.kkr em:after{content:"개"}
+/* 입력칸: "보내기 ❯" 가 곧 보내기 단추. 보내는 중, 파일 개수도 그 자리에 나옴 */
+.kkf{flex-wrap:wrap;align-items:flex-start;gap:0 8px;padding:6px 16px 12px}.kkf:focus-within{background:#F1EFD8}
+.kkf [type=submit]{order:-1;padding:0;border-radius:6px;background:none;color:#3F6B22}.kkf [type=submit]:after{content:" ❯"}.kkf [type=submit]:disabled{opacity:1;color:#75604B}.kkf [type=submit]:not(:disabled):hover{text-decoration:underline;text-underline-offset:4px}
+.kkf textarea,.kkf textarea:focus{padding:10px 0;border:0;border-radius:0;outline:0;background:none;caret-color:#5F8A3A}
+.kkf .kkadd{order:1;width:32px;background:none;color:#3F6B22}.kkf .kkadd:hover{background:#E6EDCF}
+.kkf:after{content:"Enter 보내기   ⇧Enter 줄바꿈";order:2;flex-basis:100%;white-space:pre;font-size:12.5px;color:#75604B}
+/* 목록으로: 글자 대신 < 아이콘. 이름 "목록"은 화면 읽기용으로 남음 */
+.kkh [data-kk=back]{display:grid;place-items:center;align-content:center;width:32px;padding:0;background:none;font-size:0;color:#3F6B22}.kkh [data-kk=back]:hover{background:#E6EDCF}
+.kkh [data-kk=back]:before{content:"";width:9px;height:9px;margin-left:4px;border-left:2.2px solid;border-bottom:2.2px solid;border-radius:1px;transform:rotate(45deg)}
 .kkm{gap:5px;padding:14px 16px;background:#FBF6E9}
 .kkd{align-self:stretch;margin:12px 0 4px;text-align:left;color:#75604B}.kkd:before{content:"# "}
 .kkw{margin:9px 0 0;font-size:14px;font-weight:700;color:#3F6B22}
