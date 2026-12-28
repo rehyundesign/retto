@@ -412,6 +412,30 @@ final class KakaoFake: KakaoSource {
 
 // MARK: 화면과 잇기
 
+/// 방마다 주민 얼굴 하나. 카톡은 프로필 사진을 넘겨주지 않아 대신 씀. 작업 모아보기와 같은 그림 폴더를 읽음.
+/// 방 이름으로 계산해서, 저장하지 않아도 같은 방은 늘 같은 얼굴이 나옴. 방이 많으면 얼굴이 겹칠 수 있음.
+struct KakaoFaces {
+    let folder: URL
+    let names: [String]
+    init(folder: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Retto/task-faces")) {
+        self.folder = folder
+        // dj-kk 는 작업 모아보기 문에 쓰는 얼굴이라 뺌.
+        names = ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [])
+            .filter { $0.range(of: "^[a-z0-9-]+\\.svg$", options: .regularExpression) != nil && $0 != "dj-kk.svg" }
+            .map { String($0.dropLast(4)) }.sorted()
+    }
+    func pick(_ room: String) -> String {
+        assistantAssignFaces([room], names: names, previous: [:])[room] ?? ""
+    }
+    func art(_ wanted: [String]) -> [String: String] {
+        var out: [String: String] = [:]
+        for name in Set(wanted) where names.contains(name) {
+            if let data = try? Data(contentsOf: folder.appendingPathComponent(name + ".svg")) { out[name] = "data:image/svg+xml;base64," + data.base64EncodedString() }
+        }
+        return out
+    }
+}
+
 /// 화면이 보낸 일을 뒤쪽 큐에서 차례로 하고 결과를 돌려줌. 방마다 표(token)를 붙여, 옛 화면의 보내기가 새 방으로 가지 않게 함.
 final class KakaoDesk {
     private let queue = DispatchQueue(label: "com.luxia.retto.kakao", qos: .userInitiated)
@@ -420,6 +444,7 @@ final class KakaoDesk {
     private var token = 0
     private var beat = Date()
     private var busyPoll = false
+    private lazy var faces = KakaoFaces()
 
     init(source: KakaoSource, reply: @escaping ([String: Any]) -> Void) { self.source = source; self.reply = reply }
 
@@ -441,8 +466,9 @@ final class KakaoDesk {
                 let query = String((message["q"] as? String ?? "").prefix(80)), ask = message["ask"] as? Int ?? 0, auto = message["auto"] as? Bool ?? false
                 do {
                     let got = try source.rooms(limit: min(600, max(20, message["n"] as? Int ?? 40)), query: query, auto: auto)
-                    say(["op": "rooms", "ask": ask, "rooms": got.rooms.map(\.json), "total": got.total])
+                    say(["op": "rooms", "ask": ask, "rooms": got.rooms.map { $0.json.merging(["f": faces.pick($0.name)]) { $1 } }, "total": got.total])
                 } catch { if (error as? KakaoProblem) != .elsewhere { fail("rooms", error, ["ask": ask]) } }
+            case "faces": say(["op": "faces", "art": faces.art(message["names"] as? [String] ?? [])])
             case "open":
                 guard let name = message["n"] as? String, !name.isEmpty else { return }
                 token += 1
@@ -504,9 +530,10 @@ let kakaoCSS = #"""
 .kkh input{flex:1;min-width:0;height:34px;padding:0 12px;border:1.5px solid #E3D8BC;border-radius:11px;background:#fff;font:inherit;color:#4A3827}.kkh input:focus,.kkf textarea:focus{outline:2px solid #8FB573;border-color:transparent}
 .kkh button,.kkn button,.kkmore{flex:none;min-height:32px;padding:0 12px;border-radius:10px;background:#F3E4BF;font-size:14px;font-weight:600;color:#4A3827}.kkh button:hover,.kkn button:hover,.kkmore:hover{background:#EBD8A8}
 .kkl{flex:1;min-height:0;overflow:auto;padding:6px 8px 14px}
-.kkr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;width:100%;padding:9px 10px;border-radius:12px;text-align:left}.kkr:hover,.kkr:focus-visible{background:#F5EEDC}
+.kkr{display:grid;grid-template-columns:44px minmax(0,1fr) auto;align-items:center;gap:2px 10px;width:100%;padding:9px 10px;border-radius:12px;text-align:left}.kkr:hover,.kkr:focus-visible{background:#F5EEDC}
 .kkr b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}.kkr b small{margin-left:5px;color:#75604B;font-weight:400}.kkr time{color:#75604B;font-size:13px;text-align:right}
 .kkr span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#75604B;font-size:14px}.kkr em{justify-self:end;min-width:20px;padding:1px 6px;border-radius:10px;background:#B2452F;color:#fff;font-style:normal;font-size:12.5px;font-weight:700;text-align:center}
+.kkr .kkp{grid-row:1/3;display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:center/84% no-repeat #F3E4BF;font-style:normal;font-weight:700;color:#75604B}
 .kkmore{display:block;margin:10px auto}
 .kkm{flex:1;min-height:0;overflow:auto;padding:12px 16px;background:#E7F3F9;display:flex;flex-direction:column;gap:4px}.kkm>:first-child{margin-top:auto}
 .kkd{align-self:center;margin:12px 0 6px;color:#4F6570;font-size:13px;text-align:center}
@@ -521,8 +548,11 @@ let kakaoCSS = #"""
 
 let kakaoJS = #"""
 /* ===== 카톡: 이 맥의 카카오톡 앱을 앱 쪽(KakaoBridge)이 읽고 보냄. 내용은 레토에게 보내지 않음 ===== */
-const KK={rooms:null,total:0,n:40,q:'',ask:0,room:null,token:0,msgs:null,draft:{},busy:false,note:null,err:null,last:0};
+const KK={rooms:null,total:0,n:40,q:'',ask:0,room:null,token:0,msgs:null,draft:{},busy:false,note:null,err:null,last:0,faces:{}};
 const kkOn=()=>paneOf().on==='retto:kakao'&&!$('pane').hidden&&!!$('kk');
+const kkTint=n=>['#F8E2A0','#CFE3D2','#CFE6EE','#F6D5C6','#E4D8F0','#DDE8B8'][[...n].reduce((a,c)=>(a*31+c.codePointAt(0))>>>0,7)%6];
+/* 얼굴 그림은 한 번만 받아 스타일로 넣어 둠. 없으면 방 이름 첫 글자 */
+function kkFaces(){const w=[...new Set((KK.rooms||[]).map(r=>r.f).filter(f=>f&&!(f in KK.faces)))];if(w.length){w.forEach(f=>KK.faces[f]=false);post('kakao',{op:'faces',names:w})}}
 const kkKey=r=>r.n+'\n'+r.p;
 function kkAsk(auto){KK.last=Date.now();post('kakao',{op:'rooms',n:KK.n,q:KK.q,ask:++KK.ask,auto:!!auto})}
 function kkOpened(){KK.err=null;if(!KK.room)kkAsk();else if(!KK.token)kkOpen(KK.room)}
@@ -533,7 +563,7 @@ const kkNote=()=>KK.note?`<div class="kkn" role="alert"><span>${esc(KK.note)}</s
 const kkLink=s=>esc(s).replace(/https?:\/\/[^\s<]+/g,u=>`<a data-kkurl="${u}">${u}</a>`);
 function kkRows(){const l=KK.rooms;if(KK.err)return `<div class="pempty"><b>카톡을 보여 줄 수 없어요</b>${esc(KK.err.why)}<br>${KK.err.err==='permission'?'<button data-kk="allow">권한 열기</button>':'<button data-kk="app">카톡 열기</button>'} <button data-kk="again">다시 읽기</button></div>`;
  if(!l)return '<div class="pempty"><b>불러오는 중</b></div>';if(!l.length)return '<div class="pempty"><b>맞는 방이 없어요</b></div>';
- return l.map((r,i)=>`<button class="kkr" data-kkr="${i}"><b>${esc(r.n)}${r.p?`<small>${r.p}</small>`:''}</b><time>${esc(r.t)}</time><span>${esc(r.v.replace(/\s+/g,' '))}</span>${r.u?`<em aria-label="안 읽은 메시지 ${r.u}개">${r.u>999?'999+':r.u}</em>`:'<i></i>'}</button>`).join('')+(!KK.q&&KK.total>l.length?'<button class="kkmore" data-kk="more">방 더 보기</button>':'')}
+ return l.map((r,i)=>`<button class="kkr" data-kkr="${i}"><i class="kkp${KK.faces[r.f]?' kkf-'+r.f:''}" style="background-color:${kkTint(r.n)}" aria-hidden="true">${KK.faces[r.f]?'':esc([...r.n][0]||'')}</i><b>${esc(r.n)}${r.p?`<small>${r.p}</small>`:''}</b><time>${esc(r.t)}</time><span>${esc(r.v.replace(/\s+/g,' '))}</span>${r.u?`<em aria-label="안 읽은 메시지 ${r.u}개">${r.u>999?'999+':r.u}</em>`:'<i></i>'}</button>`).join('')+(!KK.q&&KK.total>l.length?'<button class="kkmore" data-kk="more">방 더 보기</button>':'')}
 function kkTalk(){const l=KK.msgs;if(!l)return '<div class="pempty"><b>방을 여는 중</b></div>';if(!l.length)return '<div class="pempty"><b>보여 줄 메시지가 없어요</b></div>';let w='';
  return l.map((m,i)=>{if(m.k==='day'||m.k==='notice'){w='';return `<div class="kkd">${esc(m.x)}</div>`}
   const head=!m.m&&m.w&&m.w!==w?`<div class="kkw">${esc(m.w)}</div>`:'';w=m.m?'':m.w;const x=l[i+1],show=m.t&&!(x&&x.t===m.t&&x.m===m.m&&x.w===m.w);
@@ -556,7 +586,8 @@ function kkState(){const t=$('kkt');if(!t)return;t.readOnly=KK.busy;const b=$('k
 function kkSend(){const t=$('kkt');if(!t||KK.busy||!KK.token||!t.value.trim())return;KK.busy=true;KK.note=null;KK.sent='r:'+kkKey(KK.room);post('kakao',{op:'send',token:KK.token,t:t.value});kkDraw()}
 function kakaoInfo(d){
  if(d.op==='sent'){KK.busy=false;if(!d.err){delete KK.draft[KK.sent];const t=$('kkt');if(t&&$('kk').dataset.v===KK.sent){t.value='';t.oninput()}}else KK.note=(KK.room&&'r:'+kkKey(KK.room)===KK.sent?'':`"${KK.sent.slice(2).split('\n')[0]}" 방: `)+d.why;kkDraw();return}
- if(d.op==='rooms'){if(d.ask!==KK.ask||KK.room)return;if(d.err)KK.err=d;else{KK.err=null;KK.rooms=d.rooms;KK.total=d.total}kkDraw();return}
+ if(d.op==='rooms'){if(d.ask!==KK.ask||KK.room)return;if(d.err)KK.err=d;else{KK.err=null;KK.rooms=d.rooms;KK.total=d.total;kkFaces()}kkDraw();return}
+ if(d.op==='faces'){const s=document.createElement('style');s.textContent=Object.entries(d.art).map(([n,u])=>{KK.faces[n]=true;return `.kkr .kkf-${n}{background-image:url(${u})}`}).join('');document.head.append(s);kkDraw();return}
  if(d.op==='open'){if(d.ask!==KK.ask)return;KK.room=null;KK.token=0;KK.note=d.why;kkAsk();kkDraw();return}
  if(d.op==='tick'){if(d.err==='gone'){if(KK.room&&d.token===KK.token&&!KK.busy){KK.token=0;if(kkOn()&&document.visibilityState==='visible')kkOpen(KK.room)}return}if(d.token===KK.token&&!KK.busy){KK.token=0;KK.note=d.why;kkState();kkDraw()}return}
  if(d.op==='room'){if(!KK.room||(d.ask?d.ask!==KK.ask:d.token!==KK.token))return;KK.token=d.token;KK.msgs=d.msgs;kkDraw()}}
@@ -587,6 +618,13 @@ func kakaoSelfTest() -> Bool {
         [KakaoPiece(role: "AXImage", left: 55)],
         [word("하늘님이 들어왔습니다.", 120)], []]
     let got = rows.map { kakaoMessage($0, who: &who) }
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("retto-kakao-faces-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: folder) }
+    try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    for name in ["a.svg", "b-1.svg", "dj-kk.svg", "나쁜 이름.svg", "c.txt"] { try? Data("<svg/>".utf8).write(to: folder.appendingPathComponent(name)) }
+    let faces = KakaoFaces(folder: folder)
+    guard faces.names == ["a", "b-1"], faces.pick("하늘") == KakaoFaces(folder: folder).pick("하늘"), faces.names.contains(faces.pick("하늘")),
+          faces.art(["a", "../a", "없음"]).keys.sorted() == ["a"], KakaoFaces(folder: folder.appendingPathComponent("x")).pick("하늘") == "" else { return false }
     return got == [KakaoMessage(kind: .day, text: "2026년 12월 28일 월요일"),
                    KakaoMessage(kind: .text, who: "바다 2", text: "안녕"),
                    KakaoMessage(kind: .text, who: "바다 2", text: "또 왔어요", time: "오후 1:05", unread: 3),
