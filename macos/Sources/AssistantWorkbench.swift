@@ -13,7 +13,7 @@ let assistantWorkbenchCSS = #"""
 .win .main{margin-right:54px}.win.paned:not(.pover) .main{margin-right:calc(var(--pw) + 54px)}.win .pane{right:54px}
 .rail{position:fixed;top:0;right:0;bottom:0;width:54px;z-index:24;display:flex;flex-direction:column;align-items:center;gap:7px;padding:40px 0 14px;background:#F1EBD9;border-left:1.5px solid #E3D8BC;color:#69543F}
 .rail button{position:relative;display:grid;place-items:center;width:40px;height:40px;border-radius:13px}.rail button:hover{background:#E4DAC0}.rail button.on{background:#FFFDF6;box-shadow:0 2px 0 #DDCFAE;color:#2F4A1C}.rail svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
-.rail u{position:absolute;top:-3px;right:-4px;min-width:18px;height:18px;padding:0 4px;border-radius:9px;background:#B9532F;color:#fff;font:700 11.5px/18px ui-rounded,sans-serif;text-align:center;text-decoration:none}.rail u[hidden]{display:none}
+.rail u{position:absolute;top:-3px;right:-4px;min-width:18px;height:18px;padding:0 4px;border-radius:9px;background:#A5C77F;color:#263D15;font:700 11.5px/18px ui-rounded,sans-serif;text-align:center;text-decoration:none}.rail u[hidden]{display:none}
 /* 좁은 창: 도구를 문서 위에 겹침 */
 .pgrid.over{position:relative}.pgrid.over .pside{grid-area:1/1/2/3;position:absolute;z-index:6;top:0;right:0;bottom:0;width:min(290px,calc(100% - 44px));box-shadow:-10px 0 26px rgba(110,80,40,.2)}.pgrid.over .pgrip{display:none}
 /* 왼쪽 위: 팻말, 여닫기, 새 대화와 찾기 */

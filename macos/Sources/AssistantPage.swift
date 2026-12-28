@@ -693,6 +693,7 @@ a.flink{color:inherit;text-decoration:underline;text-decoration-color:#B9A27C;te
 \#(assistantWorkbenchCSS)
 \#(assistantExtrasCSS)
 \#(kakaoCSS)
+\#(kakaoLookCSS)
 </style>
 <style>
 \#(assistantTasksStyle())
@@ -1124,6 +1125,7 @@ function drawPane(){const q=paneOf(),k=q.on,p=$('pmain');if(FB.scope==='pane'){F
 \#(assistantWorkbenchJS)
 \#(assistantExtrasJS)
 \#(kakaoJS)
+\#(kakaoLookJS)
 bindSplit();
 /* 도구 탭. 상태는 대화마다(pk) 따로. 앱은 같은 열쇠(k)로 답함 */
 const TERM={},GIT={},FIND={};let FILEL={k:null,items:[],at:0};

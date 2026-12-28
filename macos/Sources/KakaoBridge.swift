@@ -682,7 +682,14 @@ final class KakaoFake: KakaoSource {
         sentFiles = files.map(\.lastPathComponent)
         for file in files { log.append(KakaoMessage(kind: UTType(filenameExtension: file.pathExtension)?.conforms(to: .image) == true ? .image : .file, mine: true, text: file.lastPathComponent, time: "오후 2:21")) }
     }
-    func save(_ id: String) throws -> KakaoSaving { try check(); saved = id; return saving }
+    func save(_ id: String) throws -> KakaoSaving {
+        try check()
+        saved = id
+        // 미리보기가 다운로드 폴더에 있던 진짜 사진을 받은 것으로 보여 주지 않게 함.
+        var work = saving
+        work.before = Set((try? FileManager.default.contentsOfDirectory(atPath: kakaoDownloads().path)) ?? [])
+        return work
+    }
     func show() { shown = true }
     func leave() { opened = nil }
     var sentFiles: [String] = [], saved = "", shown = false
@@ -1004,7 +1011,7 @@ let kakaoCSS = #"""
 .kkl{flex:1;min-height:0;overflow:auto;padding:6px 8px 14px}
 .kkr{display:grid;grid-template-columns:44px minmax(0,1fr) auto;align-items:center;gap:2px 10px;width:100%;padding:9px 10px;border-radius:12px;text-align:left}.kkr:hover,.kkr:focus-visible{background:#F5EEDC}
 .kkr b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}.kkr b small{margin-left:5px;color:#75604B;font-weight:400}.kkr time{color:#75604B;font-size:13px;text-align:right}
-.kkr span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#75604B;font-size:14px}.kkr em{justify-self:end;min-width:20px;padding:1px 6px;border-radius:10px;background:#B2452F;color:#fff;font-style:normal;font-size:12.5px;font-weight:700;text-align:center}
+.kkr span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#75604B;font-size:14px}.kkr em{justify-self:end;min-width:20px;padding:1px 6px;border-radius:10px;background:#A5C77F;color:#263D15;font-style:normal;font-size:12.5px;font-weight:700;text-align:center}
 .kkr .kkp{grid-row:1/3;display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:center/84% no-repeat #F3E4BF;font-style:normal;font-weight:700;color:#75604B}
 .kkmore{display:block;margin:10px auto}
 .kkm{flex:1;min-height:0;overflow:auto;padding:12px 16px;background:#E7F3F9;display:flex;flex-direction:column;gap:4px}.kkm>:first-child{margin-top:auto}
@@ -1054,18 +1061,19 @@ function kkTalk(){const l=KK.msgs;if(!l)return '<div class="pempty"><b>방을 �
  return l.map((m,i)=>{if(m.k==='day'||m.k==='notice'){w='';return `<div class="kkd">${esc(m.x)}</div>`}
   const head=!m.m&&m.w&&m.w!==w?`<div class="kkw">${esc(m.w)}</div>`:'';w=m.m?'':m.w;const x=l[i+1],show=m.t&&!(x&&x.t===m.t&&x.m===m.m&&x.w===m.w);
   return head+`<div class="kkb${m.m?' me':''}">${m.k==='text'?`<p>${kkLink(m.x)}</p>`:kkMedia(m)}<small>${m.u?`<i aria-label="안 읽은 사람 ${m.u}명">${m.u}</i>`:''}${show?esc(m.t):''}</small></div>`}).join('')}
-function kkFill(el,html){if(el&&el.dataset.sig!==html){el.dataset.sig=html;el.innerHTML=html}}
+/* 목록이 새로 그려져도 고르던 방에 커서를 둠. 순서가 바뀌면 그 방을 따라감. 이름이 같은 방이 있어 하나로 못 정하거나 방이 빠졌으면 아무 방도 고르지 않음 */
+function kkFill(el,html){if(el&&el.dataset.sig!==html){const a=document.activeElement,on=el.contains(a)&&a.dataset.kkr!=null;el.dataset.sig=html;el.innerHTML=html;if(on){const b=el.querySelector(`[data-kkr="${kkFind(KK.cur)}"]`)||el;b.focus({preventScroll:true})}}}
 function drawKakao(){const o=$('pbody'),key=KK.room?'r:'+kkKey(KK.room):'list';
  if(!$('kk')||$('kk').dataset.v!==key){
   o.innerHTML=KK.room?`<div class="kk" id="kk"><header class="kkh"><button data-kk="back">목록</button><b>${esc(KK.room.n)} ${KK.room.p?`<small>${KK.room.p}명</small>`:''}</b><button data-kk="app">카톡에서 열기</button></header><div class="kkm" id="kkm" role="log" aria-label="카톡 대화"></div><div id="kkn"></div><div id="kkc"></div><form class="kkf" id="kkf"><button type="button" class="kkadd" data-kk="pick" aria-label="사진이나 파일 고르기" title="사진이나 파일 고르기">+</button><textarea id="kkt" aria-label="${esc(KK.room.n)}에 보낼 카톡" placeholder="카톡 보내기"></textarea><button type="submit">보내기</button></form></div>`
-   :`<div class="kk" id="kk"><header class="kkh"><input id="kkq" type="search" aria-label="카톡 방 찾기" placeholder="방 이름으로 찾기"></header><div id="kkn"></div><div class="kkl" id="kkl"></div></div>`;
+   :`<div class="kk" id="kk"><header class="kkh"><input id="kkq" type="search" aria-label="카톡 방 찾기" placeholder="방 이름으로 찾기"></header><div id="kkn"></div><div class="kkl" id="kkl" tabindex="-1"></div></div>`;
   $('kk').dataset.v=key;
   if(KK.room){const t=$('kkt'),k=key;t.value=KK.draft[k]||'';const fit=()=>{t.style.height='42px';t.style.height=Math.min(140,t.scrollHeight+3)+'px'};fit();
    t.oninput=()=>{KK.draft[k]=t.value;fit();kkState()};t.onpaste=e=>{if([...(e.clipboardData||{types:[]}).types].includes('Files')){e.preventDefault();if(!KK.busy)post('kakao',{op:'paste',room:kkRoomKey()})}};t.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&e.keyCode!==229){e.preventDefault();kkSend()}};
    $('kkf').onsubmit=e=>{e.preventDefault();kkSend()};t.onfocus=()=>{KK.foc=true};t.onblur=()=>{KK.foc=false};
    // 커서는 방을 직접 눌러 열었거나, 여기 쓰던 중에 화면이 다시 그려졌을 때만 옮김.
    if(KK.grab||(KK.foc&&document.activeElement===document.body))t.focus();KK.grab=false}
-  else{KK.foc=false;const q=$('kkq');q.value=KK.q;let h;q.oninput=()=>{clearTimeout(h);h=setTimeout(()=>{KK.q=q.value.trim();KK.rooms=null;kkAsk();kkDraw()},250)}}}
+  else{KK.foc=false;const q=$('kkq');q.value=KK.q;let h;q.oninput=()=>{clearTimeout(h);h=setTimeout(()=>{if(!q.isConnected)return;KK.q=q.value.trim();KK.rooms=null;kkAsk();kkDraw()},250)}}}
  kkFill($('kkn'),kkNote());
  if(KK.room){const m=$('kkm'),stay=m.dataset.sig&&m.scrollHeight-m.scrollTop-m.clientHeight>60,at=m.scrollTop;kkFill(m,kkTalk());kkFill($('kkc'),kkChips());m.scrollTop=stay?at:m.scrollHeight;kkState()}else kkFill($('kkl'),kkRows())}
 function kkState(){const t=$('kkt');if(!t)return;t.readOnly=KK.busy;const n=(KK.files[kkRoomKey()]||[]).length,b=$('kkf').querySelector('[type=submit]');b.disabled=KK.busy||!KK.token||!(t.value.trim()||n);b.textContent=KK.busy?'보내는 중':n?`${n}개 보내기`:'보내기';$('kkf').querySelector('.kkadd').disabled=KK.busy}

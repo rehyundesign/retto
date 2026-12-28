@@ -1,0 +1,55 @@
+import Foundation
+
+// 카톡 탭의 겉모양: 밝은 터미널에 주민이 말한 줄이 "└" 아래로 붙음. 색과 글씨체는 레토 터미널(TCOL)과 같음.
+// 읽고 보내는 일은 KakaoBridge 가 함. 여기는 kakaoCSS 뒤에 붙어 모양만 덮어씀.
+let kakaoLookCSS = #"""
+/* 카톡: 밝은 터미널 */
+.kk{background:#FBF6E9;color:#3F2E1F;font-family:ui-monospace,SFMono-Regular,Menlo,"Apple SD Gothic Neo",monospace;font-size:14.5px}
+.kk button,.kk input,.kk textarea{font-family:inherit}
+.kk[data-v=list]:before{content:"~/마을 $ 쪽지 보기";flex:none;padding:14px 16px 6px;font-weight:600;color:#3F6B22}
+.kk[data-v=list] .kkl{order:1}
+.kk[data-v=list] .kkh{order:2;flex-wrap:wrap;gap:2px 8px;padding:10px 16px 12px;border-bottom:0;border-top:1.5px dashed #D9CBA6}
+.kk[data-v=list] .kkh:focus-within{background:#F1EFD8}
+.kk[data-v=list] .kkh:before{content:"찾기 ❯";font-weight:700;color:#3F6B22}
+.kk[data-v=list] .kkh:after{content:"↑↓ 고르기   Enter 열기";flex-basis:100%;white-space:pre;font-size:12.5px;color:#75604B}
+.kk[data-v=list] .kkh input,.kk[data-v=list] .kkh input:focus{height:28px;padding:0;border:0;border-radius:0;outline:0;background:none;caret-color:#5F8A3A;-webkit-appearance:none}
+.kkl{padding:4px 8px 14px}
+.kkr{position:relative;grid-template-columns:42px minmax(0,max-content) minmax(max-content,1fr);gap:3px 10px;align-items:baseline;padding:9px 10px 9px 28px;border-radius:9px}
+.kkr:hover{background:#F3EDD9}.kkr:focus,.kkr:focus-visible,.kk:has(#kkq:focus) .kkr:first-child{background:#E6EDCF;outline:0}
+.kkr:focus:before,.kk:has(#kkq:focus) .kkr:first-child:before{content:"❯";position:absolute;left:10px;top:10px;font-weight:700;color:#3F6B22}
+.kkr .kkp{grid-row:1/4;align-self:start;width:42px;height:42px;border-radius:0;background-color:transparent!important;background-size:contain}
+.kkr>i:not(.kkp){display:none}
+.kkr time{text-align:left;font-size:12.5px}
+.kkr b small:after{content:"명"}
+.kkr span{grid-column:2/4;width:0;min-width:100%;font-size:14px;color:#69543F}.kkr span:before,.kkb:before{content:"└ ";color:#8A7A66}
+.kkr em{grid-column:2/4;justify-self:start;padding:0 0 0 2ch;border-radius:0;background:none;color:#3F6B22;font-size:13px;text-align:left}.kkr em:before{content:"+ 새 글 "}.kkr em:after{content:"개"}
+.kkm{gap:5px;padding:14px 16px;background:#FBF6E9}
+.kkd{align-self:stretch;margin:12px 0 4px;text-align:left;color:#75604B}.kkd:before{content:"# "}
+.kkw{margin:9px 0 0;font-size:14px;font-weight:700;color:#3F6B22}
+.kkb,.kkb.me{align-self:stretch;flex-direction:row;align-items:baseline;gap:8px;max-width:none}
+.kkb:before{flex:none}.kkb small,.kkb.me small{margin-left:auto;padding-left:6px;text-align:right;color:#75604B}
+.kkb p,.kkb.me p{padding:0;border-radius:0;background:none}
+.kkm>.kkb.me:not(:first-child){margin-top:6px;margin-bottom:6px}
+.kkl:focus{outline:0}
+.kkb.me{margin-left:-8px;margin-right:-8px;padding:6px 8px;border-radius:9px;background:#E6EDCF}.kkb.me:before{content:"❯";font-weight:700;color:#3F6B22}.kkb.me small{color:#5F4D3B}
+.kkb small i:before{content:"안 읽음 "}.kkb small i{font-weight:600}
+/* 사진과 파일 칸(.kkg)은 rehyundesign/retto-kakao 에서 들어옴 */
+.kkg,.kkb.me .kkg{padding:0;border-radius:0;background:none}
+.kkb:has(.kkg){align-items:flex-start}.kkg div:not(:last-child){margin-bottom:10px}
+.kkf{border-top:1.5px dashed #D9CBA6}
+"""#
+
+let kakaoLookJS = #"""
+/* 고르던 방의 지금 자리. 이름과 인원이 같은 방이 둘 이상이거나 고를 때 그랬으면 마지막 말까지 같아야 함. 하나가 아니면 -1 */
+function kkFind(c){const l=KK.rooms||[];if(!c)return -1;let a=l.map((r,i)=>i).filter(i=>kkKey(l[i])===c.k);if(c.d||a.length>1)a=a.filter(i=>l[i].v===c.v);return a.length===1?a[0]:-1}
+/* 카톡 목록 방향키. 찾기 칸에서 Enter 는 맨 위 방을 엶. 친 글자의 결과가 아직 안 왔으면 엉뚱한 방이 열리지 않게 기다림 */
+$('pane').addEventListener('keydown',e=>{const q=$('kkq'),t=e.target,row=t.closest&&t.closest('[data-kkr]');
+ if(!q||(t!==q&&t!==$('kkl')&&!row)||e.isComposing||e.keyCode===229||e.metaKey||e.ctrlKey||e.altKey)return;
+ const l=[...document.querySelectorAll('[data-kkr]')],i=row?l.indexOf(row):-1;
+ if(e.key==='ArrowDown'){e.preventDefault();(l[row?i+1:t===q?Math.min(1,l.length-1):0]||row||q).focus()}
+ else if(e.key==='ArrowUp'&&row){e.preventDefault();(l[i-1]||q).focus()}
+ else if(e.key==='Enter'&&t===q){e.preventDefault();if(KK.rooms&&q.value.trim()===KK.q&&l[0])l[0].click()}});
+/* 막대 단추로 열면 바로 방향키를 쓸 수 있게 찾기 칸에 커서를 둠 */
+$('rail').addEventListener('click',e=>{if(e.target.closest('[data-tool=kakao]'))setTimeout(()=>{if(kkOn()&&$('kkq'))$('kkq').focus()})});
+$('pane').addEventListener('focusin',e=>{const b=e.target.closest('[data-kkr]'),r=b&&(KK.rooms||[])[+b.dataset.kkr];if(r)KK.cur={k:kkKey(r),v:r.v,d:KK.rooms.filter(x=>kkKey(x)===kkKey(r)).length>1}});
+"""#
