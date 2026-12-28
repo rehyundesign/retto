@@ -372,6 +372,18 @@ function isGhost(record) {
     && !record.lastAssistantMessage;
 }
 
+/// 뒤에서 아직 도는 작업 수. 끝난 것이 목록에 남아 있어도 세지 않는다.
+function runningTasks(tasks) {
+  return tasks.filter((task) => !['completed', 'failed', 'killed', 'stopped', 'cancelled'].includes(task?.status)).length;
+}
+
+/// 레토 대화 창의 대화인가. 실제 대화는 레토 비서 폴더 안에서 돌고, 자체 시험은 임시 폴더에서 돈다.
+function isAssistantConversation(input) {
+  const root = path.join(os.homedir(), 'Library', 'Application Support', 'Retto', 'assistant');
+  const cwd = String(input.cwd || '');
+  return cwd === root || cwd.startsWith(root + path.sep);
+}
+
 function attentionFor(state, event) {
   if (event === 'SessionEnd') return false;
   return state === 'waiting' || state === 'failed' || state === 'waving';
@@ -466,7 +478,9 @@ function updateRegistry(input, fallbackState) {
   const lastAssistantMessage = text(input.last_assistant_message, 400);
   const error = normalizeError(input.error || input.error_type || input.message
     || (toolResponseFailed(input.tool_response) ? input.tool_response : ''));
-  const backgroundTaskCount = Array.isArray(input.background_tasks) ? input.background_tasks.length : 0;
+  // 턴이 끝난 뒤 온 하위 에이전트 소식에 목록이 없으면 앞의 수를 지키고, 있으면 새 수로 바꾼다.
+  const backgroundTaskCount = Array.isArray(input.background_tasks) ? runningTasks(input.background_tasks)
+    : (preservePrevious && event !== 'SessionEnd' ? previous.backgroundTaskCount || 0 : 0);
   const isClosed = event === 'SessionEnd' && !preserveAttention;
 
   const sessionTitle = eventSource === 'codex'
@@ -545,10 +559,11 @@ function updateRegistry(input, fallbackState) {
 process.stdin.setEncoding('utf8');
 process.stdin.on('data', (chunk) => chunks.push(chunk));
 process.stdin.on('end', () => {
-  // 레토와 대화 창이 띄운 Claude, Codex 는 레토 안에서만 보이는 대화라 이름표 세션으로 올리지 않는다.
-  if (process.env.RETTO_ASSISTANT === '1') return;
   let input = {};
   try { input = JSON.parse(chunks.join('') || '{}'); } catch {}
+  // 레토와 대화 창의 대화도 고양이에 띄운다. 끝난 것을 알 수 있고 누르면 그 대화가 열린다.
+  // 자체 시험이 띄운 것만 뺀다.
+  if (process.env.RETTO_ASSISTANT === '1' && !isAssistantConversation(input)) return;
   const transcriptPath = input.transcript_path || input.transcriptPath;
   // 하위 에이전트는 상위 작업과 같은 session_id 로 훅을 부른다. 그대로 쓰면 상위
   // 작업의 기록을 worker 롤아웃 경로로 덮어쓴다.

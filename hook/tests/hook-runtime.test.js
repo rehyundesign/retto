@@ -790,13 +790,38 @@ test('records Orca chat and terminal identifiers only for Orca-launched sessions
   assert.equal(sessions.bad.orcaSessionId, '');
 });
 
-test('does not record conversations started from the Retto chat window', async () => {
+test('records Retto chat conversations but not the ones its self-tests start', async () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'retto-hook-assistant-'));
   const hookPath = path.join(directory, 'hook.cjs');
   fs.copyFileSync(path.join(__dirname, '..', 'hook.cjs'), hookPath);
-  await invoke(hookPath, { hook_event_name: 'UserPromptSubmit', session_id: 'assistant', prompt: '레토 창에서 보낸 말' }, 'running', { RETTO_ASSISTANT: '1' });
+  const root = path.join(os.homedir(), 'Library', 'Application Support', 'Retto', 'assistant');
+  const send = (session_id, cwd) => invoke(hookPath, { hook_event_name: 'UserPromptSubmit', session_id, cwd, prompt: '레토 창에서 보낸 말' }, 'running', { RETTO_ASSISTANT: '1' });
+  await send('probe', path.join(os.tmpdir(), 'retto-assistant-probe', 'home'));
+  await send('lookalike', `${root}-other`);
+  await send('unknown', undefined);
   assert.equal(fs.existsSync(path.join(directory, 'sessions.json')), false);
-  await invoke(hookPath, { hook_event_name: 'UserPromptSubmit', session_id: 'normal', prompt: '보통 세션의 말' }, 'running');
+  await send('chat', path.join(root, 'home'));
+  await send('worktree', path.join(root, 'worktrees', 'a1', 'repo'));
   const registry = JSON.parse(fs.readFileSync(path.join(directory, 'sessions.json'), 'utf8'));
-  assert.deepEqual(Object.keys(registry.sessions), ['normal']);
+  assert.deepEqual(Object.keys(registry.sessions).sort(), ['chat', 'worktree']);
+});
+
+test('counts only running background tasks and keeps the count through later subagent news', async () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'retto-hook-background-'));
+  const hookPath = path.join(directory, 'hook.cjs');
+  fs.copyFileSync(path.join(__dirname, '..', 'hook.cjs'), hookPath);
+  const send = (event, extra) => invoke(hookPath, { hook_event_name: event, session_id: 's', prompt: '설치해 줘', ...extra }, 'running');
+  const count = () => JSON.parse(fs.readFileSync(path.join(directory, 'sessions.json'), 'utf8')).sessions.s;
+  await send('UserPromptSubmit');
+  await send('Stop', { background_tasks: [{ id: 'a', status: 'running' }, { id: 'b' }, { id: 'c', status: 'completed' }] });
+  assert.equal(count().state, 'waving');
+  assert.equal(count().backgroundTaskCount, 2);
+  await send('SubagentStop');
+  assert.equal(count().backgroundTaskCount, 2);
+  await send('SubagentStop', { background_tasks: [] });
+  assert.equal(count().state, 'waving');
+  assert.equal(count().backgroundTaskCount, 0);
+  await send('Stop', { background_tasks: [{ id: 'a', status: 'running' }] });
+  await send('SessionEnd');
+  assert.equal(count().backgroundTaskCount, 0);
 });

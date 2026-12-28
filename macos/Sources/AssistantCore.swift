@@ -21,7 +21,7 @@
 //     logs/<날짜>-<id>.jsonl     주고받은 말 기록. 한 줄에 하나
 //     home/                     AI 를 띄우는 작업 폴더. AI 가 쓸 수 있는 곳
 //     home/memory.md            레토가 알게 된 내 취향. 레토가 직접 고친다
-//   이 대화는 레토 이름표 상태에 뜨지 않게 `RETTO_ASSISTANT=1` 을 넘긴다(훅이 보고 건너뜀).
+//   `RETTO_ASSISTANT=1` 을 넘긴다. 레토 비서 폴더 안의 실제 대화는 고양이에도 뜨고, 자체 시험이 띄운 것은 훅이 건너뜀.
 
 import AppKit
 import Foundation

@@ -139,6 +139,52 @@ func checkNativeTaskStatus(_ check: (Bool, String) -> Void) {
     reader.refresh(now: Date(timeIntervalSince1970: 6))
     check(reader.status(for: vscodePayload) == nil && reader.statuses["idle"]?.state == .idle,
           "a malformed native record does not retain its old state or erase another healthy session")
+    // 답은 끝났지만 뒤에서 도는 작업이 남은 세션.
+    func finished(_ count: Int, state: String = "waving", closed: Bool = false) -> StatePayload {
+        try! JSONDecoder().decode(StatePayload.self, from: Data(
+            "{\"sessionId\":\"bg\",\"state\":\"\(state)\",\"source\":\"claude\",\"client\":\"orca\",\"attention\":true,\"closed\":\(closed),\"updatedAtMs\":1000,\"backgroundTaskCount\":\(count)}".utf8))
+    }
+    let minute = 60_000.0
+    let keepsWorking = applyBackgroundWork(to: finished(1), processAlive: true, transcriptModifiedAtMs: nil, nowMs: 1000 + 20 * minute)
+    check(keepsWorking.petState == .running && !keepsWorking.needsAttention, "a finished answer with background work is still working and raises no alert")
+    check(displayState(state: keepsWorking.petState, updatedAtMs: keepsWorking.updatedAtMs, seenAtMs: nil, transcriptModifiedAtMs: nil,
+                       nowMs: 1000 + 20 * minute, stateSource: keepsWorking.stateSource) == .running, "quiet background work stays green past the ten minute limit")
+    check(applyBackgroundWork(to: finished(0), processAlive: true, transcriptModifiedAtMs: nil, nowMs: 2000).petState == .waving, "no background work means done")
+    let quiet = applyBackgroundWork(to: finished(1), processAlive: true, transcriptModifiedAtMs: nil, nowMs: 1000 + 31 * minute)
+    check(quiet.petState == .waving && quiet.needsAttention, "background work silent for thirty minutes is announced as done")
+    check(displayState(state: quiet.petState, updatedAtMs: quiet.updatedAtMs, seenAtMs: 1000 + 5 * minute, transcriptModifiedAtMs: nil,
+                       nowMs: 1000 + 31 * minute, stateSource: quiet.stateSource) == .waving, "looking at it while green does not hide the later done alert")
+    check(displayState(state: quiet.petState, updatedAtMs: quiet.updatedAtMs, seenAtMs: 1000 + 31 * minute, transcriptModifiedAtMs: nil,
+                       nowMs: 1000 + 32 * minute, stateSource: quiet.stateSource) == .idle, "the done alert is raised only once")
+    check(applyBackgroundWork(to: finished(1), processAlive: true, transcriptModifiedAtMs: 1000 + 10 * minute, nowMs: 1000 + 31 * minute).petState == .running,
+          "new transcript activity keeps it working")
+    check(applyBackgroundWork(to: finished(1), processAlive: false, transcriptModifiedAtMs: nil, nowMs: 2000).petState == .waving, "background work ends with its app")
+    check(applyBackgroundWork(to: finished(1), processAlive: nil, transcriptModifiedAtMs: nil, nowMs: 2000).petState == .running, "a Retto chat without native state still counts its work")
+    check(applyBackgroundWork(to: finished(1, state: "failed"), processAlive: true, transcriptModifiedAtMs: nil, nowMs: 2000).petState == .failed
+          && applyBackgroundWork(to: finished(1, state: "waiting"), processAlive: true, transcriptModifiedAtMs: nil, nowMs: 2000).petState == .waiting,
+          "failures and questions are never hidden by background work")
+    check(applyBackgroundWork(to: finished(1, closed: true), processAlive: true, transcriptModifiedAtMs: nil, nowMs: 2000).petState == .waving, "a closed session is not revived")
+
+    // 앱에 든 훅으로 바꾸기: 응용 프로그램 폴더의 앱만, 이미 설치된 훅만.
+    let hooks = FileManager.default.temporaryDirectory.appendingPathComponent("retto-hook-refresh-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: hooks) }
+    let bundle = hooks.appendingPathComponent("Apps/Retto.app"), pet = hooks.appendingPathComponent("pet"), installedHook = pet.appendingPathComponent("hook.cjs")
+    try? FileManager.default.createDirectory(at: bundle.appendingPathComponent("Contents/Resources/hook"), withIntermediateDirectories: true)
+    try? FileManager.default.createDirectory(at: pet, withIntermediateDirectories: true)
+    try? Data("new".utf8).write(to: bundle.appendingPathComponent("Contents/Resources/hook/hook.cjs"))
+    let folders = [hooks.appendingPathComponent("Apps").path]
+    check(!ClaudeIntegration.refreshInstalledHook(bundleURL: bundle, petDirectory: pet, appFolders: folders) && !FileManager.default.fileExists(atPath: installedHook.path),
+          "refresh never installs a hook the user removed")
+    try? Data("old".utf8).write(to: installedHook)
+    let installedAt = Date(timeIntervalSince1970: 1_700_000_000)
+    try? FileManager.default.setAttributes([.modificationDate: installedAt], ofItemAtPath: installedHook.path)
+    check(!ClaudeIntegration.refreshInstalledHook(bundleURL: bundle, petDirectory: pet, appFolders: ["/elsewhere"])
+          && (try? String(contentsOf: installedHook, encoding: .utf8)) == "old", "a test build outside Applications leaves the hook alone")
+    check(ClaudeIntegration.refreshInstalledHook(bundleURL: bundle, petDirectory: pet, appFolders: folders)
+          && (try? String(contentsOf: installedHook, encoding: .utf8)) == "new", "an outdated hook is replaced by the bundled one")
+    check((try? FileManager.default.attributesOfItem(atPath: installedHook.path)[.modificationDate] as? Date) == installedAt, "the install time is kept")
+    check(!ClaudeIntegration.refreshInstalledHook(bundleURL: bundle, petDirectory: pet, appFolders: folders), "an up to date hook is not rewritten")
+
     diagnostics.retain([])
     diagnostics.flush()
     let emptyCurrent = try! JSONSerialization.jsonObject(with: Data(contentsOf: currentLog)) as! [[String: Any]]
