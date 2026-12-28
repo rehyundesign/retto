@@ -958,6 +958,8 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
 
     private func hideChatWindow() {
         usagePanel.close()
+        // 숨긴 사이 카톡 방이 열려 있어 읽음이 되지 않게 함. 다시 나올 때는 목록부터.
+        callPage("kakaoInfo", ["op": "shut"])
         window.orderOut(nil)
     }
     /// / 나 $ 로 스킬을 부를 때 뜨는 목록.
@@ -1165,6 +1167,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         // 다음에 열 때 목록이 아니라 대화부터 보이게 함.
         closeTasks()
         kakao.leave()
+        callPage("kakaoInfo", ["op": "shut"])
         kakaoNewsTimer?.invalidate()
         kakaoNewsTimer = nil
         usagePanel.close()
@@ -7109,6 +7112,17 @@ extension AssistantWindow {
         _ = js("(document.querySelector('[data-kkr]').click(),1)"); see("카톡 남은 글은 그 방에", "document.getElementById('kkt').value", "남은 글")
         _ = js("(()=>{const t=document.getElementById('kkt');t.value='';t.oninput();document.querySelector('[data-kk=back]').click();return 1})()")
         see("카톡 다시 목록으로", "document.querySelectorAll('[data-kkr]').length", "4")
+        // 읽씹 막기: 방을 연 채 닫았다 다시 열면 목록부터. 방은 다시 열리지 않고, 쓰던 글은 남음.
+        for (name, shut) in [("막대 단추", "document.querySelector('#rail [data-tool=kakao]').click()"), ("창 숨김", "R.kakaoInfo({op:'shut'})")] {
+            _ = js("(document.querySelector('[data-kkr]').click(),1)"); wait(0.5)
+            _ = js("(()=>{const t=document.getElementById('kkt');t.value='쓰던 말';t.oninput();\(shut);return 1})()"); wait(0.5)
+            check("카톡 \(name) 뒤 방에서 나옴", (kakaoSource as? KakaoFake)?.opened == nil)
+            if name == "막대 단추" { _ = js("(\(shut),1)") }
+            see("카톡 \(name) 뒤 다시 열면 목록", "document.querySelectorAll('[data-kkr]').length+'|'+document.querySelectorAll('#kkt').length", "4|0")
+            wait(3.5); check("카톡 \(name) 뒤 방이 저절로 안 열림", (kakaoSource as? KakaoFake)?.opened == nil)
+            _ = js("(document.querySelector('[data-kkr]').click(),1)"); see("카톡 \(name) 뒤 쓰던 글", "document.getElementById('kkt').value", "쓰던 말")
+            _ = js("(()=>{const t=document.getElementById('kkt');t.value='';t.oninput();document.querySelector('[data-kk=back]').click();return 1})()"); wait(0.4)
+        }
         // 앞 방에 못 돌려놓은 글은, 그사이 다른 방에서 보내고 있어도 앞 방에 남음.
         (kakaoSource as? KakaoFake)?.leftover = "앞 방에 쓰던 글"
         _ = js("(document.querySelector('[data-kkr]').click(),1)"); wait(0.5)

@@ -1320,6 +1320,8 @@ function kkOpened(){if(!KK.guide){KK.guide=true;post('kakao',{op:'guide'})}kkNew
 function kkOpen(r){kkReturn();KK.seq++;KK.room=r;KK.token=0;KK.msgs=null;KK.note=null;KK.got={};KK.bad={};KK.wait=null;KK.tries=0;KK.last=Date.now();post('kakao',{op:'open',n:r.n,p:r.p,v:r.v,i:KK.q?-1:r.i??-1,ask:++KK.ask});kkDraw()}
 /* 끊긴 방에 다시 붙음. 보던 글과 알림은 그대로 두고, 세 번 안 되면 알림 */
 function kkAgain(){const r=KK.room;KK.token=0;KK.wait=null;for(const k in KK.got)if(k[0]==='~')delete KK.got[k];KK.last=Date.now();post('kakao',{op:'open',n:r.n,p:r.p,v:r.v,i:-1,ask:++KK.ask,auto:true})}
+/* 닫으면 방에서 나옴. 다시 열 때 방이 저절로 열려 모르는 새 읽음이 되지 않게, 늘 목록부터 보임. 쓰던 글은 그 방에 남음 */
+function kkShut(){if(!KK.room)return;const n=kkReturn(),name=KK.room.n;KK.room=null;KK.token=0;KK.msgs=null;KK.grab=KK.foc=false;KK.ask++;if(KK.q){KK.q='';KK.rooms=null}KK.note=n?`"${name}" 방에 아직 안 보낸 글 ${n}개를 그 방 입력칸에 남겨 뒀어요.`:null;post('kakao',{op:'leave'})}
 function kkBack(){const n=kkReturn(),name=KK.room.n;KK.room=null;KK.token=0;KK.msgs=null;KK.note=n?`"${name}" 방에 아직 안 보낸 글 ${n}개를 그 방 입력칸에 남겨 뒀어요.`:null;post('kakao',{op:'leave'});kkAsk();kkDraw()}
 function kkDraw(){if(paneOf().on==='retto:kakao'&&$('pbody'))drawKakao()}
 const kkNote=()=>KK.note?`<div class="kkn" role="alert"><span>${esc(KK.note)}</span><button data-kk="hush">닫기</button></div>`:'';
@@ -1392,6 +1394,7 @@ function kkHold(t,why,k){KK.hold.push({t,why,k,id:KK.hid=(KK.hid||0)+1})}
 /* 막대 단추의 새 카톡 수. 카톡 탭을 보고 있으면 본 것으로 함 */
 function kkNews(n){const u=$('kknew'),b=u.closest('button');if(n&&kkOn()&&document.visibilityState==='visible'){post('kakao',{op:'seen'});n=0}u.hidden=!n;u.textContent=n>99?'99+':n;b.setAttribute('aria-label',n?`카톡, 새 메시지 ${n}개`:'카톡')}
 function kakaoInfo(d){
+ if(d.op==='shut'){kkShut();kkDraw();return}
  if(d.op==='news'){kkNews(d.n);return}
  if((d.op==='same'||d.op==='later'||d.op==='rooms')&&d.ask===KK.ask)KK.pend=0;
  if(d.op==='same'&&!KK.rooms&&!KK.room&&d.ask===KK.ask){kkAsk();return}

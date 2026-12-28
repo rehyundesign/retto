@@ -1045,7 +1045,7 @@ function paneFile(d){FILES[d.p]=normText(d);if(paneOf().on===d.p)drawPane()}
 function softWrap(t){const out=[];let fence=false;const plain=x=>x.trim()&&!/^\s*(#|[-*+] |\d+\. |>|\||```|    )/.test(x);
  String(t).split('\n').forEach(x=>{if(/^```/.test(x.trim()))fence=!fence;const last=out[out.length-1];if(!fence&&plain(x)&&last!=null&&plain(last)&&!/```/.test(last))out[out.length-1]=last+' '+x.trim();else out.push(x)});return out.join('\n')}
 function codeLines(t){return '<div class="pcode">'+String(t).split('\n').map((x,i)=>`<div><i>${i+1}</i><span>${esc(x)||' '}</span></div>`).join('')+'</div>'}
-function layoutPane(){const p=$('pane'),q=paneOf();drawTray();if(!someOpen(q)){PMAX=false;p.hidden=true;syncWeb();win.classList.remove('paned','pover');win.style.removeProperty('--pw');railState();post('pane',{w:0,r:RAIL});return}
+function layoutPane(){const p=$('pane'),q=paneOf();if(!q.tabs.includes('retto:kakao'))kkShut();drawTray();if(!someOpen(q)){PMAX=false;p.hidden=true;syncWeb();win.classList.remove('paned','pover');win.style.removeProperty('--pw');railState();post('pane',{w:0,r:RAIL});return}
  // 목업과 같은 식(pt): 목록 뒤 남는 폭이 540 보다 좁으면 대화를 덮고, 아니면 옆 보기는 남는 폭의 split(기본 54%), 대화는 260 이상.
  const side=document.querySelector('.side').getBoundingClientRect().width,room=(innerWidth-side-RAIL)*.75,over=room<570||PMAX,pw=over?room:Math.max(240,Math.min(room-330,q.on==='retto:kakao'?KKW+(q.side?(SIDE_W||250)*.75:0):room*(SPLIT0&&q.on&&q.side?.66:split))),w=Math.round(pw/.75);
  p.hidden=false;win.classList.add('paned');win.classList.toggle('pover',over);win.style.setProperty('--pw',w+'px');win.style.setProperty('--pl',side+'px');placeAreas(w);syncWeb();post('pane',{w:over?-1:w,r:RAIL})}
