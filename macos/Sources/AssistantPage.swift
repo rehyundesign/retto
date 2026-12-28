@@ -912,6 +912,8 @@ function chat(d){
  flushGroup();if(!d.running)flushFiles();
  if(stopErrors.length)col.append(bubble({r:'ai',x:stopErrors.join('\n\n'),at:''},'stop',{now:true,old:hadLive,tag:'멈췄어요',cls:'no'}));
  if(d.running&&!liveOnEntry){const b=document.createElement('div');b.className='msg ai now live'+(hadLive?' old':'');b.id='live';b.innerHTML='<div class="bub clay">'+tag(L.state,'go')+'<div class="body"></div></div>';col.append(b);paintLive()}
+ // "지금 보내기"로 앞 답을 멈추는 동안 보낼 말: 진행 판 아래에 미리 보임.
+ (d.nowMe||[]).forEach(e=>col.append(bubble(e,'nm',{edit:false})));
  hadLive=!!d.running;
  if(!d.running&&!stopped&&nowIdx>=0&&(d.plan||(d.picks&&d.picks.length))){const p=document.createElement('div');p.className='picks';if(d.plan)p.innerHTML='<button class="toy clay plango" data-plan>이 계획대로 하기</button>';(d.picks||[]).forEach(t=>{const b=document.createElement('button');b.className='toy clay';b.dataset.q=t;b.textContent=t;p.append(b)});col.append(p)}
  // 허락 카드. 새 카드는 놓치지 않게 맨 아래로 내린다.

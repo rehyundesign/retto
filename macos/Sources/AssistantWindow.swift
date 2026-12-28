@@ -466,8 +466,10 @@ private struct PendingAttachment {
 /// 답하는 중에 보낸 말. 지금 답이 끝나면 차례로 보냄.
 private struct QueuedSend {
     let conversationId: String
-    let text: String
-    let items: [PendingAttachment]
+    var text: String
+    var items: [PendingAttachment]
+    /// "지금 보내기"(⌘엔터)로 앞 답을 멈추고 바로 보낼 말. 대기 판에 넣지 않고 대화에 바로 보임.
+    var now = false
 }
 
 /// 스킬 목록의 줄. 표가 포커스를 받지 않아도 고른 줄이 보이게 바탕을 직접 그린다.
@@ -1946,12 +1948,20 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         if !AssistantPrefs.on("picks") { picks = [] }
         var payload: [String: Any] = ["id": conversation.id, "title": conversation.title, "home": false,
                                       "links": pageLinks(entries, conversation),
-                                      "entries": pageEntries(entries), "running": isRunning(conversation.id),
+                                      "entries": pageEntries(entries), "nowMe": nowEntries(conversation), "running": isRunning(conversation.id),
                                       "picks": picks, "notes": store.notes(conversation.id)]
         // 계획을 다 쓴 답이면 "이 계획대로 하기" 단추를 보임.
         if mode(conversation) == "plan", let last = entries.last(where: { [.user, .assistant, .error].contains($0.role) }), last.role == .assistant { payload["plan"] = true }
         if let ask = runs[conversation.id]?.ask { payload["ask"] = ask.page }
         callPage("chat", payload)
+    }
+
+    /// "지금 보내기"로 앞 답을 멈추는 동안 보낼 말을 대화 끝에 미리 보임. 기록에는 그 턴이 시작할 때 남음.
+    private func nowEntries(_ conversation: AssistantConversation) -> [[String: Any]] {
+        queue.filter { $0.now && $0.conversationId == conversation.id }.map { item in
+            ["r": "me", "x": item.text.isEmpty ? "첨부한 파일을 봐 줘." : item.text, "at": rowTimeFormatter.string(from: Date()),
+             "w": conversation.engine.displayName, "files": item.items.map { ["name": $0.name, "kind": "파일"] }]
+        }
     }
 
     private func pushLive() {
@@ -3135,7 +3145,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
     private func watchKakaoNews() {
         checkKakaoNews()
         // 카톡 앱을 앞에 두거나 떠날 때 본 것으로 함. 잠깐 보고 돌아와도, 대화 창을 닫아 둔 사이에도 놓치지 않음.
-        if kakaoWatch.isEmpty {
+        if kakaoWatch.isEmpty, !(kakaoSource is KakaoFake) {
             kakaoWatch = [NSWorkspace.didActivateApplicationNotification, NSWorkspace.didDeactivateApplicationNotification].map {
                 NSWorkspace.shared.notificationCenter.addObserver(forName: $0, object: nil, queue: .main) { [weak self] note in
                     guard (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleIdentifier == KakaoApp.bundle else { return }
@@ -3150,7 +3160,8 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         }
     }
     private func checkKakaoNews(seen: Bool = false) {
-        let looking = seen || NSWorkspace.shared.frontmostApplication?.bundleIdentifier == KakaoApp.bundle
+        // 검사 중에는 진짜 카톡을 보고 있는지 따지지 않음.
+        let looking = seen || !(kakaoSource is KakaoFake) && NSWorkspace.shared.frontmostApplication?.bundleIdentifier == KakaoApp.bundle
         let news = kakaoNews
         kakaoNewsQueue.async { [weak self] in
             let count = news.count(seen: looking)
@@ -4310,8 +4321,23 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         queue.indices.filter { queue[$0].conversationId == conversationId }
     }
 
+    /// 지금 보낼 말을 맨 앞에 넣음. 멈추는 중에 또 누르면 앞서 넣은 말 뒤에 이어 붙여 한 번에 보냄.
+    private func addNow(_ item: QueuedSend) {
+        if let slot = queue.firstIndex(where: { $0.now && $0.conversationId == item.conversationId }) {
+            queue[slot].text = [queue[slot].text, item.text].filter { !$0.isEmpty }.joined(separator: "\n\n")
+            queue[slot].items += item.items
+        } else {
+            queue.insert(item, at: 0)
+        }
+    }
+
+    /// 대기 판에 보이는 말. "지금 보내기"로 바로 갈 말은 대화에 먼저 보여서 빼.
+    private func panelIndices(_ conversationId: String) -> [Int] {
+        queueIndices(conversationId).filter { !queue[$0].now }
+    }
+
     private func rebuildQueueBox() {
-        let mine = current.map { queueIndices($0.id) } ?? []
+        let mine = current.map { panelIndices($0.id) } ?? []
         let show = !mine.isEmpty
         if queuePanel.isHidden == show {
             queuePanel.isHidden = !show
@@ -4341,7 +4367,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
     /// 이 대화의 대기 중인 말 순서 바꾸기(다른 대화의 말 자리는 그대로).
     private func moveQueued(_ from: Int, _ to: Int) {
         guard let current else { return }
-        let slots = queueIndices(current.id)
+        let slots = panelIndices(current.id)
         guard slots.indices.contains(from), slots.indices.contains(to) else { return }
         var items = slots.map { queue[$0] }
         items.insert(items.remove(at: from), at: to)
@@ -4363,14 +4389,16 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
 
     private func takeQueued(_ order: Int) -> QueuedSend? {
         guard let current else { return nil }
-        let mine = queueIndices(current.id)
+        let mine = panelIndices(current.id)
         guard mine.indices.contains(order) else { return nil }
         return queue.remove(at: mine[order])
     }
 
     private func queueNow(_ order: Int) {
-        guard let current, let item = takeQueued(order) else { return }
-        queue.insert(item, at: 0)
+        guard let current, var item = takeQueued(order) else { return }
+        // 앞 답을 멈추고 보낼 때는 대기 판 대신 대화에 바로 보임.
+        item.now = runs[current.id] != nil
+        if item.now { addNow(item) } else { queue.insert(item, at: 0) }
         held.remove(current.id)
         if let run = runs[current.id] {
             // 지금 답을 멈추고 이 말을 바로 이어서 보냄.
@@ -4378,6 +4406,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
             run.stoppedByUser = true
             run.runner.stop()
             run.state = "멈추고 바로 보내는 중"
+            pushChat()
             pushLive()
             pushSideLive(current.id)
         } else if workspaceBusy(current.id) {
@@ -5060,7 +5089,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         guard let current, let run = runs[current.id] else { send(); return }
         let text = input.string.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty || !pending.isEmpty else { return }
-        queue.insert(QueuedSend(conversationId: current.id, text: text, items: pending), at: 0)
+        addNow(QueuedSend(conversationId: current.id, text: text, items: pending, now: true))
         held.remove(current.id)
         clearComposer()
         run.keepQueue = true
@@ -5068,6 +5097,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         run.runner.stop()
         // 멈추는 데 몇 초 걸릴 수 있어 바로 안내함. 다시 누르지 않아도 됨.
         run.state = "멈추고 바로 보내는 중"
+        pushChat()
         pushLive()
         pushSideLive(current.id)
         updateChrome()
@@ -5132,6 +5162,8 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
             updateChrome()
             return
         }
+        // 턴이 시작되면 남은 말은 모두 대기 판에 보임.
+        for slot in queueIndices(conversation.id) { queue[slot].now = false }
         rowInfo[conversation.id] = nil
         userStopped.remove(conversation.id)
         seenFail.remove(conversation.id)
@@ -6478,15 +6510,22 @@ extension AssistantWindow {
             input.keyDown(with: event)
         }
         // 멈추는 동안 답 조각이나 상태가 와도 안내가 그대로.
-        let stoppingSaid = runs[first.id]?.state == "멈추고 바로 보내는 중"
+        let stoppingSaid = runs[first.id]?.state == "멈추고 바로 보내는 중" && queuePanel.isHidden
+            && js("[...document.querySelectorAll('.msg.me .bub')].pop().textContent") == "지금 질문"
         handle(.delta("조각"), conversationId: first.id)
         setLiveState("명령 실행 중", conversationId: first.id)
         let stillSaid = runs[first.id].map { $0.state == "멈추고 바로 보내는 중" } ?? false
+        input.string = "하나 더"; inputChanged()
+        if let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: window.windowNumber,
+                                        context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36) { input.keyDown(with: event) }
+        let joined = queue.count == 1 && queue[0].text == "지금 질문\n\n하나 더"
+            && js("[...document.querySelectorAll('#log .msg')].pop().textContent").contains("하나 더")
         wait(1, until: { input.string.isEmpty })
-        let sentNow = input.string.isEmpty && stoppingSaid && stillSaid
-        wait(8, until: { store.entries(first).contains { $0.role == .user && $0.text == "지금 질문" } })
+        let sentNow = input.string.isEmpty && stoppingSaid && stillSaid && joined
+        wait(8, until: { store.entries(first).contains { $0.role == .user && $0.text == "지금 질문\n\n하나 더" } })
         let nowArgs = finish()
-        check("답하는 중 ⌘엔터는 바로 보냄", sentNow && nowArgs.contains("지금 질문") && queue.isEmpty
+        check("답하는 중 ⌘엔터는 바로 보냄", sentNow && nowArgs.contains("지금 질문") && nowArgs.contains("하나 더") && queue.isEmpty
+            && store.entries(first).contains { $0.role == .user && $0.text == "지금 질문\n\n하나 더" }
             && store.entries(first).contains { $0.role == .error && $0.text == "멈춤" } && !store.entries(first).contains { $0.text == "error_during_execution" })
         try? FileManager.default.removeItem(at: assistantGuardURL)
         toolbox.killAll()
