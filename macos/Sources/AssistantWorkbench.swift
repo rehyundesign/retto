@@ -89,7 +89,7 @@ const WEB={};let webTold='',webRaf=0,widN=0,PICK=null;
 const wid=(q,k)=>{q.w=q.w||{};return q.w[k]||(q.w[k]='w'+(++widN))};
 const isPage=k=>!isWeb(k)&&/\.html?$/i.test(k)&&FILES[k]&&FILES[k].text!=null&&!dirty(k);
 function syncWeb(){if(webRaf)return;webRaf=requestAnimationFrame(()=>{webRaf=0;syncWebNow()});setTimeout(()=>{if(webRaf){cancelAnimationFrame(webRaf);webRaf=0;syncWebNow()}},60)}
-function syncWebNow(){const h=$('whole'),q=paneOf(),k=q.on,cover=['dlg','pal','setp','hov'].some(i=>!$(i).hidden);
+function syncWebNow(){const h=$('whole'),q=paneOf(),k=q.on,cover=['dlg','pal','setp','hov'].some(i=>!$(i).hidden)||R.tasksOpen();
  if(!h||!k||$('pane').hidden||$('pmain').hidden||cover){if(webTold!=='-'){webTold='-';post('webHide')}return}
  const r=h.getBoundingClientRect().toJSON();if($('pgrid').classList.contains('over'))r.width=$('pside').getBoundingClientRect().left-r.left;const d={w:wid(q,k),r:[r.left,r.top,r.width,r.height]};if(isWeb(k))d.u=k;else d.f=k;const m=JSON.stringify(d);if(m===webTold)return;webTold=m;post('webRect',d)}
 ['dlg','pal','setp','hov'].forEach(i=>new MutationObserver(syncWeb).observe($(i),{attributes:true,attributeFilter:['hidden']}));

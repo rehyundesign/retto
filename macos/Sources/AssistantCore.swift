@@ -2447,8 +2447,9 @@ func runAssistantSelfTest() -> Int32 {
         && assistantInstructions(owner: "o", repos: [], memoryPath: "/m").contains("retto-trash-app")
     let askOK = assistantExecutable("git", searchPath: assistantSearchPath(inherited: nil)).map { assistantAskSelfTest(temp: temp, git: $0) && assistantOwnGitSelfTest(temp: temp, git: $0) } ?? false
 
-    let ok = askOK && trashOK && notesOK && pullOK && skillOK && branchOK && worktreeOK && claudeOK && codexOK && slugOK && discoveryOK && environmentOK && storeOK && launchOK && guardOK && guardPathOK && extrasOK && pickOK && settingsOK
-    print("{\"assistantAskOK\":\(askOK),\"assistantNotesOK\":\(notesOK),\"assistantPullOK\":\(pullOK),\"assistantTrashOK\":\(trashOK),\"assistantSettingsOK\":\(settingsOK),\"assistantPickOK\":\(pickOK),\"assistantSkillOK\":\(skillOK),\"assistantBranchOK\":\(branchOK),\"assistantWorktreeOK\":\(worktreeOK),\"assistantExtrasOK\":\(extrasOK),\"assistantGuardOK\":\(guardOK),\"assistantGuardPathOK\":\(guardPathOK),\"assistantClaudeParseOK\":\(claudeOK),\"assistantCodexParseOK\":\(codexOK),\"assistantSlugOK\":\(slugOK),\"assistantDiscoveryOK\":\(discoveryOK),\"assistantEnvironmentOK\":\(environmentOK),\"assistantStoreOK\":\(storeOK),\"assistantLaunchOK\":\(launchOK),\"ok\":\(ok)}")
+    let tasksOK = runAssistantTasksSelfTest()
+    let ok = tasksOK && askOK && trashOK && notesOK && pullOK && skillOK && branchOK && worktreeOK && claudeOK && codexOK && slugOK && discoveryOK && environmentOK && storeOK && launchOK && guardOK && guardPathOK && extrasOK && pickOK && settingsOK
+    print("{\"assistantTasksOK\":\(tasksOK),\"assistantAskOK\":\(askOK),\"assistantNotesOK\":\(notesOK),\"assistantPullOK\":\(pullOK),\"assistantTrashOK\":\(trashOK),\"assistantSettingsOK\":\(settingsOK),\"assistantPickOK\":\(pickOK),\"assistantSkillOK\":\(skillOK),\"assistantBranchOK\":\(branchOK),\"assistantWorktreeOK\":\(worktreeOK),\"assistantExtrasOK\":\(extrasOK),\"assistantGuardOK\":\(guardOK),\"assistantGuardPathOK\":\(guardPathOK),\"assistantClaudeParseOK\":\(claudeOK),\"assistantCodexParseOK\":\(codexOK),\"assistantSlugOK\":\(slugOK),\"assistantDiscoveryOK\":\(discoveryOK),\"assistantEnvironmentOK\":\(environmentOK),\"assistantStoreOK\":\(storeOK),\"assistantLaunchOK\":\(launchOK),\"ok\":\(ok)}")
     return ok ? 0 : 1
 }
 

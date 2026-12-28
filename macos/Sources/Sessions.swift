@@ -1093,11 +1093,6 @@ func attentionBadgeSessions(_ sessions: [StatePayload], needsAttention: (StatePa
     return input.isEmpty ? unread.filter { $0.petState == .waving || $0.petState == .failed } : input
 }
 
-func attentionSummary(_ sessions: [StatePayload]) -> String {
-    let input = sessions.filter { $0.petState == .waiting }.count
-    return input > 0 ? "입력 필요 \(input)개" : "새 알림 \(sessions.count)개"
-}
-
 /// 바이트 단위로 읽은 범위가 한글 문자 중간에서 시작해도 이후 JSONL 기록은 파싱한다.
 func codexTranscriptText(_ data: Data, skipPartialFirstLine: Bool) -> String {
     if skipPartialFirstLine {
