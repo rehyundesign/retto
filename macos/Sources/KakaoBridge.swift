@@ -644,18 +644,19 @@ function kkTalk(){const l=KK.msgs;if(!l)return '<div class="pempty"><b>방을 �
  return l.map((m,i)=>{if(m.k==='day'||m.k==='notice'){w='';return `<div class="kkd">${esc(m.x)}</div>`}
   const head=!m.m&&m.w&&m.w!==w?`<div class="kkw">${esc(m.w)}</div>`:'';w=m.m?'':m.w;const x=l[i+1],show=m.t&&!(x&&x.t===m.t&&x.m===m.m&&x.w===m.w);
   return head+`<div class="kkb${m.m?' me':''}"><p${m.k==='text'?'':' class="etc"'}>${m.k==='file'?'파일: ':''}${kkLink(m.x)}</p><small>${m.u?`<i aria-label="안 읽은 사람 ${m.u}명">${m.u}</i>`:''}${show?esc(m.t):''}</small></div>`}).join('')}
-function kkFill(el,html){if(el&&el.dataset.sig!==html){el.dataset.sig=html;el.innerHTML=html}}
+/* 목록이 새로 그려져도 고르던 방에 커서를 둠. 순서가 바뀌면 그 방을 따라감. 이름이 같은 방이 있어 하나로 못 정하거나 방이 빠졌으면 아무 방도 고르지 않음 */
+function kkFill(el,html){if(el&&el.dataset.sig!==html){const a=document.activeElement,on=el.contains(a)&&a.dataset.kkr!=null;el.dataset.sig=html;el.innerHTML=html;if(on){const b=el.querySelector(`[data-kkr="${kkFind(KK.cur)}"]`)||el;b.focus({preventScroll:true})}}}
 function drawKakao(){const o=$('pbody'),key=KK.room?'r:'+kkKey(KK.room):'list';
  if(!$('kk')||$('kk').dataset.v!==key){
   o.innerHTML=KK.room?`<div class="kk" id="kk"><header class="kkh"><button data-kk="back">목록</button><b>${esc(KK.room.n)} ${KK.room.p?`<small>${KK.room.p}명</small>`:''}</b><button data-kk="app">카톡에서 열기</button></header><div class="kkm" id="kkm" role="log" aria-label="카톡 대화"></div><div id="kkn"></div><form class="kkf" id="kkf"><textarea id="kkt" aria-label="${esc(KK.room.n)}에 보낼 카톡" placeholder="카톡 보내기"></textarea><button type="submit">보내기</button></form></div>`
-   :`<div class="kk" id="kk"><header class="kkh"><input id="kkq" type="search" aria-label="카톡 방 찾기" placeholder="방 이름으로 찾기"></header><div id="kkn"></div><div class="kkl" id="kkl"></div></div>`;
+   :`<div class="kk" id="kk"><header class="kkh"><input id="kkq" type="search" aria-label="카톡 방 찾기" placeholder="방 이름으로 찾기"></header><div id="kkn"></div><div class="kkl" id="kkl" tabindex="-1"></div></div>`;
   $('kk').dataset.v=key;
   if(KK.room){const t=$('kkt'),k=key;t.value=KK.draft[k]||'';const fit=()=>{t.style.height='42px';t.style.height=Math.min(140,t.scrollHeight+3)+'px'};fit();
    t.oninput=()=>{KK.draft[k]=t.value;fit();kkState()};t.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&e.keyCode!==229){e.preventDefault();kkSend()}};
    $('kkf').onsubmit=e=>{e.preventDefault();kkSend()};t.onfocus=()=>{KK.foc=true};t.onblur=()=>{KK.foc=false};
    // 커서는 방을 직접 눌러 열었거나, 여기 쓰던 중에 화면이 다시 그려졌을 때만 옮김.
    if(KK.grab||(KK.foc&&document.activeElement===document.body))t.focus();KK.grab=false}
-  else{KK.foc=false;const q=$('kkq');q.value=KK.q;let h;q.oninput=()=>{clearTimeout(h);h=setTimeout(()=>{KK.q=q.value.trim();KK.rooms=null;kkAsk();kkDraw()},250)}}}
+  else{KK.foc=false;const q=$('kkq');q.value=KK.q;let h;q.oninput=()=>{clearTimeout(h);h=setTimeout(()=>{if(!q.isConnected)return;KK.q=q.value.trim();KK.rooms=null;kkAsk();kkDraw()},250)}}}
  kkFill($('kkn'),kkNote());
  if(KK.room){const m=$('kkm'),stay=m.dataset.sig&&m.scrollHeight-m.scrollTop-m.clientHeight>60,at=m.scrollTop;kkFill(m,kkTalk());m.scrollTop=stay?at:m.scrollHeight;kkState()}else kkFill($('kkl'),kkRows())}
 function kkState(){const t=$('kkt');if(!t)return;t.readOnly=KK.busy;const b=$('kkf').querySelector('button');b.disabled=KK.busy||!KK.token||!t.value.trim();b.textContent=KK.busy?'보내는 중':'보내기'}

@@ -6808,6 +6808,38 @@ extension AssistantWindow {
         check("카톡 가짜 방이 다시 열림", (kakaoSource as? KakaoFake)?.opened == "주말 등산 모임")
         _ = js("(document.querySelector('[data-kk=back]').click(),1)")
         see("카톡 목록으로", "document.querySelectorAll('[data-kkr]').length", "4")
+        // 목록 방향키: 찾기 칸에서 내려가고 올라오며, 목록이 바뀌어도 고르던 방을 따라감.
+        func press(_ key: String) { _ = js("(document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'\(key)',bubbles:true,cancelable:true})),1)") }
+        let picked = "document.activeElement.dataset.kkr||document.activeElement.id"
+        _ = js("(document.getElementById('kkq').focus(),1)"); press("ArrowDown")
+        see("카톡 방향키 아래", picked, "1")
+        (kakaoSource as? KakaoFake)?.list.swapAt(0, 1)
+        wait(10, until: { js("document.querySelector('[data-kkr] b').textContent.startsWith('엄마')") == "true" })
+        see("카톡 목록이 바뀌어도 고르던 방", picked, "0")
+        press("ArrowUp")
+        see("카톡 방향키 위", picked, "kkq")
+        _ = js("(document.getElementById('kkq').value='없는 방',1)"); press("Enter")
+        see("카톡 찾는 중 Enter 는 방을 안 엶", "!!document.getElementById('kkq')", "true")
+        _ = js("(document.getElementById('kkq').value='',1)"); press("Enter")
+        see("카톡 Enter 로 맨 위 방", "(document.querySelector('.kkh b')||{textContent:''}).textContent.trim()", "엄마")
+        _ = js("(document.querySelector('[data-kk=back]').click(),1)")
+        see("카톡 다시 목록", "document.querySelectorAll('[data-kkr]').length", "4")
+        // 이름이 같은 방 둘: 목록이 바뀌어도 다른 사람 방으로 옮겨가지 않고, 고르던 방이 빠지면 Enter 를 눌러도 안 열림.
+        let kakaoList = (kakaoSource as? KakaoFake)?.list ?? []
+        func twin(_ text: String) -> KakaoRoom { KakaoRoom(name: "김민수", people: 0, time: "어제", preview: text, unread: 0) }
+        func rooms(_ list: [KakaoRoom]) {
+            (kakaoSource as? KakaoFake)?.list = list
+            wait(14, until: { js("[...document.querySelectorAll('[data-kkr] span')].map(x=>x.textContent).join()") == list.map(\.preview).joined(separator: ",") })
+        }
+        rooms([twin("첫째"), kakaoList[1], twin("둘째")])
+        _ = js("(document.querySelectorAll('[data-kkr]')[2].focus(),1)")
+        rooms([kakaoList[0], twin("첫째"), kakaoList[1], twin("둘째")])
+        see("카톡 이름이 같은 방을 구분함", picked, "3")
+        rooms([kakaoList[0], twin("첫째"), kakaoList[1]])
+        see("카톡 고르던 방이 빠지면 안 고름", picked, "kkl")
+        press("Enter")
+        see("카톡 빠진 뒤 Enter 는 방을 안 엶", "!!document.getElementById('kkq')", "true")
+        rooms(kakaoList)
 
         // 예약 실행: 지금 대화에 넣고, 때가 되면 보냄.
         callPage("openSide", "retto:sched")
