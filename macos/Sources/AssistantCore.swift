@@ -894,6 +894,8 @@ func assistantStatusLabel(_ summary: String) -> String {
     case "찾기": return "찾는 중"
     case "웹 읽기", "웹 검색": return "웹 보는 중"
     case "하위 작업": return "하위 작업 중"
+    case "스킬": return "스킬 쓰는 중"
+    case "물어보기": return "답 기다리는 중"
     case "생각 중", "답 쓰는 중": return name
     default: return name.hasSuffix(" 중") ? name : "작업 중"
     }
@@ -939,6 +941,9 @@ func claudeToolSummary(name: String, input: [String: Any]) -> String {
         ?? (input["url"] as? String) ?? (input["query"] as? String) ?? ""
     let label: String
     switch name {
+    case "Skill": return "스킬: " + shortened(input["skill"] as? String ?? input["command"] as? String ?? "이름 모름")
+    case "AskUserQuestion":
+        return "물어보기: " + shortened(((input["questions"] as? [[String: Any]])?.first?["question"] as? String) ?? "")
     case "Bash": label = "명령 실행"
     case "Read": label = "파일 읽기"
     case "Edit", "MultiEdit": label = "파일 고치기"
@@ -1473,6 +1478,8 @@ final class AssistantRunner {
 struct AssistantSkill: Equatable {
     var name: String
     var summary: String
+    /// 이름 뒤에 쓸 것의 안내("[파일 경로]").
+    var hint = ""
 }
 
 /// SKILL.md, 명령 md 의 맨 위 설정 블록에서 name, description 을 읽는다.
@@ -1506,7 +1513,8 @@ func assistantFrontMatter(_ text: String) -> [String: String] {
     return result
 }
 
-/// 이 맥의 스킬과 명령. Claude 는 ~/.claude/skills, ~/.claude/commands. Codex 는 ~/.codex/skills.
+/// 이 맥의 스킬과 명령을 폴더에서 읽음. Claude 는 ~/.claude/skills, ~/.claude/commands(claude 가 알려 주기 전까지만 씀).
+/// Codex 는 ~/.agents/skills, ~/.codex/skills 와 그 안의 .system.
 func assistantSkillCatalog(engine: AssistantEngine,
                            home: URL = FileManager.default.homeDirectoryForCurrentUser) -> [AssistantSkill] {
     let fm = FileManager.default
@@ -1519,10 +1527,12 @@ func assistantSkillCatalog(engine: AssistantEngine,
         skills[name] = AssistantSkill(name: name, summary: meta["description"] ?? "")
     }
     // ~/.claude/skills 가 다른 레포로 가는 바로가기(심볼릭 링크)인 경우가 있다. 따라가서 읽는다.
-    let skillRoot = home.appendingPathComponent(engine == .claude ? ".claude/skills" : ".codex/skills").resolvingSymlinksInPath()
-    for folder in (try? fm.contentsOfDirectory(at: skillRoot, includingPropertiesForKeys: nil)) ?? [] {
-        let file = folder.appendingPathComponent("SKILL.md")
-        if fm.fileExists(atPath: file.path) { read(file, fallbackName: folder.lastPathComponent) }
+    for place in engine == .claude ? [".claude/skills"] : [".codex/skills/.system", ".agents/skills", ".codex/skills"] {
+        let skillRoot = home.appendingPathComponent(place).resolvingSymlinksInPath()
+        for folder in (try? fm.contentsOfDirectory(at: skillRoot, includingPropertiesForKeys: nil)) ?? [] {
+            let file = folder.appendingPathComponent("SKILL.md")
+            if fm.fileExists(atPath: file.path) { read(file, fallbackName: folder.lastPathComponent) }
+        }
     }
     if engine == .claude {
         let commands = home.appendingPathComponent(".claude/commands").resolvingSymlinksInPath()
@@ -1534,12 +1544,6 @@ func assistantSkillCatalog(engine: AssistantEngine,
         }
     }
     return skills.values.sorted { $0.name < $1.name }
-}
-
-/// 입력칸 글이 스킬 부르기를 쓰는 중이면 그 낱말. 맨 앞 / 나 $ 로 시작하고 아직 띄어 쓰지 않았을 때만.
-func assistantCompletionQuery(_ text: String, trigger: Character) -> String? {
-    guard text.first == trigger, !text.contains(where: { $0 == " " || $0 == "\n" }) else { return nil }
-    return String(text.dropFirst())
 }
 
 /// 대화를 마크다운 한 장으로. 내 말과 답은 제목으로 나누고, 작업은 목록, 오류는 인용. 작업 결과와 안내는 뺌.
@@ -1611,14 +1615,17 @@ func assistantFilterFiles(_ items: [[String]], query: String, limit: Int = 8) ->
     return scored.sorted { $0.0 != $1.0 ? $0.0 < $1.0 : $0.1 < $1.1 }.prefix(limit).map(\.2)
 }
 
-/// 이름 앞부분이 맞는 것 먼저, 그다음 이름이나 설명에 들어 있는 것.
-func assistantFilterSkills(_ skills: [AssistantSkill], query: String, limit: Int = 8) -> [AssistantSkill] {
+/// 이름이 똑같은 것, 이름 앞부분이 맞는 것, 이름에 든 것, 설명에 든 것 순서. 같은 자리에서는 최근에 쓴 것 먼저.
+func assistantFilterSkills(_ skills: [AssistantSkill], query: String, recent: [String] = [], startsOnly: Bool = false, limit: Int = 200) -> [AssistantSkill] {
     let q = query.lowercased()
-    guard !q.isEmpty else { return Array(skills.prefix(limit)) }
-    let starts = skills.filter { $0.name.lowercased().hasPrefix(q) }
-    let contains = skills.filter { !$0.name.lowercased().hasPrefix(q)
-        && ($0.name.lowercased().contains(q) || $0.summary.lowercased().contains(q)) }
-    return Array((starts + contains).prefix(limit))
+    let ranked = skills.enumerated().compactMap { index, skill -> (Int, Int, Int, AssistantSkill)? in
+        let name = skill.name.lowercased()
+        let rank = q.isEmpty || name == q ? 0 : name.hasPrefix(q) ? 1 : name.contains(q) ? 2 : skill.summary.lowercased().contains(q) ? 3 : nil
+        // 문장 가운데의 "/글자" 는 보통 말일 수 있어 이름(플러그인은 : 뒤 이름도)이 그 글자로 시작할 때만 맞음.
+        if startsOnly, !name.hasPrefix(q), name.split(separator: ":").last?.hasPrefix(q) != true { return nil }
+        return rank.map { ($0, recent.firstIndex(of: skill.name) ?? .max, index, skill) }
+    }
+    return ranked.sorted { ($0.0, $0.1, $0.2) < ($1.0, $1.1, $1.2) }.prefix(limit).map(\.3)
 }
 
 // MARK: - 대화 길이와 모델 목록
@@ -2475,8 +2482,7 @@ func runAssistantSelfTest() -> Int32 {
     let catalog = assistantSkillCatalog(engine: .claude, home: skillHome)
     let skillOK = catalog == [AssistantSkill(name: "luxia-writing", summary: "문체 검사"), AssistantSkill(name: "retro", summary: "회고")]
         && assistantSkillCatalog(engine: .codex, home: skillHome).isEmpty
-        && assistantCompletionQuery("/lux", trigger: "/") == "lux" && assistantCompletionQuery("/lux 해줘", trigger: "/") == nil
-        && assistantCompletionQuery("안녕", trigger: "/") == nil
+        && assistantSkillsSelfTest()
         && assistantFilterSkills(catalog, query: "문체").map(\.name) == ["luxia-writing"]
         && assistantFilterSkills(catalog, query: "re").map(\.name) == ["retro"]
 

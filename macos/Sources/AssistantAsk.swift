@@ -769,10 +769,14 @@ struct AssistantAsk {
     let id: String
     let why: String
     let plan: AssistantAskPlan
+    /// 스킬이 물은 선택지. 있으면 허락 카드 대신 질문 카드.
+    var questions: [AssistantQuestion] = []
 
     /// 웹 화면에 넘기는 값.
     var page: [String: Any] {
-        ["id": id, "title": plan.title, "cmd": plan.command, "details": plan.details, "why": why, "always": plan.alwaysScope ?? ""]
+        var page: [String: Any] = ["id": id, "title": plan.title, "cmd": plan.command, "details": plan.details, "why": why, "always": plan.alwaysScope ?? ""]
+        if !questions.isEmpty { page["qs"] = questions.map(\.page) }
+        return page
     }
 }
 

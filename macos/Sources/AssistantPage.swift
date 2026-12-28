@@ -140,7 +140,9 @@ code{font:16px/1.55 ui-monospace,Menlo,monospace}.bub :not(pre)>code{background:
 .askc{align-self:stretch;margin-top:14px;padding:13px 16px 15px;background:#FFF4DC;border-radius:18px;box-shadow:0 0 0 2px #E9B96A;font-size:16px;line-height:1.45;color:#4A3827}
 .askc h3{margin:0 0 7px;font-size:17.3px;font-weight:700}.askc p{margin:0 0 9px;font-size:15px;overflow-wrap:anywhere}
 .askc pre{margin:0 0 8px;padding:7px 11px;background:#F1E7CB;border-radius:9px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:190px;overflow-y:auto;font:14.7px/1.4 ui-monospace,Menlo,monospace;-webkit-user-select:text;user-select:text}
-.askc div{display:flex;flex-wrap:wrap;gap:7px}.askc button{padding:5px 14px 6px;border-radius:11px;font-size:15.3px;font-weight:600;background:#F3E4BF;color:#4A3827;box-shadow:0 2px 0 #E0CB9B}.askc button:disabled{opacity:.55}.askc .yes{background:#A9CF86;color:#2F4A1C;box-shadow:0 2px 0 #8DB266}
+.askc div{display:flex;flex-wrap:wrap;gap:7px}
+.qst section{margin-bottom:14px}.qst .qo{flex-direction:column;flex-wrap:nowrap;gap:8px}.askc .qo button{display:block;width:100%;text-align:left;padding:9px 14px 10px;border-radius:14px;background:#FFFEF7;box-shadow:0 0 0 1.5px #E6D3A5}.askc .qo button:hover:not(:disabled){background:#FBF3DF}.askc .qo button[aria-pressed=true]{background:#E1EFD0;box-shadow:0 0 0 2px #7FA65A}.qo b,.qo small{display:block}.qo small{margin-top:2px;font-size:14.4px;line-height:1.4;font-weight:400;color:#665039}.qo pre{margin:7px 0 0}.qst .qt{box-sizing:border-box;width:100%;margin-top:8px;padding:9px 14px;border:0;border-radius:14px;background:#FFFEF7;box-shadow:0 0 0 1.5px #E6D3A5;font:inherit;font-size:15.3px;color:inherit}.qst .qt:focus{outline:0;box-shadow:0 0 0 2px #7FA65A}
+.askc button{padding:5px 14px 6px;border-radius:11px;font-size:15.3px;font-weight:600;background:#F3E4BF;color:#4A3827;box-shadow:0 2px 0 #E0CB9B}.askc button:disabled{opacity:.55}.askc .yes{background:#A9CF86;color:#2F4A1C;box-shadow:0 2px 0 #8DB266}
 /* 작업 줄 */
 details{align-self:flex-start;margin:14px 0 2px 8px;font-size:16px;max-width:90%}
 summary{cursor:pointer;list-style:none;display:flex;gap:9px;align-items:center}summary::-webkit-details-marker{display:none}
@@ -920,7 +922,8 @@ function chat(d){
  hadLive=!!d.running;
  if(!d.running&&!stopped&&nowIdx>=0&&(d.plan||(d.picks&&d.picks.length))){const p=document.createElement('div');p.className='picks';if(d.plan)p.innerHTML='<button class="toy clay plango" data-plan>이 계획대로 하기</button>';(d.picks||[]).forEach(t=>{const b=document.createElement('button');b.className='toy clay';b.dataset.q=t;b.textContent=t;p.append(b)});col.append(p)}
  // 허락 카드. 새 카드는 놓치지 않게 맨 아래로 내린다.
- if(d.running&&d.ask){const a=d.ask,b=document.createElement('div');b.className='askc';b.setAttribute('role','group');b.setAttribute('aria-label','허락 필요');
+ if(d.running&&d.ask&&d.ask.qs){const a=d.ask;col.append(qcard(a,''));if(askId!==a.id){askId=a.id;askAt=Date.now();follow=true}}
+ else if(d.running&&d.ask){const a=d.ask,b=document.createElement('div');b.className='askc';b.setAttribute('role','group');b.setAttribute('aria-label','허락 필요');
   b.innerHTML=`<h3>${esc(a.title)}</h3>${a.details.length?`<pre>${esc(a.details.join('\n'))}</pre>`:''}<p>실행할 명령</p><pre>${esc(a.cmd)}</pre>${a.why?`<p>레토가 적은 까닭: ${esc(a.why)}</p>`:''}${a.always?`<p>"계속 허용"은 이 대화에서 ${esc(a.always)}에만 적용돼요.</p>`:''}<div><button class="yes" data-ask="yes">허용</button>${a.always?'<button data-ask="always">이 대화에서 계속 허용</button>':''}<button data-ask="no">거절</button></div>`;
   col.append(b);if(askId!==a.id){askId=a.id;askAt=Date.now();follow=true}
   // 앞 카드를 두 번 눌러 새 카드까지 누르는 일이 없게 잠깐 꺼 둔다.
@@ -942,6 +945,27 @@ function tick(){timer=null;const t=L.text;if(!$('live')||shown>=t.length)return;
 function live(d){if(L.text.startsWith(d.text))shown=Math.min(shown,d.text.length);else if(!d.text.startsWith(L.text.slice(0,shown)))shown=0;L=d;if(reduce.matches||!P.typing)shown=L.text.length;paintLive();if(!timer)timer=setTimeout(tick,26)}
 
 let askId=null,askAt=0;
+// 스킬이 물은 선택지 카드. 대화를 다시 그려도 고른 것과 쓰던 글이 남게 같은 카드를 다시 붙임.
+const QC={};
+function qcard(a,place){const key=place+'|'+a.id,had=QC[key];if(had){if(had.typing)setTimeout(()=>{if(had.typing&&had.typing.isConnected)had.typing.focus()},0);return had}
+ Object.keys(QC).forEach(k=>{if(k.startsWith(place+'|'))delete QC[k]});
+ const b=document.createElement('div'),born=Date.now(),one=a.qs.length===1&&!a.qs[0].m;QC[key]=b;b.className='askc qst';b.setAttribute('role','group');b.setAttribute('aria-label','레토가 물어봐요');
+ b.innerHTML=a.qs.map((q,i)=>`<section data-qi="${i}"><h3>${esc(q.q)}</h3>${q.m?'<p>여러 개 골라도 돼요</p>':''}<div class="qo">${q.o.map((o,n)=>`<button data-qo="${n}" aria-pressed="false"><b>${esc(o[0])}</b>${o[1]?`<small>${esc(o[1])}</small>`:''}${o[2]?`<pre>${esc(o[2])}</pre>`:''}</button>`).join('')}</div><input class="qt" placeholder="다른 답 직접 쓰기" aria-label="${esc(q.q)} 직접 쓰기"></section>`).join('')+'<div class="qf"><button class="yes" data-qsend disabled>답 보내기</button><button data-qskip>건너뛰기</button></div>';
+ const S=[...b.querySelectorAll('section')],go=b.querySelector('[data-qsend]');
+ const value=(s,i)=>{const t=s.querySelector('.qt').value.trim(),on=[...s.querySelectorAll('[aria-pressed=true]')].map(x=>a.qs[i].o[+x.dataset.qo][0]);return (a.qs[i].m?[...on,...(t?[t]:[])]:t?[t]:on).join(', ')};
+ const ready=()=>{const ok=S.every((s,i)=>value(s,i));go.disabled=!ok;return ok};
+ const close=()=>b.querySelectorAll('button,input').forEach(x=>x.disabled=true);
+ const send=()=>{if(!ready())return;const ans={};S.forEach((s,i)=>ans[a.qs[i].q]=value(s,i));b.typing=null;close();post('ask',{id:a.id,v:'yes',ans})};
+ b.addEventListener('click',e=>{e.stopPropagation();const t=e.target;if(Date.now()-born<600)return;
+  if(t.closest('[data-qskip]')){b.typing=null;close();post('ask',{id:a.id,v:'no'});return}
+  if(t.closest('[data-qsend]'))return send();
+  const o=t.closest('[data-qo]');if(!o)return;const s=o.closest('section'),q=a.qs[+s.dataset.qi],on=o.getAttribute('aria-pressed')!=='true';
+  if(!q.m){s.querySelectorAll('[data-qo]').forEach(x=>x.setAttribute('aria-pressed','false'));s.querySelector('.qt').value=''}
+  o.setAttribute('aria-pressed',on);ready();if(one&&on)send()});
+ b.addEventListener('input',e=>{const s=e.target.closest('section');if(!a.qs[+s.dataset.qi].m&&e.target.value.trim())s.querySelectorAll('[data-qo]').forEach(x=>x.setAttribute('aria-pressed','false'));ready()});
+ b.addEventListener('focusin',e=>{b.typing=e.target.matches('.qt')?e.target:null});b.addEventListener('focusout',()=>{if(b.isConnected)b.typing=null});
+ b.addEventListener('keydown',e=>{if(!e.target.matches('.qt')||e.metaKey||e.ctrlKey)return;e.stopPropagation();if(e.key==='Enter'&&!e.isComposing&&e.keyCode!==229){e.preventDefault();send()}});
+ return b}
 col.addEventListener('click',e=>{const t=e.target,lv=$('live');
  const ak=t.closest('[data-ask]');if(ak){ak.closest('.askc').querySelectorAll('button').forEach(b=>b.disabled=true);post('ask',{id:askId,v:ak.dataset.ask});return}
  if(lv&&lv.contains(t)&&L.text&&shown<L.text.length){shown=L.text.length;paintLive()}
@@ -1397,7 +1421,8 @@ function drawSide(id){const o=$('pbody'),d=SIDE[id];if(!o)return;if(!d){o.innerH
   if(!E.length&&!d.running)box.innerHTML='<div class="pempty"><b>새 대화</b>아래에 말을 쓰고 Enter 로 보내세요.</div>';
   if(d.running){const b=document.createElement('div');b.className='msg ai old slive';b.innerHTML='<div class="bub clay">'+tag(d.state||'생각 중','go')+'<div class="body"></div></div>';box.append(b);sidePaint(b,d)}
   else if(d.picks&&d.picks.length){const p=document.createElement('div');p.className='picks';d.picks.forEach(t=>{const b=document.createElement('button');b.className='toy clay';b.dataset.sq=t;b.textContent=t;p.append(b)});box.append(p)}
-  if(d.running&&d.ask){const a=d.ask,b=document.createElement('div');b.className='askc';b.setAttribute('role','group');b.setAttribute('aria-label','허락 필요');
+  if(d.running&&d.ask&&d.ask.qs)box.append(qcard(d.ask,id));
+  else if(d.running&&d.ask){const a=d.ask,b=document.createElement('div');b.className='askc';b.setAttribute('role','group');b.setAttribute('aria-label','허락 필요');
    b.innerHTML=`<h3>${esc(a.title)}</h3>${a.details.length?`<pre>${esc(a.details.join('\n'))}</pre>`:''}<p>실행할 명령</p><pre>${esc(a.cmd)}</pre>${a.why?`<p>레토가 적은 까닭: ${esc(a.why)}</p>`:''}${a.always?`<p>"계속 허용"은 이 대화에서 ${esc(a.always)}에만 적용돼요.</p>`:''}<div><button class="yes" data-ask="yes" data-aid="${esc(a.id)}">허용</button>${a.always?`<button data-ask="always" data-aid="${esc(a.id)}">이 대화에서 계속 허용</button>`:''}<button data-ask="no" data-aid="${esc(a.id)}">거절</button></div>`;box.append(b);
    if(sideAsk.id!==a.id)sideAsk={id:a.id,at:Date.now()};const bs=b.querySelectorAll('button'),left=600-(Date.now()-sideAsk.at);if(left>0){bs.forEach(x=>x.disabled=true);setTimeout(()=>bs.forEach(x=>x.disabled=false),left)}}
  }finally{LINKS=links;RAW=raw}
