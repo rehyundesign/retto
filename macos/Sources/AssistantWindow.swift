@@ -2692,7 +2692,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
             } else { browser.go(id, way, address: message["t"] as? String) }
         case "webPick": message["on"] as? Bool == true ? browser.startPicking() : browser.stopPicking()
         case "layout":
-            if let sizes = (message["v"] as? [NSNumber])?.map(\.doubleValue), sizes.count == 3 { assistantDefaults.set(sizes, forKey: "assistantPref.layout") }
+            if let sizes = (message["v"] as? [NSNumber])?.map(\.doubleValue), (3...4).contains(sizes.count) { assistantDefaults.set(sizes, forKey: "assistantPref.layout") }
         case "notes":
             guard let id = message["k"] as? String, conversation(id) != nil, let list = message["v"] as? [[String: Any]] else { return }
             store.saveNotes(id, Array(list.prefix(200)))
@@ -6822,6 +6822,23 @@ extension AssistantWindow {
         _ = js("(R.key({n:'close'}),1)"); wait(2, until: { !tasksOpen && !browser.host.isHidden })
         check("⌘W 는 목록만 닫음", !tasksOpen && !dock.isHidden && !browser.host.isHidden && js("R.where().tabs.length") == tabCount)
         updateTasks([])
+
+        // 카톡은 창이 넓어도 좁게 열리고, 다른 탭으로 가면 원래 폭.
+        let wide = Double(js("document.getElementById('pane').getBoundingClientRect().width")) ?? 0
+        callPage("openSide", "retto:kakao"); wait(0.3)
+        see("카톡 폭", "Math.abs(document.getElementById('pmain').getBoundingClientRect().width*.75-380)<3", "true")
+        _ = js("(document.querySelector('#rail [data-tool=kakao]').click(),1)")
+        see("카톡 단추를 다시 누르면 닫힘", "R.where().tabs.includes('retto:kakao')", "false")
+        for name in ["files", "find", "git", "term", "kakao"] {
+            let press = "(document.querySelector('#rail [data-tool=\(name)]').click(),1)", on = "document.querySelector('#rail [data-tool=\(name)]').classList.contains('on')"
+            if js(on) == "true" { _ = js(press); wait(0.1) }
+            _ = js(press); see("막대 \(name) 열림", on, "true")
+            _ = js(press); see("막대 \(name) 닫힘", on, "false")
+        }
+        check("카톡 단추가 맨 아래", js("document.querySelector('#rail').lastElementChild.dataset.tool") == "kakao")
+        callPage("tool", "find"); callPage("tool", "term"); wait(0.2)
+        callPage("openSide", page); wait(0.3)
+        check("다른 탭은 원래 폭", abs((Double(js("document.getElementById('pane').getBoundingClientRect().width")) ?? -9) - wide) < 1.5)
 
         // 좁은 창: 도구가 문서 위에 겹치고, 문서를 누르면 닫힘.
         _ = js("(R.key({n:'closeAll'}),1)"); wait(0.3)
