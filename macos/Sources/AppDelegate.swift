@@ -149,7 +149,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         seenSessions = seen
     }
 
-    /// 입력 대기가 있으면 해당 집합을 표시하고, 없으면 완료·Slack 알림을 표시한다.
+    /// 입력 대기, 안 읽은 실패, 완료, Slack 알림을 모두 셈.
     /// 배지 숫자와 클릭했을 때 나오는 목록은 같은 집합을 사용한다.
     private func badgeSessions() -> [StatePayload] {
         attentionBadgeSessions(sessions, needsAttention: needsAttention)
