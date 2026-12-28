@@ -5828,6 +5828,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         // 웹 화면은 보이는 창에서만 그려져서, 화면 밖 구석에 거의 투명하게 띄운다.
         keepDrawing()
         window.alphaValue = 0.01
+        window.ignoresMouseEvents = true   // 안 보이는 시험 창이 아래 앱의 클릭과 스크롤을 가로채지 않게 함
         window.setFrameOrigin(NSPoint(x: -size.width + 40, y: 0))
         window.orderFrontRegardless()
         contextLoaded = true
@@ -6372,6 +6373,7 @@ extension AssistantWindow {
         searchPath = bin.path + ":" + searchPath
         contextLoaded = true
         window.alphaValue = 0
+        window.ignoresMouseEvents = true   // 안 보이는 시험 창이 아래 앱의 클릭과 스크롤을 가로채지 않게 함
         window.setFrameAutosaveName("")
         window.orderFront(nil)
         wait(15, until: { pageReady }); wait(0.3)
@@ -6731,6 +6733,7 @@ extension AssistantWindow {
         searchPath = bin.path + ":" + searchPath
         contextLoaded = true
         window.alphaValue = 0
+        window.ignoresMouseEvents = true   // 안 보이는 시험 창이 아래 앱의 클릭과 스크롤을 가로채지 않게 함
         window.setFrameAutosaveName("")
         window.setContentSize(NSSize(width: 1280, height: 760))
         window.orderFront(nil)
