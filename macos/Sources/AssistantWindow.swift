@@ -4346,6 +4346,38 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         queue.indices.filter { queue[$0].conversationId == conversationId }
     }
 
+    /// 답하는 중인 Claude 에 말을 바로 보냄. 기록에도 바로 남겨 대화에 보임. 못 보내면 false.
+    private func inject(_ text: String, items: [PendingAttachment], conversation: AssistantConversation, run: AssistantActiveRun) -> Bool {
+        guard conversation.engine == .claude, !run.stoppedByUser, run.runner.isRunning else { return false }
+        var attachments: [String] = []
+        for (index, item) in items.enumerated() {
+            if let file = item.file, let copy = store.storeAttachment(file, conversation: conversation) {
+                attachments.append(copy.path)
+            } else if let data = item.imageData, let copy = store.storePastedImage(data, conversation: conversation, index: index) {
+                attachments.append(copy.path)
+            }
+        }
+        let message = text.isEmpty ? "첨부한 파일을 봐 줘." : text
+        guard run.runner.say(assistantPrompt(message, attachments: attachments)) else {
+            // 다른 길(멈추고 보내기)이 다시 복사하므로 여기서 만든 사본은 지움.
+            attachments.forEach { try? FileManager.default.removeItem(atPath: $0) }
+            return false
+        }
+        // 써지던 조각은 그대로 둠. claude 가 그 말을 다 쓰면 온전한 글로 다시 오므로 여기서 남기면 두 번 남음.
+        store.append(AssistantEntry(at: Date().timeIntervalSince1970, role: .user, text: message, engine: conversation.engine,
+                                    attachments: attachments.isEmpty ? nil : attachments), to: conversation)
+        if items.count > attachments.count {
+            store.append(AssistantEntry(at: Date().timeIntervalSince1970, role: .notice,
+                                        text: "첨부 \(items.count - attachments.count)개를 복사하지 못해 빼고 보냈어요.", engine: conversation.engine),
+                         to: conversation)
+        }
+        if AssistantPrefs.on("scrollOnSend") { callPage("bottom", true) }
+        if self.current?.id == conversation.id { pushChat(); pushLive() }
+        pushSide(conversation.id)
+        updateChrome()
+        return true
+    }
+
     /// 지금 보낼 말을 맨 앞에 넣음. 멈추는 중에 또 누르면 앞서 넣은 말 뒤에 이어 붙여 한 번에 보냄.
     private func addNow(_ item: QueuedSend) {
         if let slot = queue.firstIndex(where: { $0.now && $0.conversationId == item.conversationId }) {
@@ -4421,6 +4453,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
 
     private func queueNow(_ order: Int) {
         guard let current, var item = takeQueued(order) else { return }
+        if let run = runs[current.id], inject(item.text, items: item.items, conversation: current, run: run) { updateChrome(); return }
         // 앞 답을 멈추고 보낼 때는 대기 판 대신 대화에 바로 보임.
         item.now = runs[current.id] != nil
         if item.now { addNow(item) } else { queue.insert(item, at: 0) }
@@ -5114,6 +5147,12 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         guard let current, let run = runs[current.id] else { send(); return }
         let text = input.string.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty || !pending.isEmpty else { return }
+        // Claude 는 답을 멈추지 않고 지금 답에 말을 끼워 넣음(Orca 와 같음).
+        if inject(text, items: pending, conversation: current, run: run) {
+            clearComposer()
+            return
+        }
+        // 끼워 넣지 못하면(Codex, 읽기만, 답이 끝나 가는 중) 지금 답을 멈추고 바로 보냄.
         addNow(QueuedSend(conversationId: current.id, text: text, items: pending, now: true))
         held.remove(current.id)
         clearComposer()
@@ -6271,6 +6310,8 @@ extension AssistantWindow {
         # 진짜 claude 처럼 멈춤 신호를 받으면 실패 결과를 내고 끝남.
         trap 'echo "{\\"type\\":\\"result\\",\\"subtype\\":\\"error_during_execution\\",\\"is_error\\":true,\\"session_id\\":\\"$id\\"}"; exit 0' INT
         [ -e '\(store.root.path)/slow' ] && { sleep 20 & wait; }
+        # 답하는 중에 끼워 넣은 말을 한 줄 더 읽어 적음.
+        [ -e '\(store.root.path)/listen' ] && { read -r extra; printf '%s\n' "$extra" >> '\(seen.path)'; }
         [ -e '\(store.root.path)/broken' ] && { echo '{"type":"result","subtype":"error","is_error":true,"result":"No conversation found"}'; exit 1; }
         echo '{"type":"system","subtype":"init","session_id":"'$id'","model":"claude-opus-5-6"}'
         echo '{"type":"assistant","message":{"content":[{"type":"text","text":"답 '$id'"}]},"session_id":"'$id'"}'
@@ -6522,12 +6563,32 @@ extension AssistantWindow {
         let quick = finish()
         check("추천 말을 보내도 쓰던 글", quick.contains("추천 말") && input.string == "쓰던 글")
         input.string = ""
-        // 답하는 중 ⌘엔터: 지금 답을 멈추고 입력칸 말을 바로 보냄.
+        // 답하는 중 ⌘엔터(Claude): 답을 멈추지 않고 지금 답에 말을 끼워 넣음. 기록과 대화에 바로 보임.
+        let listen = store.root.appendingPathComponent("listen")
+        FileManager.default.createFile(atPath: listen.path, contents: Data())
+        select(first); wait(0.4)
+        startTurn(conversationId: first.id, text: "듣는 질문", items: []); wait(1)
+        window.makeFirstResponder(input)
+        input.string = "끼운 질문"; inputChanged()
+        if let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: window.windowNumber,
+                                        context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36) {
+            input.keyDown(with: event)
+        }
+        let injectedNow = input.string.isEmpty && queue.isEmpty && queuePanel.isHidden && runs[first.id]?.stoppedByUser == false
+            && store.entries(first).last.map { $0.role == .user && $0.text == "끼운 질문" } == true
+            && js("[...document.querySelectorAll('.msg.me .bub')].pop().textContent") == "끼운 질문"
+        try? FileManager.default.removeItem(at: listen)
+        let heard = finish()
+        check("답하는 중 ⌘엔터는 멈추지 않고 끼워 넣음", injectedNow && heard.contains("끼운 질문")
+            && !store.entries(first).suffix(4).contains { $0.role == .error })
+
+        // 끼워 넣지 못할 때(입력이 닫힘): 지금 답을 멈추고 입력칸 말을 바로 보냄.
         let slow = store.root.appendingPathComponent("slow")
         FileManager.default.createFile(atPath: slow.path, contents: Data())
         select(first); wait(0.4)
         startTurn(conversationId: first.id, text: "느린 질문", items: []); wait(1.5)
         window.makeFirstResponder(input)
+        runs[first.id]?.runner.closeInput()
         input.string = "지금 질문"; inputChanged()
         try? FileManager.default.removeItem(at: slow)
         if let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: window.windowNumber,
