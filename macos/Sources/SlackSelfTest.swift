@@ -353,6 +353,7 @@ func runSlackSelfTest() -> Int32 {
         check(renderSlackNoticePreview(pairPayload, to: CommandLine.arguments[index + 1]), "grouped notification rendering")
     }
     checkSlackReadSyncIntegration(check)
+    checkSlackCatchUp(check)
     print("Slack: \(checks) checks, \(failures.count) failures")
     for failure in failures { print("FAIL: " + failure) }
     return failures.isEmpty ? 0 : 1

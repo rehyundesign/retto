@@ -116,7 +116,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         displayState(
             state: payload.petState,
             updatedAtMs: payload.updatedAtMs,
-            seenAtMs: seenSessions[payload.id],
+            // Slack 은 읽은 알림을 목록에서 바로 뺌. 남아 있으면 안 읽은 것.
+            seenAtMs: payload.source == "slack" ? nil : seenSessions[payload.id],
             transcriptModifiedAtMs: transcriptModifiedAtMs(path: payload.transcriptPath),
             nowMs: Date().timeIntervalSince1970 * 1000,
             stateSource: payload.stateSource
@@ -126,6 +127,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func needsAttention(_ payload: StatePayload) -> Bool {
         if payload.petState == .waiting, !payload.isClosed { return true }
         guard payload.needsAttention else { return false }
+        // Slack 은 Slack 의 읽음 위치로만 판단함. 아래 "오래전 일" 규칙을 쓰면 꺼져 있던 동안 온 메시지가 다시 가려짐.
+        if payload.source == "slack" { return true }
         if isSeen(updatedAtMs: payload.updatedAtMs, seenAtMs: seenSessions[payload.id]) { return false }
         // 앱이 켜지기 한참 전에 끝난 일은 조용히 읽음으로 넘긴다. 첫 설치나 재시작 뒤에
         // 이레치 완료 세션이 한꺼번에 배지로 몰려오던 문제.
@@ -215,6 +218,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             guard let self else { return }
             self.taskStatusDiagnostics.recordSlack(self.slack.diagnosticsSnapshot)
         }
+        slack.restoreLogs(from: FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent(".claude/retto-pet/slack-current.json"))
         slack.restore()
         // 상태 파일을 한 번 읽고 나서 정한다. 곧바로 보면 소식이 있는 사람에게도 창이 뜬다.
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
@@ -852,6 +857,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 unreadablePaths: codexTranscriptStatusReader.unreadablePaths, slackNotice: slack.connectionIssue),
             isPinned: selectedPayload.id == pinnedSessionId
         )
+        if selectedPayload.source == "slack" { slack.noteShown(groupID: selectedPayload.id) }
         rebuildSessionsMenu()
     }
 
