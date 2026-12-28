@@ -12,7 +12,10 @@ final class AssistantToolbox {
     private let environment: [String: String]
     private let queue = DispatchQueue(label: "retto.toolbox", qos: .userInitiated, attributes: .concurrent)
     /// 상태, 커밋, 되돌리기는 한 줄로 세움(index.lock 이 겹치지 않게).
-    private let gitQueue = DispatchQueue(label: "retto.toolbox.git", qos: .userInitiated)
+    let gitQueue = DispatchQueue(label: "retto.toolbox.git", qos: .userInitiated)
+    /// GitHub 읽기는 느려서 git 과 따로 세움.
+    let prQueue = DispatchQueue(label: "retto.toolbox.pr", qos: .utility)
+    private let gh: URL?
     /// 대화마다 터미널 하나. 옆 보기나 창을 닫아도 돌고, 레토를 끄면 끝남.
     private var shells: [String: AssistantShell] = [:]
     private var ending: [AssistantShell] = []
@@ -22,6 +25,7 @@ final class AssistantToolbox {
 
     init(searchPath: String) {
         git = assistantExecutable("git", searchPath: searchPath)
+        gh = assistantExecutable("gh", searchPath: searchPath)
         var env = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("GIT_") }
         env["PATH"] = searchPath
         env["PAGER"] = "cat"
@@ -225,25 +229,53 @@ final class AssistantToolbox {
         runGit(repo, ["show-ref", "--verify", "--quiet", "refs/heads/" + name]).0 == 0
     }
 
-    private func runGit(_ folder: URL, _ arguments: [String], limit: Int = 8_000_000) -> (Int32, String, String) {
+    /// 훅은 끔. 레포가 .githooks 처럼 작업 폴더 안의 훅을 쓰면 AI 가 만든 훅이 샌드박스 밖에서 돌기 때문. 사람이 누른 커밋만 hooks 로 켬.
+    func runGit(_ folder: URL, _ arguments: [String], extra: [String: String] = [:], hooks: Bool = false, limit: Int = 8_000_000, input: Data? = nil) -> (Int32, String, String) {
         guard let fixed = pin(folder) else { return (1, "", Self.refused) }
-        return runGitRaw(folder, ["-c", "core.fsmonitor=false"] + arguments, env: fixed, limit: limit)
+        return runGitRaw(folder, ["-c", "core.fsmonitor=false"] + (hooks ? [] : ["-c", "core.hooksPath=/dev/null"]) + arguments, env: fixed.merging(extra) { _, new in new }, limit: limit, input: input)
     }
 
-    private func runGitRaw(_ folder: URL, _ arguments: [String], env extra: [String: String], limit: Int = 8_000_000) -> (Int32, String, String) {
+    /// GitHub 읽기. 레포는 인자로만 정하므로 폴더는 홈에서 돌림. 30초가 넘으면 그만둠.
+    func runGh(_ arguments: [String]) -> (Int32, Data) {
+        guard let gh else { return (127, Data()) }
+        let process = Process()
+        process.executableURL = gh
+        process.arguments = arguments
+        process.currentDirectoryURL = FileManager.default.homeDirectoryForCurrentUser
+        process.environment = environment.merging(["GH_PROMPT_DISABLED": "1", "NO_COLOR": "1"]) { _, new in new }
+        process.standardInput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        let out = Pipe()
+        process.standardOutput = out
+        guard (try? process.run()) != nil else { return (1, Data()) }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 30) { if process.isRunning { process.terminate() } }
+        let data = out.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        return (process.terminationStatus, data)
+    }
+
+    private func runGitRaw(_ folder: URL, _ arguments: [String], env extra: [String: String], limit: Int = 8_000_000, input: Data? = nil) -> (Int32, String, String) {
         guard let git else { return (127, "", "git 을 찾지 못했어요") }
         let process = Process()
         process.executableURL = git
         process.arguments = ["-C", folder.path] + arguments
         // 경로 인자를 글자 그대로 읽게 함. 없으면 "app/[id]" 가 "app/i" 까지 맞음.
         var env = environment.merging(extra) { _, new in new }
-        env["GIT_LITERAL_PATHSPECS"] = "1"
+        if extra["GIT_LITERAL_PATHSPECS"] == nil { env["GIT_LITERAL_PATHSPECS"] = "1" }
         process.environment = env
-        process.standardInput = FileHandle.nullDevice
+        let feed = input.map { _ in Pipe() }
+        process.standardInput = feed ?? FileHandle.nullDevice
         let out = Pipe(), err = Pipe()
         process.standardOutput = out
         process.standardError = err
         guard (try? process.run()) != nil else { return (1, "", "git 을 실행하지 못했어요") }
+        if let feed, let input {
+            // 입력(패치)은 뒤에서 써서 출력 읽기와 서로 막히지 않게 함.
+            DispatchQueue.global().async {
+                try? feed.fileHandleForWriting.write(contentsOf: input)
+                try? feed.fileHandleForWriting.close()
+            }
+        }
         var data = Data()
         var errData = Data()
         let group = DispatchGroup()
@@ -342,11 +374,11 @@ final class AssistantToolbox {
             // 훅 폴더가 작업 폴더 안(.githooks 등, AI 가 쓸 수 있는 자리)이면 커밋 훅을 돌리지 않음.
             var hookNote = ""
             if added.0 == 0 {
-                let hooks = self.runGit(root, ["rev-parse", "--git-path", "hooks"]).1.trimmingCharacters(in: .whitespacesAndNewlines)
+                let hooks = self.runGit(root, ["rev-parse", "--git-path", "hooks"], hooks: true).1.trimmingCharacters(in: .whitespacesAndNewlines)
                 let here = Self.real(root.path) ?? root.path, place = Self.real(hooks) ?? hooks
                 let inside = !hooks.hasPrefix("/") || place == here || place.hasPrefix(here + "/")
                 if inside { hookNote = "\n(작업 폴더 안의 훅은 돌리지 않았어요)" }
-                result = self.runGit(root, (inside ? ["-c", "core.hooksPath=/dev/null"] : []) + ["commit", "-m", message] + only)
+                result = self.runGit(root, ["commit", "-m", message] + only, hooks: !inside)
             }
             let text = (result.1 + result.2).trimmingCharacters(in: .whitespacesAndNewlines) + hookNote
             DispatchQueue.main.async {
@@ -451,6 +483,182 @@ final class AssistantToolbox {
                 }
             }
             DispatchQueue.main.async { self.send("found", ["k": key, "q": query, "items": items, "more": items.count >= 300]) }
+        }
+    }
+
+    // MARK: 파일 안 바꾸기
+
+    /// 찾은 글(대소문자 무시, 글자 그대로)이 든 파일과 곳 수. 작업 폴더 안 파일만.
+    private func replaceTargets(_ query: String, roots: [URL]) -> [(URL, Int)] {
+        var out: [(URL, Int)] = []
+        var seen = Set<String>()
+        for root in roots where pin(root) != nil {
+            let listed = runGit(root, ["grep", "-l", "-I", "-i", "-F", "--untracked", "-z", "-e", query]).1
+            let rootReal = Self.real(root.path) ?? root.path
+            for rel in listed.split(separator: "\0").map(String.init) where !rel.isEmpty {
+                let url = root.appendingPathComponent(rel)
+                // 링크를 따라 작업 폴더 밖으로 나가는 파일은 바꾸지 않음.
+                guard let real = Self.real(url.path), real.hasPrefix(rootReal + "/"), Self.kind(url.path) == .typeRegular,
+                      seen.insert(real).inserted,
+                      // 5MB 넘는 파일(로그 등)은 건너뜀.
+                      ((try? FileManager.default.attributesOfItem(atPath: real))?[.size] as? Int ?? .max) <= 5_000_000,
+                      let text = Self.readText(url)?.text else { continue }
+                let count = text.lowercased().components(separatedBy: query.lowercased()).count - 1
+                if count > 0 { out.append((url, count)) }
+            }
+        }
+        return out
+    }
+
+    /// 바꿀 곳 세기(미리보기). done(파일 수, 곳 수).
+    func replaceCount(query: String, roots: [URL], done: @escaping (Int, Int) -> Void) {
+        gitQueue.async { [weak self] in
+            let targets = self?.replaceTargets(query, roots: roots) ?? []
+            DispatchQueue.main.async { done(targets.count, targets.reduce(0) { $0 + $1.1 }) }
+        }
+    }
+
+    /// 모두 바꾸기. 대소문자 무시로 찾아 글자 그대로 바꿈. done(바꾼 파일 경로들).
+    func replaceAll(query: String, with replacement: String, roots: [URL], done: @escaping ([String]) -> Void) {
+        gitQueue.async { [weak self] in
+            var changed: [String] = []
+            for (url, _) in self?.replaceTargets(query, roots: roots) ?? [] {
+                guard let (text, bom) = Self.readText(url) else { continue }
+                let next = text.replacingOccurrences(of: query, with: replacement, options: [.caseInsensitive, .literal])
+                guard next != text else { continue }
+                // 읽을 때 있던 UTF-8 BOM 은 다시 붙임. 권한은 atomic 쓰기가 원래 파일 것을 이어받음.
+                var data = Data(bom ? [0xEF, 0xBB, 0xBF] : [])
+                data.append(Data(next.utf8))
+                if (try? data.write(to: url, options: .atomic)) != nil { changed.append(url.path) }
+            }
+            DispatchQueue.main.async { done(changed) }
+        }
+    }
+
+    /// UTF-8 글 읽기. 앞에 BOM 이 있었는지도 돌려줌(바꿀 때 다시 붙이려고).
+    private static func readText(_ url: URL) -> (text: String, bom: Bool)? {
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        let bom = data.starts(with: [0xEF, 0xBB, 0xBF])
+        guard let text = String(data: bom ? data.dropFirst(3) : data, encoding: .utf8) else { return nil }
+        return (text, bom)
+    }
+
+    // MARK: 파일 기록
+
+    /// root 가 roots 중 하나와 같은 자리인지(링크 풀어 비교).
+    private func within(_ root: URL, _ roots: [URL]) -> Bool {
+        let real = Self.real(root.path) ?? root.path
+        return roots.contains { Self.real($0.path) == real }
+    }
+
+    /// 파일이 든 레포 맨 위 폴더와 그 안의 상대 경로.
+    private func repoPlace(_ path: String) -> (URL, String)? {
+        let file = URL(fileURLWithPath: path)
+        let folder = file.deletingLastPathComponent()
+        let top = runGit(folder, ["rev-parse", "--show-toplevel"]).1.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !top.isEmpty, let realTop = Self.real(top), let realFile = Self.real(folder.path).map({ $0 + "/" + file.lastPathComponent }),
+              realFile.hasPrefix(realTop + "/") else { return nil }
+        return (URL(fileURLWithPath: top), String(realFile.dropFirst(realTop.count + 1)))
+    }
+
+    /// 파일의 지난 커밋(최근 40개). 이름을 바꾼 것도 따라감.
+    func fileHistory(path: String, roots: [URL], done: @escaping ([[String: String]], String?) -> Void) {
+        gitQueue.async { [weak self] in
+            // 레포 설정의 프로그램(textconv 등)이 돌 수 있어 이 대화 작업 폴더나 내 레포 안 파일만.
+            guard let self, let (root, rel) = self.repoPlace(path) else {
+                DispatchQueue.main.async { done([], "git 레포 안의 파일이 아니에요") }
+                return
+            }
+            guard self.within(root, roots) else {
+                DispatchQueue.main.async { done([], "이 대화 작업 폴더나 내 레포의 파일만 기록을 볼 수 있어요") }
+                return
+            }
+            let out = self.runGit(root, ["log", "--follow", "--format=%h%x09%s%x09%an%x09%cr", "-40", "--", rel])
+            let items = out.1.split(separator: "\n").compactMap { line -> [String: String]? in
+                let parts = line.split(separator: "\t", maxSplits: 3).map(String.init)
+                return parts.count == 4 ? ["h": parts[0], "t": parts[1], "a": parts[2], "w": parts[3]] : nil
+            }
+            DispatchQueue.main.async { done(items, out.0 == 0 ? nil : String(out.2.prefix(300))) }
+        }
+    }
+
+    /// 한 커밋에서 이 파일이 바뀐 점.
+    func fileChange(path: String, hash: String, roots: [URL], done: @escaping (String) -> Void) {
+        gitQueue.async { [weak self] in
+            guard let self, hash.range(of: "^[0-9a-f]{4,40}$", options: .regularExpression) != nil,
+                  let (root, rel) = self.repoPlace(path), self.within(root, roots) else { DispatchQueue.main.async { done("") }; return }
+            let out = self.runGit(root, ["show", "--no-textconv", "--no-ext-diff", "--format=%h %s%n%an, %cr%n", hash, "--", rel], limit: 2_000_000)
+            DispatchQueue.main.async { done(out.1) }
+        }
+    }
+
+    // MARK: 덩어리 단위로 담기
+
+    /// git diff 출력을 머리(파일 정보)와 덩어리(@@ 부터)로 나눔.
+    static func splitHunks(_ diff: String) -> (head: String, hunks: [String]) {
+        var head: [Substring] = []
+        var hunks: [[Substring]] = []
+        // \r\n 을 한 글자로 보지 않게 \n 기준으로 나눔(CRLF 파일의 덩어리가 합쳐지지 않게).
+        for line in diff.components(separatedBy: "\n").map({ Substring($0) }) {
+            if line.hasPrefix("@@") { hunks.append([line]) }
+            else if hunks.isEmpty { head.append(line) }
+            else { hunks[hunks.count - 1].append(line) }
+        }
+        // 맨 끝 빈 줄은 덩어리에 넣지 않음.
+        if var last = hunks.popLast() {
+            while last.last == "" { last.removeLast() }
+            hunks.append(last)
+        }
+        return (head.joined(separator: "\n"), hunks.map { $0.joined(separator: "\n") })
+    }
+
+    /// 파일의 덩어리 목록. staged 면 담아 둔 것, 아니면 아직 안 담은 것. 작업 폴더 안 파일만.
+    func hunks(path: String, staged: Bool, roots: [URL], done: @escaping ([String]) -> Void) {
+        gitQueue.async { [weak self] in
+            guard let self, let (root, rel) = self.repoPlace(path), roots.contains(where: { Self.real($0.path) == Self.real(root.path) }) else {
+                DispatchQueue.main.async { done([]) }; return
+            }
+            let diff = self.runGit(root, Self.diffArguments + (staged ? ["--cached"] : []) + ["--", rel]).1
+            let parts = Self.splitHunks(diff).hunks
+            DispatchQueue.main.async { done(parts) }
+        }
+    }
+
+    /// 덩어리용 diff 인자. 앞붙이(a/, b/)를 고정하고 textconv 를 꺼서 패치가 원본에 그대로 맞게 함.
+    static let diffArguments = ["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/", "-U3"]
+
+    /// 덩어리 하나를 담거나(stage) 뺌(unstage). 커밋은 따로("담은 것만 커밋").
+    func stageHunk(path: String, index: Int, expected: String, unstage: Bool, roots: [URL], done: @escaping (Bool, String) -> Void) {
+        gitQueue.async { [weak self] in
+            guard let self, let (root, rel) = self.repoPlace(path), roots.contains(where: { Self.real($0.path) == Self.real(root.path) }) else {
+                DispatchQueue.main.async { done(false, "이 대화 작업 폴더의 파일이 아니에요") }; return
+            }
+            let diff = self.runGit(root, Self.diffArguments + (unstage ? ["--cached"] : []) + ["--", rel]).1
+            let (head, parts) = Self.splitHunks(diff)
+            // 화면에서 본 덩어리와 지금 덩어리가 같을 때만(그사이 파일이 바뀌면 다른 덩어리가 담기지 않게).
+            guard parts.indices.contains(index), !head.isEmpty, parts[index] == expected else {
+                DispatchQueue.main.async { done(false, "파일이 그사이 바뀌었어요. 다시 불러와 주세요") }; return
+            }
+            let patch = head + "\n" + parts[index] + "\n"
+            let result = self.runGit(root, ["apply", "--cached"] + (unstage ? ["-R"] : []) + ["-"], input: Data(patch.utf8))
+            DispatchQueue.main.async { done(result.0 == 0, String(result.2.prefix(400))) }
+        }
+    }
+
+    /// 담아 둔 것만 커밋(add 없이). 커밋 훅 규칙은 commit 과 같음.
+    func commitStaged(key: String, root: URL, message: String, roots: [URL]) {
+        gitQueue.async { [weak self] in
+            guard let self else { return }
+            let hooks = self.runGit(root, ["rev-parse", "--git-path", "hooks"]).1.trimmingCharacters(in: .whitespacesAndNewlines)
+            let here = Self.real(root.path) ?? root.path, place = Self.real(hooks) ?? hooks
+            let inside = !hooks.hasPrefix("/") || place == here || place.hasPrefix(here + "/")
+            // 사람이 누른 커밋이라 훅을 켬. 단 훅 자리가 작업 폴더 안이면 끔(commit 과 같은 규칙).
+            let result = self.runGit(root, (inside ? ["-c", "core.hooksPath=/dev/null"] : []) + ["commit", "-m", message], hooks: true)
+            let text = (result.1 + result.2).trimmingCharacters(in: .whitespacesAndNewlines) + (inside ? "\n(작업 폴더 안의 훅은 돌리지 않았어요)" : "")
+            DispatchQueue.main.async {
+                self.send("gitDone", ["k": key, "ok": result.0 == 0, "t": String(text.suffix(4000))])
+                self.status(key: key, roots: roots)
+            }
         }
     }
 }

@@ -661,7 +661,14 @@ final class TranscriptReader {
     private var cachedSize: UInt64 = 0
     private var cachedModified = Date.distantPast
     private var cachedText = ""
+    private var cachedAsks: Bool?
     private var cachedTitle = ""
+
+    /// 가장 최근 답이 물음이나 부탁으로 끝났는지. 잘리지 않은 글로 판단함. 못 읽었으면 nil.
+    func latestAnswerAsks(at path: String?) -> Bool? {
+        refresh(at: path)
+        return cachedAsks
+    }
 
     func latestAssistantText(at path: String?) -> String? {
         refresh(at: path)
@@ -682,12 +689,12 @@ final class TranscriptReader {
     /// atime 으로 판단하는데, 우리가 읽은 흔적을 남기면 자기가 자기를 읽음 처리해 버린다.
     private func refresh(at path: String?) {
         guard let path, !path.isEmpty else {
-            cachedPath = ""; cachedText = ""; cachedTitle = ""
+            cachedPath = ""; cachedText = ""; cachedAsks = nil; cachedTitle = ""
             return
         }
         var info = stat()
         guard stat(path, &info) == 0 else {
-            cachedPath = ""; cachedText = ""; cachedTitle = ""
+            cachedPath = ""; cachedText = ""; cachedAsks = nil; cachedTitle = ""
             return
         }
         let size = UInt64(info.st_size)
@@ -703,20 +710,23 @@ final class TranscriptReader {
         cachedSize = size
         cachedModified = modified
         cachedText = parsed.message
+        cachedAsks = parsed.asks
         cachedTitle = parsed.title
     }
 
-    private static func readTail(path: String, size: UInt64) -> (message: String, title: String) {
-        guard let handle = FileHandle(forReadingAtPath: path) else { return ("", "") }
+    private static func readTail(path: String, size: UInt64) -> (message: String, asks: Bool?, title: String) {
+        guard let handle = FileHandle(forReadingAtPath: path) else { return ("", nil, "") }
         defer { try? handle.close() }
         let span: UInt64 = 512 * 1024
         if size > span {
             try? handle.seek(toOffset: size - span)
         }
-        guard let data = try? handle.readToEnd(),
-              let chunk = String(data: data, encoding: .utf8) else { return ("", "") }
+        guard let data = try? handle.readToEnd() else { return ("", nil, "") }
+        // 512KB 자리가 한글 글자 중간이어도 읽히게 함. 깨진 첫 줄은 JSON 이 아니라서 건너뜀.
+        let chunk = String(decoding: data, as: UTF8.self)
 
         var message = ""
+        var asks: Bool?
         var customTitle: String?
         var aiTitle = ""
         // 뒤에서부터 훑는다. 문장과 이름 둘 다 가장 최근 것이 먼저 나온다.
@@ -725,7 +735,7 @@ final class TranscriptReader {
                 if let lineData = line.data(using: .utf8),
                    let record = try? JSONSerialization.jsonObject(with: lineData) as? [String: Any] {
                     let text = assistantText(in: record)
-                    if !text.isEmpty { message = String(text.prefix(400)) }
+                    if !text.isEmpty { message = String(text.prefix(400)); asks = assistantTaskAsks(text) }
                 }
             }
             if customTitle == nil || aiTitle.isEmpty, line.contains("-title") {
@@ -743,7 +753,7 @@ final class TranscriptReader {
             if !message.isEmpty, customTitle != nil, !aiTitle.isEmpty { break }
         }
         let title = (customTitle?.isEmpty == false ? customTitle! : aiTitle)
-        return (message, String(title.prefix(80)))
+        return (message, asks, String(title.prefix(80)))
     }
 }
 
@@ -1086,16 +1096,11 @@ func codexRolloutReport() -> String {
     return text
 }
 
-/// 입력 대기는 읽음 처리 대상에서 제외하고 별도 배지로 먼저 표시한다.
+/// 입력 대기를 앞에 두고, 안 읽은 실패, 완료, Slack 알림을 이어서 모두 셈. "작업 모아보기"의 "확인해 볼 것"과 같은 집합.
 func attentionBadgeSessions(_ sessions: [StatePayload], needsAttention: (StatePayload) -> Bool) -> [StatePayload] {
     let unread = sessions.filter { !$0.isClosed && needsAttention($0) }
     let input = unread.filter { $0.petState == .waiting }
-    return input.isEmpty ? unread.filter { $0.petState == .waving || $0.petState == .failed } : input
-}
-
-func attentionSummary(_ sessions: [StatePayload]) -> String {
-    let input = sessions.filter { $0.petState == .waiting }.count
-    return input > 0 ? "입력 필요 \(input)개" : "새 알림 \(sessions.count)개"
+    return input + unread.filter { $0.petState == .waving || $0.petState == .failed }
 }
 
 /// 바이트 단위로 읽은 범위가 한글 문자 중간에서 시작해도 이후 JSONL 기록은 파싱한다.

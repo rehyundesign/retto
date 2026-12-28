@@ -20,6 +20,8 @@ struct AssistantOwnGit {
     var codex: String
     var git: String
     var worktreeScript: String
+    /// 이 대화의 브랜치. retto/ 밖 이름이면 luxia 의 브랜치와 같은 폴더에 있으므로 이 하나만 연다.
+    var branch: String?
 
     struct Launch: Equatable {
         var executable: String
@@ -71,11 +73,11 @@ struct AssistantOwnGit {
             throw AssistantAskRefusal(message: "git rebase --exec 는 하지 않아요.")
         }
         let place = try self.place(folder)
-        prepareAssistantGitDirs(place.common)
+        prepareAssistantGitDirs(place.common, branch: branch)
         // packed-refs 를 열지 않아서 git 이 끝난 cherry-pick, revert 표시를 못 지운다. 남으면 브랜치를 못 바꾸므로 같은 샌드박스 안에서 지운다.
         let finishes = ["cherry-pick", "revert", "commit", "rebase"].contains(sub) || (sub == "reset" && rest.contains("--hard"))
         let wrap = finishes ? ["/bin/sh", "-c", "\"$@\" || exit; rm -f \"$GIT_DIR/CHERRY_PICK_HEAD\" \"$GIT_DIR/REVERT_HEAD\"", "git"] : []
-        return sandboxed(wrap + [git, "-C", place.folder] + settings + rest, roots: [worktreesPath, place.entry] + Self.shared(place.common),
+        return sandboxed(wrap + [git, "-C", place.folder] + settings + rest, roots: [worktreesPath, place.entry] + shared(place.common),
                          environment: assistantAskGitEnvironment.merging(["GIT_DIR": place.entry, "GIT_COMMON_DIR": place.common, "GIT_WORK_TREE": place.top]) { $1 })
     }
 
@@ -107,11 +109,11 @@ struct AssistantOwnGit {
         guard common.hasSuffix("/.git"), gitDirs.contains(where: { Self.real($0) == common }) else {
             throw AssistantAskRefusal(message: "바로 고칠 수 있는 레포가 아니에요: \(repo). luxia 가 시킨 일이면 retto-run retto-worktree \(assistantAskQuoted(repo)) 로 허락을 받아 주세요.")
         }
-        prepareAssistantGitDirs(common)
+        prepareAssistantGitDirs(common, branch: branch)
         // 받은 경로는 AI 가 링크로 바꿔치기할 수 있어 확인에만 쓰고, 실행에는 앱이 아는 원래 레포 폴더를 넘긴다(2026-12-23 감사에서 뚫렸던 길).
         let main = String(common.dropLast("/.git".count))
         // 새 자리의 이름은 git 이 정하므로 worktrees 를 연다. 그 사이 AI 가 고친 코드가 돌지 않게 훅은 끈다.
-        return sandboxed([worktreeScript, main], roots: [worktreesPath, common + "/worktrees"] + Self.shared(common),
+        return sandboxed([worktreeScript, main], roots: [worktreesPath, common + "/worktrees"] + shared(common),
                          environment: ["GIT_CONFIG_COUNT": "2", "GIT_CONFIG_KEY_0": "core.fsmonitor", "GIT_CONFIG_VALUE_0": "false",
                                        "GIT_CONFIG_KEY_1": "core.hooksPath", "GIT_CONFIG_VALUE_1": "/dev/null"])
     }
@@ -134,8 +136,13 @@ struct AssistantOwnGit {
 
     // MARK: 샌드박스
 
-    /// 커밋에 필요한 나머지 자리. retto/ 밖 브랜치, 설정, 훅은 열지 않는다.
-    private static func shared(_ common: String) -> [String] { ["objects", "refs/heads/retto", "logs/refs/heads/retto"].map { common + "/" + $0 } }
+    /// 커밋에 필요한 나머지 자리. retto/ 와 이 대화의 브랜치 말고 다른 브랜치, 설정, 훅은 열지 않는다.
+    private func shared(_ common: String) -> [String] {
+        var open = ["objects", "refs/heads/retto", "logs/refs/heads/retto"]
+        // git 은 <브랜치>.lock 을 쓴 뒤 이름을 바꿔 끼운다.
+        if let own = assistantOwnBranch(branch) { open += ["refs/heads/" + own, "refs/heads/" + own + ".lock", "logs/refs/heads/" + own] }
+        return open.map { common + "/" + $0 }
+    }
 
     private func sandboxed(_ command: [String], roots: [String], environment: [String: String]) -> Launch {
         try? FileManager.default.createDirectory(atPath: roomPath, withIntermediateDirectories: true)
@@ -170,10 +177,20 @@ func assistantCodexSandbox(roots: [String], readOnly: Bool) -> [String] {
 }
 
 /// 샌드박스는 있는 폴더만 열어 주므로 실행 전에 만들어 둔다.
-func prepareAssistantGitDirs(_ gitDir: String) {
-    for name in ["worktrees", "objects", "refs/heads/retto", "logs/refs/heads/retto"] {
+func prepareAssistantGitDirs(_ gitDir: String, branch: String? = nil) {
+    let parent = assistantOwnBranch(branch).map { String($0.split(separator: "/")[0]) }
+    for name in ["worktrees", "objects", "refs/heads/retto", "logs/refs/heads/retto"] + (parent.map { ["refs/heads/" + $0, "logs/refs/heads/" + $0] } ?? []) {
         try? FileManager.default.createDirectory(atPath: gitDir + "/" + name, withIntermediateDirectories: true)
     }
+}
+
+/// 따로 열어 줄 브랜치 이름. `아이디/이름` 두 마디일 때만. retto/ 는 이미 열려 있어 nil.
+func assistantOwnBranch(_ name: String?) -> String? {
+    guard let name else { return nil }
+    let parts = name.split(separator: "/", omittingEmptySubsequences: false)
+    guard parts.count == 2, parts[0] != "retto", !parts.contains(where: { $0.isEmpty || $0.hasPrefix(".") || $0.hasPrefix("-") }),
+          !name.contains(".."), !name.hasSuffix(".lock"), !name.contains(where: { $0.isNewline || $0 == "\"" || $0 == "\\" }) else { return nil }
+    return name
 }
 
 // MARK: - 자체 검사
@@ -213,6 +230,14 @@ func assistantOwnGitSelfTest(temp: URL, git: URL) -> Bool {
         && commit?.arguments.suffix(3) == ["commit", "-m", "x"] && roots.contains("\"\(repo)/.git/worktrees/a\"")
         && !roots.contains("\"\(repo)/.git/worktrees\"") && !roots.contains("\"\(repo)/.git\"")
         && launch(["retto-git", "-C", space + "/a", "-c", "user.name=x", "add", "-A"], base) != nil
+    // 아이디로 시작하는 브랜치는 그 하나만 열고, 옆 브랜치나 폴더째로는 열지 않는다.
+    var named = own
+    named.branch = "octo/일"
+    let namedRoots = (try? named.launch(["retto-git", "commit", "-m", "x"], directory: space + "/a", environment: [:]))?.arguments.first { $0.contains("writable_roots") } ?? ""
+    let single = namedRoots.contains("\"\(repo)/.git/refs/heads/octo/일\"") && namedRoots.contains("\"\(repo)/.git/refs/heads/octo/일.lock\"")
+        && !namedRoots.contains("\"\(repo)/.git/refs/heads/octo\"") && !namedRoots.contains("\"\(repo)/.git/refs/heads\"") && !roots.contains("octo")
+        && fm.fileExists(atPath: repo + "/.git/refs/heads/octo")
+        && ["octo/../main", "main", "octo/", "/x", "octo/a/b", "octo/.x", "octo/x.lock", "retto/x"].allSatisfy { assistantOwnBranch($0) == nil }
     let refused: [([String], String)] = [
         (["commit", "-m", "x"], repo), (["commit", "-m", "x"], base + "/mine"), (["add", "-A"], space + "/b"), (["add", "-A"], space),
         (["push"], space + "/a"), (["config", "x.y", "z"], space + "/a"), (["-c", "core.hooksPath=/tmp", "commit"], space + "/a"),
@@ -234,7 +259,7 @@ func assistantOwnGitSelfTest(temp: URL, git: URL) -> Bool {
     let linked = launch(["retto-git", "add", "-A"], space + "/link") == nil
     let quiet = AssistantOwnGit.cleaned(0, "a\nerror: Unable to create '/r/.git/packed-refs.lock': Operation not permitted\nb") == "a\nb"
         && AssistantOwnGit.cleaned(1, "error: Unable to create '/r/.git/packed-refs.lock': Operation not permitted") != ""
-    let ok = quiet && made && allRefused && created && stolen && dotted && linked
-    if !ok { FileHandle.standardError.write(Data("own-git: made=\(made) refused=\(allRefused) created=\(created) stolen=\(stolen) dotted=\(dotted) linked=\(linked)\n".utf8)) }
+    let ok = quiet && single && made && allRefused && created && stolen && dotted && linked
+    if !ok { FileHandle.standardError.write(Data("own-git: single=\(single) made=\(made) refused=\(allRefused) created=\(created) stolen=\(stolen) dotted=\(dotted) linked=\(linked)\n".utf8)) }
     return ok
 }

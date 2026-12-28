@@ -6,8 +6,11 @@ import Security
 struct SlackPreferences: Codable {
     var directMessages = true
     var mentions = true
+    /// 내가 쓴 글이나 참여한 스레드의 답글. 채널을 고르지 않아도 알림.
+    var threadReplies = true
     var preview = true
     var channelIDs: Set<String> = []
+    private enum CodingKeys: String, CodingKey { case directMessages, mentions, threadReplies, preview, channelIDs }
     static func load() -> SlackPreferences {
         guard let data = UserDefaults.standard.data(forKey: "RettoSlackPreferences"),
               let value = try? JSONDecoder().decode(Self.self, from: data) else { return Self() }
@@ -15,6 +18,19 @@ struct SlackPreferences: Codable {
     }
     func save() {
         if let data = try? JSONEncoder().encode(self) { UserDefaults.standard.set(data, forKey: "RettoSlackPreferences") }
+    }
+}
+
+extension SlackPreferences {
+    /// 새 항목이 없는 예전 설정도 그대로 읽음. 하나라도 빠졌다고 실패하면 골라 둔 채널이 모두 사라짐.
+    init(from decoder: Decoder) throws {
+        self.init()
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        directMessages = try values.decodeIfPresent(Bool.self, forKey: .directMessages) ?? directMessages
+        mentions = try values.decodeIfPresent(Bool.self, forKey: .mentions) ?? mentions
+        threadReplies = try values.decodeIfPresent(Bool.self, forKey: .threadReplies) ?? threadReplies
+        preview = try values.decodeIfPresent(Bool.self, forKey: .preview) ?? preview
+        channelIDs = try values.decodeIfPresent(Set<String>.self, forKey: .channelIDs) ?? channelIDs
     }
 }
 
@@ -168,6 +184,8 @@ struct SlackNotice {
     var isGroupDM: Bool = false
     var threadTimestamp: String? = nil
     var revisionTimestamp: String? = nil
+    var isMyThread: Bool = false
+    var isPersonal: Bool { isDM || isMention || isMyThread }
     var id: String { "slack:\(team):\(channel):\(timestamp)" }
     var notificationGroupID: String { "slack-group:\(team):\(channel):\(user):\(readTarget.thread ?? "channel")" }
     var readTarget: SlackReadTarget {
@@ -184,8 +202,12 @@ struct SlackNotice {
         return event
     }
     static func parse(_ payload: [String: Any], userID: String, teamID: String, allowingOwnMessage: Bool = false) -> SlackNotice? {
-        guard let event = authorizedEvent(payload, userID: userID, teamID: teamID),
-              event["hidden"] as? Bool != true,
+        guard let event = authorizedEvent(payload, userID: userID, teamID: teamID) else { return nil }
+        return message(event, userID: userID, teamID: teamID, allowingOwnMessage: allowingOwnMessage)
+    }
+    /// 메시지 본체를 알림으로 바꿈. 실시간 이벤트와 다시 가져온 기록이 같은 규칙을 씀.
+    static func message(_ event: [String: Any], userID: String, teamID: String, allowingOwnMessage: Bool = false) -> SlackNotice? {
+        guard event["hidden"] as? Bool != true,
               event["subtype"] == nil || ["file_share", "bot_message", "thread_broadcast", "me_message"].contains(event["subtype"] as? String ?? ""),
               let channel = event["channel"] as? String,
               let ts = event["ts"] as? String, ts.range(of: "^[0-9]{1,12}\\.[0-9]{1,6}$", options: .regularExpression) != nil,
@@ -207,7 +229,8 @@ struct SlackNotice {
         return (own.readTarget, own.timestamp)
     }
     func matches(_ preferences: SlackPreferences) -> Bool {
-        (isDM && preferences.directMessages) || (isMention && preferences.mentions) || preferences.channelIDs.contains(channel)
+        (isDM && preferences.directMessages) || (isMention && preferences.mentions)
+            || (isMyThread && preferences.threadReplies) || preferences.channelIDs.contains(channel)
     }
     var nativeMessageURL: URL? {
         guard team.range(of: "^[TE][A-Z0-9]+$", options: .regularExpression) != nil,
@@ -284,7 +307,8 @@ struct SlackInbox {
         if let marker = readMarkers[notice.readTarget], let timestamp = slackTimestamp(notice.timestamp), timestamp <= marker { return false }
         notices.append(notice)
         notices.sort { (Double($0.timestamp) ?? 0) < (Double($1.timestamp) ?? 0) }
-        if notices.count > 100 { notices.removeFirst(notices.count - 100) }
+        // 채널의 새 글이 많아도 나에게 온 DM, 멘션, 내 스레드 답글은 밀려나지 않게 채널 글부터 오래된 순서로 버림.
+        while notices.count > 100 { notices.remove(at: notices.firstIndex { !$0.isPersonal } ?? 0) }
         return true
     }
     mutating func filter(preferences: SlackPreferences) { notices.removeAll { !$0.matches(preferences) } }
@@ -325,6 +349,7 @@ struct SlackInbox {
                                   isMention: text.contains("<@\(userID)>"), senderName: previous.senderName,
                                   isGroupDM: previous.isGroupDM, threadTimestamp: previous.threadTimestamp)
         updated.revisionTimestamp = revision
+        updated.isMyThread = previous.isMyThread
         if updated.matches(preferences) { notices[index] = updated }
         else { notices.remove(at: index) }
         return true
@@ -399,8 +424,20 @@ final class SlackIntegration {
          "lastEventDisposition": lastEventDisposition, "lastReadEvidence": lastReadEvidence, "readHistory": readHistory,
          "readIssue": readSyncIssue ?? "", "pending": notices.map {
              ["id": $0.id, "channel": $0.channel, "timestamp": $0.timestamp, "thread": $0.readTarget.thread ?? ""]
-         }]
+         }, "eventLog": eventLog, "connectionLog": connectionLog, "catchUp": catchUpReport]
     }
+    /// 메시지마다 보낸 시각, 받은 시각, 레토에 처음 보인 시각. 본문과 보낸 사람은 넣지 않음. 늦게 뜬 원인을 찾는 데 씀.
+    private(set) var eventLog: [[String: String]] = []
+    /// 켤 때마다 토큰을 꺼내는 데 걸린 시간과 연결된 시각.
+    private(set) var connectionLog: [[String: String]] = []
+    private(set) var catchUpReport: [String: String] = [:]
+    private var catchUpWorker: Task<Void, Never>?
+    private var threadOwnership: [SlackReadTarget: (mine: Bool, at: Date)] = [:]
+    private var dismissed: Set<String> = []
+    private let persistsDismissals: Bool
+    /// 내 스레드인지 확인하지 못했을 때 다시 묻기까지 쉬는 초.
+    var threadCheckDelays: [Double] = [2, 15, 60]
+    private static let dismissalsKey = "RettoSlackDismissed"
     private(set) var status = "연결되지 않음"
     private(set) var connectionState: IntegrationConnectionState = .disabled
     var connectionIssue: String? { connectionState.notice(service: "Slack") ?? readSyncIssue }
@@ -440,6 +477,7 @@ final class SlackIntegration {
         let before = notices
         guard inbox.dismissNotifications(ids) else { return false }
         let remaining = Set(notices.map(\.id))
+        rememberDismissed(before.filter { !remaining.contains($0.id) })
         for target in Set(before.filter { !remaining.contains($0.id) }.map(\.readTarget)) {
             recordRead(target, result: reason, cleared: before.filter { $0.readTarget == target && !remaining.contains($0.id) }.count)
         }
@@ -467,7 +505,55 @@ final class SlackIntegration {
         self.loadCredentials = loadCredentials
         self.credentialRestoreTimeout = max(0.05, credentialRestoreTimeout)
         self.readProbe = readProbe
+        persistsDismissals = preferences == nil
+        if persistsDismissals { dismissed = Set(UserDefaults.standard.stringArray(forKey: Self.dismissalsKey) ?? []) }
         if let preferences { self.preferences = preferences }
+    }
+    /// 지난 실행의 시각 기록을 이어 씀. 레토를 자주 다시 켜도 늦은 원인을 찾을 수 있게 함.
+    func restoreLogs(from url: URL) {
+        guard let data = try? Data(contentsOf: url), data.count <= 512 * 1024,
+              let old = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
+        eventLog = Array((old["eventLog"] as? [[String: String]] ?? []).suffix(Self.eventLogLimit))
+        connectionLog = Array((old["connectionLog"] as? [[String: String]] ?? []).suffix(Self.connectionLogLimit))
+    }
+    private static let eventLogLimit = 100
+    private static let connectionLogLimit = 20
+    private static func stamp(_ date: Date = Date()) -> String { ISO8601DateFormatter().string(from: date) }
+    private func logConnection(_ values: [String: String], new: Bool = false) {
+        if new || connectionLog.isEmpty { connectionLog.append(["startedAt": Self.stamp()]) }
+        connectionLog[connectionLog.count - 1].merge(values) { $1 }
+        connectionLog = Array(connectionLog.suffix(Self.connectionLogLimit))
+    }
+    private func logEvent(_ notice: SlackNotice, via: String) {
+        // 다시 켤 때마다 같은 메시지를 또 적으면 처음 받은 기록이 밀려남.
+        guard !eventLog.contains(where: { $0["channel"] == notice.channel && $0["timestamp"] == notice.timestamp }) else { return }
+        let delay = Date().timeIntervalSince1970 - (Double(notice.timestamp) ?? 0)
+        eventLog.append(["channel": notice.channel, "timestamp": notice.timestamp, "via": via,
+                         "receivedAt": Self.stamp(), "delaySeconds": String(format: "%.1f", delay)])
+        if eventLog.count > Self.eventLogLimit { eventLog.removeFirst(eventLog.count - Self.eventLogLimit) }
+    }
+    /// 시험용. 레토를 다시 켠 것처럼 받은 목록만 비움. 지운 기록은 남음.
+    func forgetInboxForTesting() { inbox = SlackInbox() }
+    func forgetThreadsForTesting() { threadOwnership = [:] }
+    /// 레토 말풍선에 이 묶음이 보였음.
+    func noteShown(groupID: String) {
+        guard let group = groups.first(where: { $0.id == groupID }) else { return }
+        let keys = Set(group.messages.map { $0.channel + ":" + $0.timestamp })
+        var changed = false
+        for index in eventLog.indices where eventLog[index]["shownAt"] == nil
+            && keys.contains((eventLog[index]["channel"] ?? "") + ":" + (eventLog[index]["timestamp"] ?? "")) {
+            eventLog[index]["shownAt"] = Self.stamp(); changed = true
+        }
+        if changed { onDiagnosticsChange?() }
+    }
+
+    /// 레토에서 지운 알림은 Slack 에서 안 읽음이어도 다시 켤 때 되살리지 않음. 메시지 ID(대화 ID 와 시각)만 7일 보관함.
+    /// 채널별 마지막 시각으로 기억하면 한 사람 것을 지울 때 같은 채널의 다른 사람 글까지 가려짐.
+    private func rememberDismissed(_ removed: [SlackNotice]) {
+        guard !removed.isEmpty else { return }
+        let cutoff = Date().timeIntervalSince1970 - 7 * 86400
+        dismissed = dismissed.union(removed.map(\.id)).filter { (Double($0.split(separator: ":").last ?? "") ?? 0) >= cutoff }
+        if persistsDismissals { UserDefaults.standard.set(dismissed.sorted(), forKey: Self.dismissalsKey) }
     }
 
     func restore() {
@@ -475,6 +561,8 @@ final class SlackIntegration {
         restoringCredentials = true; credentialRestoreTimedOut = false
         let current = generation
         let load = loadCredentials
+        let asked = Date()
+        logConnection([:], new: true)
         connectionState = .connecting
         status = "Slack 키체인 확인 중…"
         onChange?()
@@ -494,6 +582,7 @@ final class SlackIntegration {
                 guard let self, self.generation == current else { return }
                 self.restoringCredentials = false; self.credentialRestoreTimedOut = false
                 self.credentialRestoreDeadline?.cancel(); self.credentialRestoreDeadline = nil
+                self.logConnection(["keychainSeconds": String(format: "%.1f", Date().timeIntervalSince(asked))])
                 switch result {
                 case .success(let saved):
                     self.credentials = saved
@@ -524,6 +613,8 @@ final class SlackIntegration {
         try SlackKeychain.delete()
         stop()
         credentials = nil
+        dismissed = []; threadOwnership = [:]
+        if persistsDismissals { UserDefaults.standard.removeObject(forKey: Self.dismissalsKey) }
         inbox = SlackInbox(); channels = []; userNames = [:]; userID = ""; teamID = ""; readHistory = []
         connectionState = .disabled
         status = "연결 해제됨 · 이 맥에 저장한 토큰을 삭제했습니다"
@@ -534,6 +625,7 @@ final class SlackIntegration {
         restoringCredentials = false; credentialRestoreTimedOut = false
         credentialRestoreDeadline?.cancel(); credentialRestoreDeadline = nil
         metadataPending = []; metadataRetryAt = [:]
+        catchUpWorker?.cancel(); catchUpWorker = nil
         worker?.cancel(); heartbeat?.cancel(); readSyncWorker?.cancel(); readSyncWorker = nil
         readSchedule = SlackReadSchedule(); readSyncIssues = [:]
         socket?.cancel(with: .goingAway, reason: nil)
@@ -589,8 +681,12 @@ final class SlackIntegration {
                             delay = 1
                             self.connectionState = .connected
                             self.status = "연결됨 · \(auth["team"] as? String ?? "Slack") · 새 메시지 수신 대기"
+                            self.logConnection([self.connectionLog.last?["connectedAt"] == nil ? "connectedAt" : "reconnectedAt": Self.stamp()])
                             self.onChange?()
                             Task { @MainActor [weak self] in await self?.refreshChannels() }
+                            // 꺼져 있거나 끊긴 동안 온 메시지를 가져옴. 이제부터 오는 것은 소켓이 받으므로 빈틈이 없음.
+                            self.catchUpWorker?.cancel()
+                            self.catchUpWorker = Task { @MainActor [weak self] in await self?.catchUpUntilDone() }
                         case "disconnect": throw SlackFailure.response
                         case "events_api":
                             if let payload = object["payload"] as? [String: Any] { self.accept(payload) }
@@ -628,6 +724,8 @@ final class SlackIntegration {
         let authorized = SlackNotice.authorizedEvent(payload, userID: userID, teamID: teamID) != nil
         let probe = authorized ? (readProbe?.consume(payload, userID: userID, now: ProcessInfo.processInfo.systemUptime) ?? false) : false
         if !probe, let own = SlackNotice.ownMessageRead(payload, userID: userID, teamID: teamID) {
+            // 내가 쓴 글과 답한 스레드는 이제부터 내 스레드.
+            rememberThread(SlackReadTarget(team: teamID, channel: own.target.channel, thread: own.target.thread ?? own.timestamp), mine: true)
             let before = notices.count
             if inbox.applyReadMarker(own.timestamp, for: own.target) {
                 recordRead(own.target, result: "own-message", marker: own.timestamp, cleared: before - notices.count)
@@ -636,13 +734,213 @@ final class SlackIntegration {
             }
             return
         }
-        guard let notice = SlackNotice.parse(payload, userID: userID, teamID: teamID, allowingOwnMessage: probe),
-              inbox.accept(notice, preferences: preferences) else { return }
-        acceptedEvents += 1; lastEventDisposition = probe ? "accepted-read-probe" : "accepted"
-        onChange?()
+        guard var notice = SlackNotice.parse(payload, userID: userID, teamID: teamID, allowingOwnMessage: probe) else { return }
         // 받은 시점의 연결 세대로 조회한다. 그 사이 연결을 끊거나 다시 이었으면 이전 메시지의 조회를 하지 않는다.
         let current = generation
+        if notice.readTarget.thread != nil {
+            if notice.isMention { rememberThread(notice.readTarget, mine: true) }
+            if let known = threadOwnership[notice.readTarget], Date().timeIntervalSince(known.at) < 600 { notice.isMyThread = known.mine }
+            else if !notice.matches(preferences), preferences.threadReplies {
+                let startedByMe = (payload["event"] as? [String: Any])?["parent_user_id"] as? String == userID
+                lastEventDisposition = "checking-thread"
+                Task { @MainActor [weak self] in
+                    await self?.acceptThreadReply(notice, startedByMe: startedByMe, generation: current)
+                }
+                return
+            }
+        }
+        deliver(notice, probe: probe, generation: current)
+    }
+    private func deliver(_ notice: SlackNotice, probe: Bool = false, generation current: UUID) {
+        guard inbox.accept(notice, preferences: preferences) else { return }
+        acceptedEvents += 1; lastEventDisposition = probe ? "accepted-read-probe" : "accepted"
+        logEvent(notice, via: "live")
+        onChange?()
         Task { @MainActor [weak self] in await self?.resolveMetadata(for: notice, generation: current) }
+    }
+    private func rememberThread(_ target: SlackReadTarget, mine: Bool) {
+        if threadOwnership.count >= 1000 { threadOwnership.removeAll() }
+        threadOwnership[target] = (mine, Date())
+    }
+    /// 고르지 않은 채널의 스레드 답글. 내 스레드인지 Slack 에 물어본 뒤 받음.
+    /// 끝내 확인하지 못한 답글은 "본 것" 으로 적지 않음. 다음 연결 때 다시 가져올 수 있어야 함.
+    @MainActor
+    private func acceptThreadReply(_ notice: SlackNotice, startedByMe: Bool, generation current: UUID) async {
+        guard let credentials, let thread = notice.readTarget.thread else { return }
+        var mine: Bool? = nil
+        for attempt in 0..<threadCheckDelays.count + 1 where mine == nil {
+            guard generation == current else { return }
+            if let known = threadOwnership[notice.readTarget], Date().timeIntervalSince(known.at) < 600 { mine = known.mine; break }
+            do {
+                let page = try await call("conversations.replies", token: credentials.userToken, parameters: notice.readTarget.parameters)
+                guard let parent = (page["messages"] as? [[String: Any]])?.first(where: { $0["ts"] as? String == thread }) else { break }
+                mine = slackThreadIsMine(parent, userID: userID)
+            } catch {
+                guard attempt < threadCheckDelays.count else { break }
+                var wait = threadCheckDelays[attempt]
+                if case .rateLimit(let seconds)? = error as? SlackFailure { wait = max(wait, min(seconds, 120)) }
+                try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+            }
+        }
+        guard generation == current else { return }
+        if let mine { rememberThread(notice.readTarget, mine: mine) }
+        else if !startedByMe {
+            lastEventDisposition = "thread-check-failed"
+            onDiagnosticsChange?()
+            return
+        }
+        var resolved = notice
+        resolved.isMyThread = mine ?? true
+        deliver(resolved, generation: current)
+        onDiagnosticsChange?()
+    }
+
+    /// 실패한 대화가 있으면 조금 뒤 다시 돎. 이미 가져온 것은 중복으로 걸러짐.
+    @MainActor
+    private func catchUpUntilDone() async {
+        for wait in [0, 60, 300] as [Double] {
+            if wait > 0 { try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) }
+            guard !Task.isCancelled else { return }
+            await catchUp()
+            if (Int(catchUpReport["failures"] ?? "") ?? 0) == 0 { return }
+        }
+    }
+
+    /// 안 읽은 메시지를 다시 가져옴. 연결될 때마다 한 번 돎. 메시지는 메모리에만 두고 Slack 의 읽음 상태는 바꾸지 않음.
+    @MainActor
+    func catchUp() async {
+        guard let credentials, !userID.isEmpty else { return }
+        let current = generation, me = userID, team = teamID, began = Date()
+        let now = began.timeIntervalSince1970
+        let oldest = String(format: "%.6f", now - slackCatchUpMessageAge)
+        let oldestParent = String(format: "%.6f", now - slackCatchUpThreadAge)
+        let latest = String(format: "%.6f", now + 60)
+        var requests = 0, restored = 0, failures = 0, checked = 0, unknown = 0, skipped = 0, threadCount = 0, lastError = ""
+        // 처음 30번은 바로 묻고, 그 뒤로는 메서드별 분당 한도(50회) 안에서 천천히 물음. 429 면 Slack 이 알려 준 만큼 쉼.
+        func ask(_ method: String, _ parameters: [String: String]) async throws -> [String: Any] {
+            for attempt in 0..<3 {
+                try Task.checkCancellation()
+                requests += 1
+                try await Task.sleep(nanoseconds: requests <= 30 ? 50_000_000 : 1_300_000_000)
+                guard generation == current else { throw CancellationError() }
+                do {
+                    let result = try await call(method, token: credentials.userToken, parameters: parameters)
+                    guard generation == current else { throw CancellationError() }
+                    return result
+                } catch SlackFailure.rateLimit(let seconds) where attempt < 2 {
+                    try await Task.sleep(nanoseconds: UInt64(min(max(1, seconds), 120) * 1_000_000_000))
+                } catch is URLError where attempt < 2 && !Task.isCancelled {
+                    try await Task.sleep(nanoseconds: 2_000_000_000)
+                }
+            }
+            throw SlackFailure.response
+        }
+        /// 200개를 넘으면 세 쪽까지 이어 읽음. 어느 쪽부터 주든 빠지지 않게 함.
+        func messages(_ method: String, _ parameters: [String: String]) async throws -> [[String: Any]] {
+            var all: [[String: Any]] = [], cursor = ""
+            for _ in 0..<3 {
+                let page = try await ask(method, parameters.merging(["limit": "200", "latest": latest, "cursor": cursor]) { $1 })
+                all += page["messages"] as? [[String: Any]] ?? []
+                cursor = (page["response_metadata"] as? [String: Any])?["next_cursor"] as? String ?? ""
+                if cursor.isEmpty { break }
+            }
+            return all
+        }
+        func report(_ state: String) {
+            catchUpReport = ["state": state, "at": Self.stamp(began), "seconds": String(format: "%.1f", Date().timeIntervalSince(began)),
+                             "conversations": String(checked), "requests": String(requests), "restored": String(restored), "failures": String(failures),
+                             "threads": String(threadCount), "noReadPosition": String(unknown), "skipped": String(skipped), "error": lastError]
+            onDiagnosticsChange?()
+        }
+        do {
+            report("running")
+            var conversations: [SlackConversation] = []
+            var cursor = "", types = "public_channel,private_channel,im,mpim"
+            repeat {
+                let page: [String: Any]
+                do { page = try await ask("users.conversations", ["types": types, "exclude_archived": "true", "limit": "200", "cursor": cursor]) }
+                catch SlackFailure.api("missing_scope") where types.contains("im") {
+                    // DM 읽기 권한 없이 만든 예전 연결. 채널만이라도 확인함.
+                    types = "public_channel,private_channel"; cursor = ""; conversations = []; lastError = "missing_scope"
+                    page = try await ask("users.conversations", ["types": types, "exclude_archived": "true", "limit": "200"])
+                }
+                conversations += (page["channels"] as? [[String: Any]] ?? []).compactMap(SlackConversation.init)
+                cursor = (page["response_metadata"] as? [String: Any])?["next_cursor"] as? String ?? ""
+            } while !cursor.isEmpty && conversations.count < 1000
+            let ordered = SlackConversation.ordered(conversations, preferences: preferences)
+            skipped = max(0, ordered.count - 300)
+            for conversation in ordered.prefix(300) {
+                do {
+                    let history: [[String: Any]]
+                    do { history = try await messages("conversations.history", ["channel": conversation.id, "oldest": oldestParent]) }
+                    catch SlackFailure.api("channel_not_found") {
+                        // 목록에는 있지만 열 수 없는 대화. 다시 물어도 같으므로 실패로 세지 않음.
+                        skipped += 1
+                        continue
+                    }
+                    checked += 1
+                    let roots = slackUnreadCandidates(history, in: conversation, thread: nil, userID: me, teamID: team, oldest: oldest)
+                        .filter { $0.matches(preferences) }
+                    let threads = history.filter { parent in
+                        guard let latest = slackTimestamp(parent["latest_reply"] as? String ?? ""), latest > (slackTimestamp(oldest) ?? 0) else { return false }
+                        if let read = slackTimestamp(parent["last_read"] as? String ?? ""), read >= latest { return false }
+                        return conversation.isDM || preferences.channelIDs.contains(conversation.id) || slackThreadMayBeMine(parent, userID: me)
+                    }
+                    guard !roots.isEmpty || !threads.isEmpty else { continue }
+                    let target = SlackReadTarget(team: team, channel: conversation.id, thread: nil)
+                    // 읽음 위치를 모르면 이미 읽은 것까지 띄우게 되므로 건너뜀.
+                    guard let read = target.marker(in: try await ask(target.method, target.parameters)) else { unknown += 1; continue }
+                    var found = slackUnread(roots, messages: history, marker: read, dismissed: dismissed, userID: me)
+                    for parent in threads {
+                        guard let thread = parent["ts"] as? String else { continue }
+                        threadCount += 1
+                        let threadTarget = SlackReadTarget(team: team, channel: conversation.id, thread: thread)
+                        let since = parent["last_read"] as? String ?? read
+                        let from = (slackTimestamp(since) ?? 0) > (slackTimestamp(oldest) ?? 0) ? since : oldest
+                        let replies = try await messages("conversations.replies", ["channel": conversation.id, "ts": thread, "oldest": from])
+                        let head = replies.first { $0["ts"] as? String == thread } ?? parent
+                        let mine = slackThreadIsMine(head, userID: me)
+                        rememberThread(threadTarget, mine: mine)
+                        // 팔로우하지 않는 스레드는 Slack 이 읽음 위치를 주지 않음. 이미 본 답글이 켤 때마다 다시 뜨므로 가져오지 않음.
+                        guard let threadRead = head["last_read"] as? String ?? parent["last_read"] as? String else {
+                            if mine { unknown += 1 }
+                            continue
+                        }
+                        let candidates = slackUnreadCandidates(replies, in: conversation, thread: thread, userID: me, teamID: team, oldest: oldest)
+                            .map { reply -> SlackNotice in var reply = reply; reply.isMyThread = mine; return reply }
+                            .filter { $0.matches(preferences) }
+                        found += slackUnread(candidates, messages: replies, marker: threadRead,
+                                             dismissed: dismissed, userID: me)
+                    }
+                    let accepted = found.filter { inbox.accept($0, preferences: preferences) }
+                    // 상한 100개를 넘어 바로 버려진 것은 가져온 수에 넣지 않음.
+                    let kept = Set(notices.map(\.id)), added = accepted.filter { kept.contains($0.id) }
+                    skipped += accepted.count - added.count
+                    guard !added.isEmpty else { continue }
+                    restored += added.count
+                    for notice in added { logEvent(notice, via: "catch-up") }
+                    report("running")
+                    onChange?()
+                    for notice in added { Task { @MainActor [weak self] in await self?.resolveMetadata(for: notice, generation: current) } }
+                } catch let failure as SlackFailure {
+                    failures += 1
+                    if case .api(let code) = failure {
+                        lastError = code
+                        if code != "missing_scope", failure.retryDelay == nil { throw failure }
+                    } else { lastError = "response" }
+                } catch let failure as URLError where !Task.isCancelled {
+                    // 대화 하나가 실패해도 나머지는 계속 봄. 잠시 뒤 다시 돌 때 채움.
+                    failures += 1; lastError = "network \(failure.code.rawValue)"
+                }
+            }
+            guard generation == current else { return }
+            report(failures == 0 && unknown == 0 && skipped == 0 && lastError.isEmpty ? "done" : "partial")
+        } catch {
+            guard generation == current, !Task.isCancelled else { return }
+            failures += 1
+            if case .api(let code)? = error as? SlackFailure { lastError = code } else if lastError.isEmpty { lastError = "network" }
+            report("failed")
+        }
     }
     func visibleConversationNoticeIDs(windowTitle: String) -> Set<String> {
         slackVisibleConversationNoticeIDs(notices, windowTitle: windowTitle, team: teamID,

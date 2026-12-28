@@ -387,7 +387,8 @@ final class RettoView: NSView {
     private func updateAccessibility() {
         let animation = animationCatalog[state] ?? animationCatalog[.idle]!
         let selection = isPinned ? "고정한 세션" : "자동 선택 세션"
-        let attention = inputCount > 0 ? " 입력 필요 \(inputCount)개." : (attentionCount > 0 ? " 새 알림 \(attentionCount)개." : "")
+        let news = attentionCount - inputCount
+        let attention = (inputCount > 0 ? " 입력 필요 \(inputCount)개." : "") + (news > 0 ? " 새 알림 \(news)개." : "")
         let connection = connectionStatus.map { " 연결 상태: \($0)." } ?? ""
         // 말풍선 내용도 읽어 준다. 소리로만 듣는 경우 이게 유일한 통로다.
         let spoken = bodyText()
@@ -1430,7 +1431,7 @@ final class RettoView: NSView {
             circle.fill()
         }
 
-        let count = inputCount > 0 ? inputCount : attentionCount
+        let count = attentionCount
         let label = count > 99 ? "99+" : "\(count)"
         let fontSize = (count > 99 ? 10.5 : 12) * scale * visualScale
         let attributes: [NSAttributedString.Key: Any] = [

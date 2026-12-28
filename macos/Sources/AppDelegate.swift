@@ -70,6 +70,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// 제거를 시작하면 켠다. 종료 직전에 설정을 한 번 더 지우는 근거다.
     private var isUninstalling = false
     private var liveStatusApplyScheduled = false
+    private var taskPushScheduled = false
+    private var taskReaders: [String: TranscriptReader] = [:]
     private let claudeNativeStatusReader = ClaudeNativeStatusReader()
     private let orcaCodexOriginReader = OrcaCodexOriginReader()
     private let orcaChatStatusReader = OrcaChatStatusReader()
@@ -114,7 +116,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         displayState(
             state: payload.petState,
             updatedAtMs: payload.updatedAtMs,
-            seenAtMs: seenSessions[payload.id],
+            // Slack 은 읽은 알림을 목록에서 바로 뺌. 남아 있으면 안 읽은 것.
+            seenAtMs: payload.source == "slack" ? nil : seenSessions[payload.id],
             transcriptModifiedAtMs: transcriptModifiedAtMs(path: payload.transcriptPath),
             nowMs: Date().timeIntervalSince1970 * 1000,
             stateSource: payload.stateSource
@@ -124,6 +127,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func needsAttention(_ payload: StatePayload) -> Bool {
         if payload.petState == .waiting, !payload.isClosed { return true }
         guard payload.needsAttention else { return false }
+        // Slack 은 Slack 의 읽음 위치로만 판단함. 아래 "오래전 일" 규칙을 쓰면 꺼져 있던 동안 온 메시지가 다시 가려짐.
+        if payload.source == "slack" { return true }
         if isSeen(updatedAtMs: payload.updatedAtMs, seenAtMs: seenSessions[payload.id]) { return false }
         // 앱이 켜지기 한참 전에 끝난 일은 조용히 읽음으로 넘긴다. 첫 설치나 재시작 뒤에
         // 이레치 완료 세션이 한꺼번에 배지로 몰려오던 문제.
@@ -144,7 +149,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         seenSessions = seen
     }
 
-    /// 입력 대기가 있으면 해당 집합을 표시하고, 없으면 완료·Slack 알림을 표시한다.
+    /// 입력 대기, 안 읽은 실패, 완료, Slack 알림을 모두 셈.
     /// 배지 숫자와 클릭했을 때 나오는 목록은 같은 집합을 사용한다.
     private func badgeSessions() -> [StatePayload] {
         attentionBadgeSessions(sessions, needsAttention: needsAttention)
@@ -198,6 +203,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
 
         createPanel(spriteSheet: spriteSheet)
+        // 대화 창 예약 실행: 1분마다 때가 된 예약이 있는지 보고, 있으면 창을 만들어(띄우지 않고) 보냄.
+        scheduleTimer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in self?.runAssistantSchedules() }
         createMenuBarItem()
         startStateMonitor()
         slack.onChange = { [weak self] in
@@ -211,6 +218,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             guard let self else { return }
             self.taskStatusDiagnostics.recordSlack(self.slack.diagnosticsSnapshot)
         }
+        slack.restoreLogs(from: FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent(".claude/retto-pet/slack-current.json"))
         slack.restore()
         // 상태 파일을 한 번 읽고 나서 정한다. 곧바로 보면 소식이 있는 사람에게도 창이 뜬다.
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
@@ -279,7 +288,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             onOpenClaude: { [weak self] payload, windowOnly in
                 self?.revealAgentSession(payload, windowOnly: windowOnly)
             },
-            onOpenAttention: { [weak self] point in self?.showAttentionMenu(at: point) }
+            onOpenAttention: { [weak self] _ in self?.openAttention() }
         )
         petView.petScale = currentScale
         petView.chatScale = chatScale
@@ -348,6 +357,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let chatItem = NSMenuItem(title: "레토와 대화…", action: #selector(showAssistant), keyEquivalent: "")
         chatItem.target = self
         menu.addItem(chatItem)
+        let tasksItem = NSMenuItem(title: "작업 모아보기…", action: #selector(showAssistantTasks), keyEquivalent: "")
+        tasksItem.target = self
+        menu.addItem(tasksItem)
         menu.addItem(.separator())
 
         let displayItem = NSMenuItem(title: "표시", action: nil, keyEquivalent: "")
@@ -552,7 +564,79 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         slackMenuItem?.title = "Slack 설정" + suffix + "…"
     }
 
+    /// 레토 대화 창에서 돌린 AI 세션인지: 실행 폴더가 레토 비서 폴더 안.
+    private func isAssistantSession(_ payload: StatePayload) -> Bool {
+        let root = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Retto/assistant").path
+        guard let cwd = payload.cwd, !cwd.isEmpty else { return false }
+        return cwd == root || cwd.hasPrefix(root + "/")
+    }
+
+    private var scheduleTimer: Timer?
+
+    private func runAssistantSchedules() {
+        let store = AssistantScheduleStore(root: AssistantStore().root)
+        guard let list = store.load(), list.contains(where: { $0.isDue(now: Date()) }) else { return }
+        if assistantWindow == nil {
+            let window = AssistantWindow()
+            window.rettoSettingsItems = { [weak self] in
+                guard let self else { return [] }
+                return self.assistantSettingsSources + [self.slackMenuItem].compactMap { $0 }
+            }
+            assistantWindow = window
+        }
+        assistantWindow?.runDueSchedules()
+    }
+
     @objc private func showAssistant() {
+        preparedAssistantWindow().show()
+        pushAssistantTasks()
+    }
+
+    @objc private func showAssistantTasks() {
+        preparedAssistantWindow().showTasks()
+        pushAssistantTasks()
+    }
+
+    /// 대화 창의 "작업 모아보기"에 지금 상태를 보냄. 배지와 같은 상태, 같은 읽음 판정을 씀.
+    private func pushAssistantTasks() {
+        guard let assistantWindow else { return }
+        var readers: [String: TranscriptReader] = [:]
+        // 처음 읽는 기록은 한 번에 8개까지. 많을 때 화면이 멈추지 않게 나머지는 다음 번에 읽음. 바뀐 기록만 다시 읽음.
+        var fresh = 8, left = false
+        func reader(_ payload: StatePayload) -> (TranscriptReader, String)? {
+            guard let path = payload.transcriptPath, !path.isEmpty else { return nil }
+            if let ready = readers[path] ?? taskReaders[path] { readers[path] = ready; return (ready, path) }
+            guard fresh > 0 else { left = true; return nil }
+            fresh -= 1
+            let made = TranscriptReader()
+            readers[path] = made
+            return (made, path)
+        }
+        assistantWindow.updateTasks(assistantTasks(sessions, state: effectiveState, needsAttention: needsAttention, message: { payload in
+            if let text = payload.lastAssistantMessage, !text.isEmpty { return text }
+            // 훅 없이 찾은 Codex 작업은 마지막 말이 비어 있어 기록에서 읽음.
+            return reader(payload).flatMap { $0.latestAssistantText(at: $1) }
+        }, asks: { payload in
+            // 훅의 마지막 말은 앞 400자뿐이라, 길면 기록의 끝을 직접 봄. 못 읽으면 nil(정리하지 않음).
+            if let text = payload.lastAssistantMessage, assistantTextIsWhole(text) { return assistantTaskAsks(text) }
+            return reader(payload).flatMap { $0.latestAnswerAsks(at: $1) }
+        }))
+        taskReaders = readers
+        if left { scheduleAssistantTasks() }
+    }
+
+    /// 상태는 1초에 여러 번 바뀌므로 1초에 한 번만 보냄.
+    private func scheduleAssistantTasks() {
+        guard assistantWindow?.isShown == true, !taskPushScheduled else { return }
+        taskPushScheduled = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+            guard let self else { return }
+            self.taskPushScheduled = false
+            self.pushAssistantTasks()
+        }
+    }
+
+    private func preparedAssistantWindow() -> AssistantWindow {
         if assistantWindow == nil {
             let window = AssistantWindow()
             // 대화 창 톱니바퀴에 발바닥 메뉴의 표시(스킨, 크기, 서체, 위치), 동작, Slack 설정을 넣는다.
@@ -562,9 +646,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 let items = self.assistantSettingsSources + [self.slackMenuItem].compactMap { $0 }
                 return items
             }
+            window.onOpenTask = { [weak self] id in
+                guard let self, let payload = self.sessions.first(where: { $0.id == id && !$0.isClosed }) else { NSSound.beep(); return }
+                self.revealAgentSession(payload, windowOnly: NSEvent.modifierFlags.contains(.option))
+            }
             assistantWindow = window
         }
-        assistantWindow?.show()
+        return assistantWindow!
     }
 
     @objc private func showSlackSettings() {
@@ -666,8 +754,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                orcaCodexOriginReader.isFromOrca(transcriptPath: payload.transcriptPath) {
                 payload.orcaHosted = true
             }
-            var output = reconciledCodexPayload(applyClaudeNativeStatus(
-                claudeNativeStatusReader.status(for: payload), to: payload))
+            let native = claudeNativeStatusReader.status(for: payload)
+            var output = reconciledCodexPayload(applyClaudeNativeStatus(native, to: payload))
+            // 레토 대화(sdk-cli)는 앱 상태를 읽지 않아 살아 있는지 모름. 그 밖은 앱 상태가 없으면 꺼진 것.
+            output = applyBackgroundWork(to: output, processAlive: isAssistantSession(payload) ? nil : native != nil,
+                                         transcriptModifiedAtMs: transcriptModifiedAtMs(path: payload.transcriptPath))
             // 훅이 도는 Orca 터미널의 Codex 는 훅이 대기를 알려 준다. 훅 없는 채팅만 Orca 상태를 겹친다.
             if payload.orcaHosted == true {
                 let transcript = codexTranscriptStatusReader.status(at: payload.transcriptPath)
@@ -769,6 +860,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 unreadablePaths: codexTranscriptStatusReader.unreadablePaths, slackNotice: slack.connectionIssue),
             isPinned: selectedPayload.id == pinnedSessionId
         )
+        if selectedPayload.source == "slack" { slack.noteShown(groupID: selectedPayload.id) }
         rebuildSessionsMenu()
     }
 
@@ -806,8 +898,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return refreshed
     }
 
-    /// 배지를 누르면 배지가 세던 세션들을 그대로 목록으로 보여준다. 하나뿐이면 묻지 않고 바로 연다.
-    private func showAttentionMenu(at point: NSPoint) {
+    /// 배지를 누르면 대화 창의 "작업 모아보기"를 엶. 기다리는 세션이 하나뿐이면 바로 그 세션으로 감.
+    private func openAttention() {
         let waiting = badgeSessions()
         guard let first = waiting.first else {
             revealAgentSession(nil, windowOnly: false)
@@ -817,18 +909,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             revealAgentSession(first, windowOnly: false)
             return
         }
-        let menu = NSMenu(title: "새 알림")
-        let header = NSMenuItem(title: attentionSummary(waiting), action: nil, keyEquivalent: "")
-        header.isEnabled = false
-        menu.addItem(header)
-        menu.addItem(.separator())
-        for payload in waiting {
-            let item = NSMenuItem(title: sessionMenuLabel(for: payload), action: #selector(openSessionFromBadge(_:)), keyEquivalent: "")
-            item.target = self
-            item.representedObject = payload.id
-            menu.addItem(item)
-        }
-        menu.popUp(positioning: nil, at: point, in: petView)
+        showAssistantTasks()
     }
 
     @objc private func openSessionFromBadge(_ sender: NSMenuItem) {
@@ -839,6 +920,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func rebuildSessionsMenu() {
+        scheduleAssistantTasks()
         updateClaudeIntegrationItem()
         statusItem.button?.toolTip = connectionNotice ?? "레토 · 연결된 작업과 새 알림 확인"
         if let open = setupWindow, open.isOpen {
@@ -1128,6 +1210,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             } catch { reportFailure(error) }
             return
         }
+        // 레토 대화에서 시작한 세션은 다른 앱이 아니라 레토 대화 창으로 엶.
+        if let target, preferredApp == nil, isAssistantSession(target) {
+            showAssistant()
+            // ⌥(창만 앞으로)면 대화는 고르지 않고 읽음도 남기지 않음.
+            guard !windowOnly else { return }
+            if assistantWindow?.openSession(sessionId: target.navigationSessionId, cwd: target.cwd) == true { markSeen(target) }
+            return
+        }
         let app = preferredApp ?? resolveOpenApp(for: target)
         if app == .orca, let target {
             openInOrca(target, windowOnly: windowOnly)
@@ -1324,6 +1414,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             tidyNotes.append("옛 버전을 휴지통으로 옮겼습니다 — " + moved.joined(separator: " · "))
         }
 
+        ClaudeIntegration.refreshInstalledHook()
         let status = ClaudeIntegration.status(sessions: sessions, fresh: true)
         let needsHooks = status.registeredEvents == 0 || !status.shimInstalled || !status.hookInstalled
         let outdated = status.outdatedEvents > 0

@@ -21,7 +21,7 @@
 //     logs/<날짜>-<id>.jsonl     주고받은 말 기록. 한 줄에 하나
 //     home/                     AI 를 띄우는 작업 폴더. AI 가 쓸 수 있는 곳
 //     home/memory.md            레토가 알게 된 내 취향. 레토가 직접 고친다
-//   이 대화는 레토 이름표 상태에 뜨지 않게 `RETTO_ASSISTANT=1` 을 넘긴다(훅이 보고 건너뜀).
+//   `RETTO_ASSISTANT=1` 을 넘긴다. 레토 비서 폴더 안의 실제 대화는 고양이에도 뜨고, 자체 시험이 띄운 것은 훅이 건너뜀.
 
 import AppKit
 import Foundation
@@ -72,6 +72,8 @@ struct AssistantEntry: Codable, Equatable {
     var rewind: Bool? = nil
     /// 되감기. 기록 파일의 이 번째 줄부터 이 표시까지를 감춤. 줄은 지우지 않음.
     var rewindTo: Int? = nil
+    /// 파일을 되돌린 줄: 되돌리기 직전 모습(되돌리기 취소용).
+    var undo: AssistantCheckpoint? = nil
 }
 
 struct AssistantConversation: Codable, Equatable {
@@ -102,12 +104,20 @@ struct AssistantConversation: Codable, Equatable {
     var toldRepoPath: String? = nil
     /// AI 가 실제로 쓴 모델 ID(Claude 시작 줄에서 읽음). 고른 모델(model)과 따로 둔다.
     var confirmedModel: String? = nil
+    /// 같은 작업 폴더(브랜치)를 함께 쓰는 첫 대화의 id. 비면 이 대화가 작업 폴더 주인.
+    var workspace: String? = nil
+    /// 작업 폴더 묶음 열쇠: 주인 대화 id.
+    var workspaceKey: String { workspace ?? id }
+    /// 이 Codex 대화에 마지막으로 알린 지시문의 지문. 바뀌면 다음 말 앞에 새 지시문을 한 번 붙임.
+    var toldInstructions: String? = nil
     /// 갈라져 나온 원래 대화.
     var forkedFrom: String? = nil
     /// 첫 말을 보낼 때 이 Claude 세션을 복사해 이어 감(원래 세션은 그대로).
     var forkSession: String? = nil
-    /// 첫 말을 보낼 때 앞 대화 글을 붙여 AI 에게 알림(되감기, 중간에서 갈라 나가기, Codex).
+    /// 첫 말을 보낼 때 앞 대화 글을 붙여 AI 에게 알림(되감기, 중간에서 갈라 나가기, Codex, 엔진 바꾸기).
     var carry: Bool? = nil
+    /// 이 대화의 작업 방식(edit, plan, read). 비면 설정 "작업 방식".
+    var mode: String? = nil
 }
 
 /// 화면에 보이는 줄의 번호. 다시 받기와 되감기로 감춘 줄은 뺌(화면의 chat() 과 같은 규칙).
@@ -161,7 +171,8 @@ final class AssistantStore {
 
     /// 대화 전용 작업 폴더(worktree)들이 생기는 자리. 레포마다 하위 폴더 하나.
     func worktreesURL(_ conversation: AssistantConversation) -> URL {
-        worktreesURL.appendingPathComponent(String(conversation.id.prefix(8)))
+        // 같은 작업 폴더를 쓰는 대화는 주인 대화의 자리를 함께 씀.
+        worktreesURL.appendingPathComponent(String(conversation.workspaceKey.prefix(8)))
     }
 
     /// 이 대화가 만든 작업 폴더 목록.
@@ -298,8 +309,9 @@ func assistantTitle(from text: String) -> String {
     return trimmed.count > 30 ? String(trimmed.prefix(30)) + "…" : trimmed
 }
 
-/// 대화 제목으로 브랜치 이름을 만든다. `retto/<제목>-<ID 앞 4자>`. 제목이 비면 ID 만.
-func assistantBranchName(title: String, id: String) -> String {
+/// 대화 제목으로 브랜치 이름을 만든다. Orca 와 같은 `<GitHub 아이디>/<제목>`. 제목이 비면 ID.
+/// 이미 있는 이름이면 뒤에 숫자를 붙인다. 아이디를 모르면 겹치지 않는 예전 이름 `retto/<제목>-<ID 앞 4자>`를 쓴다.
+func assistantBranchName(title: String, id: String, owner: String = "", taken: (String) -> Bool = { _ in false }) -> String {
     var slug = ""
     var lastDash = false
     for scalar in title.unicodeScalars {
@@ -316,7 +328,17 @@ func assistantBranchName(title: String, id: String) -> String {
     if slug.count > 30 { slug = String(slug.prefix(30)) }
     while slug.hasSuffix("-") { slug.removeLast() }
     let suffix = String(id.prefix(4))
-    return "retto/" + (slug.isEmpty || slug == "새-대화" ? String(id.prefix(8)) : "\(slug)-\(suffix)")
+    let untitled = slug.isEmpty || slug == "새-대화"
+    if owner.range(of: "^[A-Za-z0-9][A-Za-z0-9-]*$", options: .regularExpression) != nil, owner.lowercased() != "retto" {
+        let name = owner + "/" + (untitled ? String(id.prefix(8)) : slug)
+        for next in [name] + (2...20).map({ "\(name)-\($0)" }) where !taken(next) { return next }
+    }
+    return "retto/" + (untitled ? String(id.prefix(8)) : "\(slug)-\(suffix)")
+}
+
+/// 이 이름을 쓰는 브랜치가 이 맥이나 GitHub 쪽에 있는지 묻는 git 인자. 맥은 대소문자만 다른 이름도 같은 파일로 본다.
+func assistantBranchLookup(_ name: String) -> [String] {
+    ["for-each-ref", "--ignore-case", "--count=1", "--format=%(refname)", "refs/heads/" + name, "refs/remotes/*/" + name]
 }
 
 // MARK: - API 키
@@ -588,6 +610,16 @@ func discoverPersonalRepos(owner: String, home: URL = FileManager.default.homeDi
     return found.values.sorted { $0.path < $1.path }
 }
 
+/// luxia 가 "레포 추가"로 직접 고른 레포. 주인이 누구든 목록에 넣음(직접 고른 것이라 고칠 수 있는 레포로 봄).
+func assistantAddedRepos(_ paths: [String]) -> [AssistantRepo] {
+    paths.compactMap { path in
+        let url = URL(fileURLWithPath: path)
+        guard let config = gitConfigURL(for: url) else { return nil }
+        let slug = (try? String(contentsOf: config, encoding: .utf8)).flatMap(githubRepoSlug(fromGitConfig:)) ?? url.lastPathComponent
+        return AssistantRepo(slug: slug, path: url.path, gitDir: config.deletingLastPathComponent().standardizedFileURL.path)
+    }
+}
+
 /// 고르기 메뉴에 띄울 레포. 같은 레포의 작업 폴더(worktree)들은 하나로 묶고 원래 폴더를 앞세운다.
 func assistantRepoChoices(_ repos: [AssistantRepo]) -> [AssistantRepo] {
     Dictionary(grouping: repos) { $0.gitDir ?? $0.path }.values
@@ -700,6 +732,8 @@ let assistantReadOnlyCommands = ["gh pr view", "gh pr list", "gh pr diff", "gh p
 /// 설정에서 바꾸는 지시문 부분. 기본값은 예전 지시문과 같음.
 struct AssistantInstructionOptions {
     var readOnly = false
+    /// 계획 먼저: 읽기만 하면서 계획을 답으로 씀.
+    var plan = false
     var memory = true
     var picks = true
     var custom = ""
@@ -733,6 +767,9 @@ func assistantInstructions(owner: String, repos: [AssistantRepo], memoryPath: St
     // 화면 누르기와 맥 설정 화면 조작은 아래 문구로만 막음.
     if options.readOnly {
         text += "\n\n읽기만 하기\n- 지금은 읽기만 하는 설정이야. 파일을 고치거나 작업 폴더, 커밋을 만들거나 앱을 지우거나 `retto-run` 을 쓰거나 앱 설치, Dock, 맥 설정을 바꾸지 말고, 브라우저는 읽기만 하고, 고칠 내용은 말로 설명해."
+    }
+    if options.plan {
+        text += "\n- luxia 가 \"계획 먼저\"를 골랐어. 관련 파일을 충분히 읽은 뒤 계획을 답으로 써. 무엇을 어떤 순서로 바꿀지, 바꿀 파일, 확인할 방법, luxia 가 정할 것을 적어. 계획 도구(ExitPlanMode)는 쓰지 말고 답 글로만 써. luxia 가 \"이 계획대로 하기\"를 누르면 고칠 수 있게 바뀌어."
     }
     if let pickedRepo {
         text += "\n\n이 대화의 레포\n- " + assistantPickedRepoNote(pickedRepo)
@@ -770,6 +807,7 @@ private func assistantBaseInstructions(owner: String, repos: [AssistantRepo], me
     \(repoLines)
     - 레포를 고칠 땐 원래 폴더를 건드리지 말고, 먼저 `retto-worktree <레포 폴더>` 를 실행해. 이 대화 전용 작업 폴더 경로가 출력돼.
       브랜치는 이 대화 전용(`$RETTO_BRANCH`)이야. 그 폴더 안에서만 파일을 고치고 로컬 커밋해. 같은 레포를 다시 부르면 같은 폴더가 나와.
+      같은 작업 폴더를 다른 대화도 동시에 쓰고 있을 수 있어. 커밋할 땐 이 대화에서 고친 파일만 골라 담고(`git add <파일>`), 내가 안 만든 변경은 건드리지 마.
       새 브랜치는 레포의 기본 브랜치(보통 main)나 luxia 가 창에서 고른 시작 브랜치에서 갈라져. 어디서 갈라졌는지도 함께 출력돼.
     - 다 고치면 작업 폴더 경로와 브랜치 이름을 알려 줘. 합치기와 push 는 luxia 가 시켰을 때만 아래 `retto-run` 으로 해.
     - 원래 레포 폴더, 그 밖의 폴더, 조직 레포는 읽기만 해. 셸 명령으로도 바로 고치지 마. 고쳐야 하면 아래 `retto-run` 으로 물어봐.
@@ -880,6 +918,8 @@ enum AssistantEvent: Equatable {
     case failure(String)
     /// 대화 길이(토큰)와 모델 한도. 모르는 쪽은 nil.
     case context(used: Int?, window: Int?)
+    /// 허용 목록 밖의 일을 하기 전에 묻는 것(Claude stream-json). input 은 도구 입력 JSON.
+    case permission(id: String, tool: String, input: String, summary: String)
 }
 
 private func jsonObject(_ line: String) -> [String: Any]? {
@@ -970,6 +1010,13 @@ private func claudeToolResultText(_ content: Any?) -> String {
 /// `claude -p --output-format stream-json --verbose` 한 줄을 사건으로 바꾼다.
 func parseClaudeStreamLine(_ line: String) -> [AssistantEvent] {
     guard let object = jsonObject(line), let type = object["type"] as? String else { return [] }
+    if type == "control_request", let id = object["request_id"] as? String,
+       let request = object["request"] as? [String: Any], request["subtype"] as? String == "can_use_tool" {
+        let tool = request["tool_name"] as? String ?? "?"
+        let input = (request["input"] as? [String: Any]).flatMap { try? JSONSerialization.data(withJSONObject: $0, options: [.sortedKeys]) }
+            .flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+        return [.permission(id: id, tool: tool, input: input, summary: request["description"] as? String ?? request["display_name"] as? String ?? tool)]
+    }
     // 하위 작업(Task)이 안에서 한 말은 레토 답이 아니라 건너뛴다.
     if let parent = object["parent_tool_use_id"], !(parent is NSNull) { return [] }
     switch type {
@@ -1094,6 +1141,80 @@ func parseCodexStreamLine(_ line: String) -> [AssistantEvent] {
 struct AssistantLaunch: Equatable {
     var arguments: [String]
     var workingDirectory: String
+    /// 표준 입력으로 먼저 보낼 한 줄(Claude stream-json 입력). 있으면 입력을 열어 두고 허락 답도 이리로 보냄.
+    var input: String? = nil
+}
+
+/// 레토 대화에서 카드로 물을 연결 도구 쓰기. ~/.claude/settings.json 의 허용 목록에서 쓰기로 보이는 MCP 도구를 고름.
+/// 읽기(get, list, search, read 등이 든 이름)는 그대로 바로 함. 레토 실행에만 "ask" 규칙으로 덮고 설정 파일은 고치지 않음.
+func assistantExternalWriteRules(settings: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".claude/settings.json")) -> [String] {
+    guard let data = try? Data(contentsOf: settings),
+          let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+          let allow = (object["permissions"] as? [String: Any])?["allow"] as? [String] else { return [] }
+    // 서버 전체를 연 규칙(mcp__x, mcp__x__*)은 도구 이름을 몰라 서버 전체를 물음(읽기도 카드).
+    let servers = allow.filter { $0.hasPrefix("mcp__") && !$0.contains("(") && ($0.components(separatedBy: "__").count == 2 || $0.hasSuffix("__*")) }
+        .map { $0.hasSuffix("__*") ? String($0.dropLast(3)) : $0 }
+    return servers + allow.filter { rule in
+        guard rule.hasPrefix("mcp__"), !rule.contains("("), !rule.hasSuffix("*"), rule.components(separatedBy: "__").count >= 3 else { return false }
+        return assistantToolWrites(rule)
+    }
+}
+
+/// 연결 도구 이름에서 바깥에 쓰는 일로 보는 낱말.
+let assistantToolWriteWords: Set<String> = ["generate", "use", "respond", "upsert", "append", "import", "deploy", "create", "update", "delete", "remove", "send", "post", "write", "edit", "move", "add", "upload",
+    "publish", "archive", "comment", "schedule", "set", "merge", "close", "execute", "insert", "reply",
+    "react", "invite", "rename", "restore", "duplicate", "complete", "resolve", "cancel", "draft",
+    "push", "fork", "trigger", "dismiss", "mark", "label", "save", "convert", "apply", "enable",
+    "disable", "transfer", "submit", "share", "assign", "approve", "reject", "run"]
+
+/// 작업 방식이 파일을 고치는 쪽인지. "all"(다 허용)과 "edit"(바로 하기).
+func assistantModeWrites(_ mode: String) -> Bool { mode == "all" || mode == "edit" }
+
+/// 연결 도구(mcp__서버__도구)가 바깥에 쓰는 일인지. 도구 이름의 낱말로 봄.
+/// "다 허용" 작업 방식에서도 이런 도구는 카드로 물음(슬랙 보내기, 노션 쓰기처럼 바깥에 남는 일).
+func assistantToolWrites(_ tool: String) -> Bool {
+    guard tool.hasPrefix("mcp__") else { return false }
+    let parts = tool.components(separatedBy: "__")
+    // 서버 이름만 있으면(도구를 모름) 쓰는 일로 봄.
+    guard parts.count >= 3 else { return true }
+    let name = parts.dropFirst(2).joined(separator: "__")
+    let read: Set<String> = ["get", "list", "search", "read", "fetch", "query", "describe", "explain", "analyze", "find", "view", "check", "status"]
+    // 낱말로 나눔: _ - 와 대문자 경계.
+    let spaced = name.replacingOccurrences(of: "([a-z])([A-Z])", with: "$1 $2", options: .regularExpression)
+    // 읽기 낱말이 첫 쓰기 낱말보다 앞에 있으면 읽기로 봄(get_draft 는 읽기, create_view 는 쓰기).
+    let list = spaced.lowercased().split { "_- ".contains($0) }.map(String.init)
+    guard let firstWrite = list.firstIndex(where: { assistantToolWriteWords.contains($0) }) else { return false }
+    return !list[..<firstWrite].contains { read.contains($0) }
+}
+
+/// "다 허용"에서 카드 없이 허용할 도구. 읽기만 하는 기본 도구와, 이름이 읽기 낱말로 시작하고 쓰기 낱말이 없는 연결 도구.
+/// 판정이 안 되는 이름은 물음. codex 서버는 바깥 AI 에 글을 보내는 일이라 늘 물음.
+func assistantToolReads(_ tool: String) -> Bool {
+    if ["Read", "Glob", "Grep", "LS", "WebFetch", "WebSearch"].contains(tool) { return true }
+    let parts = tool.components(separatedBy: "__")
+    guard tool.hasPrefix("mcp__"), parts.count >= 3, !parts[1].lowercased().contains("codex") else { return false }
+    let words = { (text: String) in
+        text.replacingOccurrences(of: "([a-z])([A-Z])", with: "$1 $2", options: .regularExpression).lowercased().split { "_- ".contains($0) }.map(String.init)
+    }
+    let server = Set(words(parts[1]))
+    let list = Array(words(parts.dropFirst(2).joined(separator: "__")).drop { server.contains($0) })
+    let read: Set<String> = ["get", "list", "search", "read", "fetch", "query", "describe", "find", "view", "check", "status"]
+    guard let first = list.first, read.contains(first) else { return false }
+    return !list.contains { assistantToolWriteWords.contains($0) }
+}
+
+/// 이어가는 Codex 대화에 바뀐 지시문을 알릴지. 지시문 지문이 마지막으로 알린 것과 다르면 다음 말 앞에 한 번 붙임.
+func assistantInstructionStamp(_ instructions: String) -> String {
+    var hash: UInt64 = 0xcbf29ce484222325
+    // 다른 세션 기억 목록(자주 바뀜)은 지문에서 뺌. 그 때문에 지시문을 매번 다시 붙이지 않게.
+    let steady = instructions.split(separator: "\n", omittingEmptySubsequences: false).filter { !$0.contains("/.claude/projects/") }.joined(separator: "\n")
+    for byte in steady.utf8 { hash = (hash ^ UInt64(byte)) &* 0x100000001b3 }
+    return String(hash, radix: 16)
+}
+
+func assistantCodexInstructionNote(instructions: String, told: String?) -> String? {
+    told == assistantInstructionStamp(instructions) ? nil
+        : "(레토 지시문이 바뀌었어. 앞의 지시문 대신 아래를 따라 줘.)\n\n\(instructions)\n\n---\n\n"
 }
 
 /// 엔진별 실행 인자. 이어가기 세션이 있으면 같은 대화를 잇는다.
@@ -1137,9 +1258,21 @@ func assistantLaunch(engine: AssistantEngine, prompt: String, sessionId: String?
             + (readOnly ? assistantReadOnlyCommands.map { "Bash(\($0):*)" } : ["Bash"])
             + ["Skill", "Agent", "Task"]
         arguments += ["--disallowedTools"] + assistantBlockedCommands.map { "Bash(\($0):*)" }
-        // 말은 맨 뒤 -- 다음에 둔다. "- 항목" 처럼 - 로 시작하는 말을 옵션으로 읽지 않고, 여러 값을 받는 옵션에 먹히지도 않는다.
-        arguments += ["--", prompt]
-        return AssistantLaunch(arguments: arguments, workingDirectory: store.homeURL.path)
+        if readOnly {
+            // 읽기만: 물을 일은 묻지 않고 거절(예전과 같음).
+            // 말은 맨 뒤 -- 다음에 둔다. "- 항목" 처럼 - 로 시작하는 말을 옵션으로 읽지 않고, 여러 값을 받는 옵션에 먹히지도 않는다.
+            arguments += ["--", prompt]
+            return AssistantLaunch(arguments: arguments, workingDirectory: store.homeURL.path)
+        }
+        // 허용 목록 밖의 일은 레토 앱이 받아 허락 카드로 물음(stream-json 입력과 stdio 허락 묻기).
+        // 연결 도구의 바깥 쓰기는 사용자 설정에서 허용돼 있어도 레토에서만 "ask" 로 덮어 카드를 거침.
+        arguments += ["--input-format", "stream-json", "--permission-prompt-tool", "stdio"]
+        let ask = assistantExternalWriteRules()
+        if !ask.isEmpty, let data = try? JSONSerialization.data(withJSONObject: ["permissions": ["ask": ask]]),
+           let json = String(data: data, encoding: .utf8) { arguments += ["--settings", json] }
+        let message: [String: Any] = ["type": "user", "message": ["role": "user", "content": prompt]]
+        let input = (try? JSONSerialization.data(withJSONObject: message)).flatMap { String(data: $0, encoding: .utf8) }
+        return AssistantLaunch(arguments: arguments, workingDirectory: store.homeURL.path, input: input)
     case .codex:
         // 레포의 .git 은 열지 않는다. 작업 폴더의 git 쓰기는 문지기가 레토 앱에 넘긴다(AssistantOwnGit).
         let config = ["approval_policy=\"never\"",
@@ -1163,16 +1296,51 @@ func assistantLaunch(engine: AssistantEngine, prompt: String, sessionId: String?
 }
 
 /// 앱이 대신 할 git 의 설정. 빈 폴더는 AI 가 쓸 수 없는 레토 폴더 바로 아래에 둔다.
-func assistantOwnGit(codex: URL, repos: [AssistantRepo], store: AssistantStore, worktreesPath: String, searchPath: String) -> AssistantOwnGit? {
+func assistantOwnGit(codex: URL, repos: [AssistantRepo], store: AssistantStore, worktreesPath: String, searchPath: String, branch: String? = nil) -> AssistantOwnGit? {
     guard let git = assistantExecutable("git", searchPath: searchPath) else { return nil }
     return AssistantOwnGit(gitDirs: Array(Set(repos.compactMap(\.gitDir))).sorted(), worktreesPath: worktreesPath,
                            roomPath: store.root.appendingPathComponent("git-room").path, codex: codex.path, git: git.path,
-                           worktreeScript: assistantGuardURL.appendingPathComponent("retto-worktree").path)
+                           worktreeScript: assistantGuardURL.appendingPathComponent("retto-worktree").path, branch: branch)
 }
 
 /// AI 한 턴을 돌린다. 사건은 메인 스레드로 넘긴다.
 final class AssistantRunner {
     private var process: Process?
+    /// stream-json 입력 통로. 허락 답을 쓰고, 답이 끝나면 닫음.
+    private var input: FileHandle?
+    /// 입력 쓰기와 닫기를 한 줄로 세움. 첫 말, 허락 답, 끼워 넣은 말이 섞이거나 순서가 바뀌지 않고, 쓰는 중에 닫지 않게.
+    /// 긴 말은 파이프를 채워 막힐 수 있어 메인 스레드가 아닌 여기서 씀.
+    private let writes = DispatchQueue(label: "retto.assistant.input")
+
+    private func write(_ line: [String: Any]) -> Bool {
+        guard let input, var data = try? JSONSerialization.data(withJSONObject: line) else { return false }
+        data.append(0x0A)
+        writes.async { try? input.write(contentsOf: data) }
+        return true
+    }
+
+    /// 허락 묻기에 답함. allow 면 받은 입력 그대로 실행, 아니면 message 와 함께 거절.
+    func respond(_ id: String, allow: Bool, input json: String, message: String = "luxia 가 허용하지 않았어요") {
+        guard input != nil else { return }
+        let original = (json.data(using: .utf8)).flatMap { try? JSONSerialization.jsonObject(with: $0) } ?? [String: Any]()
+        let answer: [String: Any] = allow ? ["behavior": "allow", "updatedInput": original] : ["behavior": "deny", "message": message]
+        _ = write(["type": "control_response", "response": ["subtype": "success", "request_id": id, "response": answer]])
+    }
+
+    /// 답하는 중에 말을 더 보냄(Claude stream-json). 답을 멈추지 않고 claude 가 이어서 반영함.
+    /// 입력이 이미 닫혔으면(답이 끝나 가는 중이거나 읽기만) false.
+    func say(_ prompt: String) -> Bool {
+        // 프로세스가 끝났는데 마무리 전(최대 1초)이면 보내지 않음. 기록에만 남고 claude 에 안 가는 일을 막음.
+        guard isRunning, !stopped, process?.isRunning == true else { return false }
+        return write(["type": "user", "message": ["role": "user", "content": prompt]])
+    }
+
+    /// 입력을 닫아 더 보낼 말이 없다고 알림(stream-json 은 입력이 닫혀야 끝남).
+    func closeInput() {
+        guard let handle = input else { return }
+        input = nil
+        writes.async { try? handle.close() }
+    }
     private(set) var isRunning = false
     private(set) var stopped = false
 
@@ -1184,7 +1352,9 @@ final class AssistantRunner {
         process.arguments = launch.arguments
         process.currentDirectoryURL = URL(fileURLWithPath: launch.workingDirectory)
         process.environment = environment
-        process.standardInput = FileHandle.nullDevice
+        var inputPipe: Pipe?
+        if launch.input != nil { inputPipe = Pipe(); process.standardInput = inputPipe } else { process.standardInput = FileHandle.nullDevice }
+        input = inputPipe?.fileHandleForWriting
         let output = Pipe()
         let errors = Pipe()
         process.standardOutput = output
@@ -1223,6 +1393,7 @@ final class AssistantRunner {
                 }
                 self.isRunning = false
                 self.process = nil
+                self.closeInput()
                 onExit()
             }
         }
@@ -1251,8 +1422,8 @@ final class AssistantRunner {
                     buffer.removeSubrange(buffer.startIndex...newline)
                     guard let line = String(data: lineData, encoding: .utf8) else { continue }
                     for event in parse(line) {
-                        if case .done = event { finished = true }
-                        if case .failure = event { finished = true }
+                        if case .done = event { finished = true; DispatchQueue.main.async { [weak self] in self?.closeInput() } }
+                        if case .failure = event { finished = true; DispatchQueue.main.async { [weak self] in self?.closeInput() } }
                         DispatchQueue.main.async { onEvent(event) }
                     }
                 }
@@ -1267,6 +1438,12 @@ final class AssistantRunner {
 
         do {
             try process.run()
+            if let first = launch.input, var data = first.data(using: .utf8), let handle = inputPipe?.fileHandleForWriting {
+                data.append(0x0A)
+                // 먼저 끝나도 앱이 꺼지지 않게 SIGPIPE 는 무시. 뒤에 오는 쓰기보다 먼저 가게 같은 줄에 세움.
+                signal(SIGPIPE, SIG_IGN)
+                writes.async { try? handle.write(contentsOf: data) }
+            }
         } catch {
             queue.sync { ended = true }
             output.fileHandleForReading.readabilityHandler = nil
@@ -1281,6 +1458,7 @@ final class AssistantRunner {
     func stop() {
         guard let process, process.isRunning else { return }
         stopped = true
+        closeInput()
         process.interrupt()
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak process] in
             if process?.isRunning == true { process?.terminate() }
@@ -1805,6 +1983,43 @@ func assistantWorktreeScript(git: String) -> String {
       done
     fi
     mine="refs/heads/$RETTO_BRANCH"
+    case "$RETTO_BRANCH" in
+      retto/*) ;;
+      *)
+        # 아이디로 시작하는 이름은 luxia 의 브랜치와 같은 자리에 있다. 이미 있는 브랜치는 절대 옮기지 않고(-B 를 안 씀),
+        # 이 대화가 만든 바로 그 브랜치일 때만 이어 간다. 지웠다 같은 이름으로 다시 만든 것은 첫 기록(시각과 커밋)이 달라 가려진다.
+        made="$RETTO_WORKTREES/.branches"
+        tab=$(printf '\\t')
+        [ ! -L "$made" ] || { echo "브랜치 기록 파일이 링크라 멈췄어요: $made" >&2; exit 1; }
+        common=$("$GIT" -C "$top" rev-parse --path-format=absolute --git-common-dir)
+        log="$common/logs/$mine"
+        if [ -n "$("$GIT" -C "$top" for-each-ref --ignore-case --count=1 --format=x "$mine")" ]; then
+          born=$(head -n 1 "$log" 2>/dev/null)
+          if [ -z "$born" ] || ! grep -qF "$RETTO_BRANCH$tab$born$tab" "$made" 2>/dev/null; then
+            [ -e "$dest/.git" ] && { echo "$dest"; exit 0; }
+            echo "같은 이름의 브랜치가 이 레포에 있는데 이 대화가 만든 기록을 확인할 수 없어 건드리지 않아요: $RETTO_BRANCH. 이 레포를 골라 새 대화로 시작해 주세요." >&2
+            exit 1
+          fi
+          "$GIT" -C "$top" worktree add "$dest" "$RETTO_BRANCH" >&2 || { [ -e "$dest/.git" ] && { echo "$dest"; exit 0; }; exit 1; }
+          echo "이 대화의 브랜치에서 이어 가요: $RETTO_BRANCH" >&2
+        else
+          if [ -n "$("$GIT" -C "$top" for-each-ref --ignore-case --count=1 --format=x "refs/remotes/*/$RETTO_BRANCH")" ] && ! grep -F "$RETTO_BRANCH$tab" "$made" 2>/dev/null | grep -qF "$tab$common"; then
+            echo "이름이 같은 브랜치가 GitHub 쪽에 이미 있어 만들지 않아요: $RETTO_BRANCH. 이 레포를 골라 새 대화로 시작해 주세요." >&2
+            exit 1
+          fi
+          [ -n "$base" ] || { echo "$problem" >&2; exit 1; }
+          "$GIT" -C "$top" worktree add --no-track -b "$RETTO_BRANCH" "$dest" "$base" >&2
+          code=$?
+          # 파일을 꺼내다 실패해도 브랜치는 남는다. 방금 만든 것이므로 적어 두어 다음에 이어 갈 수 있게 한다.
+          born=$(head -n 1 "$log" 2>/dev/null)
+          [ -z "$born" ] || printf '%s\\t%s\\t%s\\n' "$RETTO_BRANCH" "$born" "$common" >> "$made"
+          # 같은 작업 폴더를 쓰는 다른 대화가 먼저 만들었으면 그 폴더를 쓴다.
+          [ "$code" = 0 ] || { [ -e "$dest/.git" ] && { echo "$dest"; exit 0; }; exit 1; }
+          echo "시작 브랜치: $base" >&2
+        fi
+        echo "$dest"
+        exit 0 ;;
+    esac
     # 이 대화 브랜치의 끝 커밋이 다른 브랜치에도 들어 있으면 옮겨도 잃는 커밋이 없다.
     # push 해 둔 자기 브랜치는 다른 브랜치로 보지 않는다. 옮기면 PR 과 갈라진다.
     # 갈라져 나간 대화의 브랜치(retto/, push 한 것도)도 빼서, 갈래가 있다고 원래 대화 브랜치가 옮겨지지 않게 한다.
@@ -1817,13 +2032,13 @@ func assistantWorktreeScript(git: String) -> String {
     if "$GIT" -C "$top" show-ref --verify --quiet "$mine" \\
       && { [ -z "$base" ] || [ -z "$elsewhere" ]; }; then
       # 이 대화가 만든 커밋이 남아 있으면 버리지 않고 이어 간다.
-      "$GIT" -C "$top" worktree add "$dest" "$RETTO_BRANCH" >&2 || exit 1
+      "$GIT" -C "$top" worktree add "$dest" "$RETTO_BRANCH" >&2 || { [ -d "$dest" ] && { echo "$dest"; exit 0; }; exit 1; }
       echo "이 대화 브랜치에 남은 커밋이 있어 시작 브랜치 대신 거기서 이어 가요: $RETTO_BRANCH" >&2
     else
       [ -n "$base" ] || { echo "$problem" >&2; exit 1; }
       # -B: 브랜치 이름만 남아 있고 자기 커밋이 없으면 고른 곳에서 다시 시작한다.
       # --no-track: push 대상을 정하지 않고, 공용 .git 의 config 에도 쓰지 않는다.
-      "$GIT" -C "$top" worktree add --no-track -B "$RETTO_BRANCH" "$dest" "$base" >&2 || exit 1
+      "$GIT" -C "$top" worktree add --no-track -B "$RETTO_BRANCH" "$dest" "$base" >&2 || { [ -d "$dest" ] && { echo "$dest"; exit 0; }; exit 1; }
       echo "시작 브랜치: $base" >&2
     fi
     echo "$dest"
@@ -1992,7 +2207,8 @@ func runAssistantSelfTest() -> Int32 {
         && codexFirst.arguments.last?.hasPrefix("지시") == true && !codexFirst.arguments.contains("resume")
         && codexNext.arguments.prefix(3) == ["exec", "resume", "t-1"] && codexNext.arguments.last == "안녕"
         && !codexFirst.arguments.contains { $0.contains("writable_roots") && $0.contains("/tmp/mine") }
-        && claudeLaunch.arguments.suffix(2) == ["--", "안녕"]
+        // 말은 인자가 아니라 stream-json 입력으로 감(허락 묻기를 받으려고).
+        && claudeLaunch.input?.contains(#""content":"안녕""#) == true && !claudeLaunch.arguments.contains("안녕")
 
     // 문지기: 진짜 명령 자리에 /bin/echo 를 두고 막을 것과 넘길 것을 나눠 본다.
     let guardDirectory = temp.appendingPathComponent("guard")
@@ -2069,6 +2285,11 @@ func runAssistantSelfTest() -> Int32 {
     let branchOK = assistantBranchName(title: "retto 최근 PR 정리!", id: "abcd1234") == "retto/retto-최근-PR-정리-abcd"
         && assistantBranchName(title: "새 대화", id: "abcd1234") == "retto/abcd1234"
         && assistantBranchName(title: "?!", id: "abcd1234") == "retto/abcd1234"
+        && assistantBranchName(title: "최근 PR 정리!", id: "abcd1234", owner: "octo") == "octo/최근-PR-정리"
+        && assistantBranchName(title: "새 대화", id: "abcd1234", owner: "octo") == "octo/abcd1234"
+        && assistantBranchName(title: "etc", id: "abcd1234", owner: "octo", taken: { ["octo/etc", "octo/etc-2"].contains($0) }) == "octo/etc-3"
+        && assistantBranchName(title: "etc", id: "abcd1234", owner: "octo", taken: { _ in true }) == "retto/etc-abcd"
+        && assistantBranchName(title: "etc", id: "abcd1234", owner: "../x") == "retto/etc-abcd"
         && {
             let parsed = parseAssistantBranches("refs/heads/etc\t\nrefs/remotes/origin/etc\t\nrefs/remotes/origin/fix\t\nrefs/heads/main\t\nrefs/remotes/origin/HEAD\trefs/remotes/origin/main\n")
             return parsed.defaultName == "main" && parsed.others == [AssistantBaseBranch(ref: "refs/heads/etc", label: "etc"),
@@ -2085,7 +2306,7 @@ func runAssistantSelfTest() -> Int32 {
         let repo = temp.appendingPathComponent("wt-repo")
         let space = temp.appendingPathComponent("wt-space")
         try? fm.createDirectory(at: repo, withIntermediateDirectories: true)
-        func run(_ executable: URL, _ arguments: [String], env: [String: String] = [:]) -> (Int32, String) {
+        func run(_ executable: URL, _ arguments: [String], env: [String: String] = [:], input: String? = nil) -> (Int32, String) {
             let process = Process()
             process.executableURL = executable
             process.arguments = arguments
@@ -2095,7 +2316,10 @@ func runAssistantSelfTest() -> Int32 {
             let pipe = Pipe()
             process.standardOutput = pipe
             process.standardError = FileHandle.nullDevice
+            let feed = input.map { _ in Pipe() }
+            if let feed { process.standardInput = feed }
             guard (try? process.run()) != nil else { return (-1, "") }
+            if let feed, let input { feed.fileHandleForWriting.write(Data(input.utf8)); try? feed.fileHandleForWriting.close() }
             let data = pipe.fileHandleForReading.readDataToEndOfFile()
             process.waitUntilExit()
             return (process.terminationStatus, String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "")
@@ -2163,6 +2387,55 @@ func runAssistantSelfTest() -> Int32 {
         let forkMoved = againFork("refs/heads/main") == "init" && againFork("refs/heads/retto/picked") == "own work"
         _ = run(git, ["-C", forked.1, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "fork work"])
         let keptForked = parentKept && forkMoved && againFork("refs/heads/main") == "fork work"
+        // 아이디로 시작하는 이름: luxia 가 이미 쓰는 브랜치는 건드리지 않고, 자기가 만든 것은 이어 간다.
+        _ = run(git, ["-C", repo.path, "branch", "octo/mine", "feature"])
+        let mineAt = run(git, ["-C", repo.path, "rev-parse", "octo/mine"]).1
+        let foreign = ["octo/mine", "octo/MINE"].allSatisfy { start("foreign", [repo.path], ["RETTO_BRANCH": $0]).0 == 1 }
+            && run(git, ["-C", repo.path, "rev-parse", "octo/mine"]).1 == mineAt && !fm.fileExists(atPath: temp.appendingPathComponent("wt-foreign/wt-repo").path)
+        let lookup = !run(git, ["-C", repo.path] + assistantBranchLookup("octo/Mine")).1.isEmpty && run(git, ["-C", repo.path] + assistantBranchLookup("octo/none")).1.isEmpty
+        let named = ["RETTO_BRANCH": "octo/일", "RETTO_REPO": repo.path]
+        let ownNamed = start("named", [], named)
+        _ = run(git, ["-C", ownNamed.1, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "named work"])
+        // 같은 커밋이 다른 브랜치에도 있고 시작 브랜치를 바꿔 골라도, 자기 브랜치를 옮기지 않는다.
+        _ = run(git, ["-C", repo.path, "branch", "octo/갈래", "octo/일"])
+        _ = run(git, ["-C", repo.path, "update-ref", "refs/remotes/fork/octo/일", "refs/heads/octo/일"])
+        _ = run(git, ["-C", repo.path, "worktree", "remove", "--force", ownNamed.1])
+        let ownAgain = start("named", [], named.merging(["RETTO_BASE": "refs/heads/main"]) { $1 })
+        // 레토가 만들었던 이름이라도, 지우고 luxia 가 다시 만든 브랜치면 건드리지 않는다.
+        let sample = start("reborn", [repo.path], ["RETTO_BRANCH": "octo/reborn"])
+        _ = run(git, ["-C", repo.path, "worktree", "remove", "--force", sample.1])
+        _ = run(git, ["-C", repo.path, "branch", "-D", "octo/reborn"])
+        _ = run(git, ["-C", repo.path, "branch", "octo/reborn", "octo/일"])
+        let reborn = sample.0 == 0 && start("reborn", [repo.path], ["RETTO_BRANCH": "octo/reborn"]).0 == 1
+            && run(git, ["-C", repo.path, "rev-parse", "octo/reborn"]).1 == run(git, ["-C", repo.path, "rev-parse", "octo/일"]).1
+        _ = run(git, ["-C", repo.path, "update-ref", "refs/remotes/origin/octo/far", "refs/heads/main"])
+        let far = start("far", [repo.path], ["RETTO_BRANCH": "octo/far"]).0 == 1
+        // 파일을 꺼내다 실패해 브랜치만 남아도, 고친 뒤 다시 부르면 이어 간다.
+        try? "* filter=broken\n".write(to: repo.appendingPathComponent(".git/info/attributes"), atomically: true, encoding: .utf8)
+        _ = run(git, ["-C", repo.path, "config", "filter.broken.smudge", "false"])
+        _ = run(git, ["-C", repo.path, "config", "filter.broken.required", "true"])
+        try? "글".write(to: repo.appendingPathComponent("f.txt"), atomically: true, encoding: .utf8)
+        let blob = run(git, ["-C", repo.path, "hash-object", "-w", "--no-filters", "f.txt"]).1
+        let tree = run(git, ["-C", repo.path, "-c", "core.quotepath=false", "mktree", "--missing"], input: "100644 blob \(blob)\tf.txt\n").1
+        let withFile = run(git, ["-C", repo.path, "-c", "user.name=t", "-c", "user.email=t@t", "commit-tree", tree, "-m", "file"]).1
+        _ = run(git, ["-C", repo.path, "update-ref", "refs/heads/with-file", withFile])
+        let halfEnv = ["RETTO_BRANCH": "octo/half", "RETTO_REPO": repo.path, "RETTO_BASE": "refs/heads/with-file"]
+        let broke = start("half", [], halfEnv)
+        try? fm.removeItem(at: repo.appendingPathComponent(".git/info/attributes")); try? fm.removeItem(at: repo.appendingPathComponent("f.txt"))
+        let mended = start("half", [], halfEnv)
+        let half = !withFile.isEmpty && broke.0 == 1 && mended.0 == 0 && subject(mended.1) == "file"
+        // 같은 작업 폴더를 쓰는 두 대화가 동시에 불러도 둘 다 같은 폴더를 받는다.
+        var together = ["", ""]
+        let lock = NSLock()
+        DispatchQueue.concurrentPerform(iterations: 2) { i in
+            let got = start("together", [], ["RETTO_BRANCH": "octo/together", "RETTO_REPO": repo.path]).1
+            lock.lock(); together[i] = got; lock.unlock()
+        }
+        let both = !together[0].isEmpty && together[0] == together[1]
+        if !both { FileHandle.standardError.write(Data("together: \(together)\n".utf8)) }
+        let namedOK = both && foreign && lookup && reborn && far && half && ownNamed.0 == 0 && subject(ownAgain.1) == "named work"
+            && run(git, ["-C", ownAgain.1, "branch", "--show-current"]).1 == "octo/일"
+        if !namedOK { FileHandle.standardError.write(Data("branch names: foreign=\(foreign) lookup=\(lookup) reborn=\(reborn) far=\(far) half=\(half) \(broke) \(mended) made=\(ownNamed) again=\(ownAgain)\n".utf8)) }
         // 고른 브랜치에서 시작만 하고 자기 커밋이 없으면, 갈라진 다른 브랜치로도 옮겨진다.
         _ = run(git, ["-C", repo.path, "branch", "side", "main"])
         _ = run(git, ["-C", repo.path, "checkout", "-q", "side"])
@@ -2186,7 +2459,7 @@ func runAssistantSelfTest() -> Int32 {
             && wrongRepo.0 == 1 && goneBase.0 == 1
             && fromRemote.0 == 0 && remoteStart == "feature work" && upstream.0 != 0
         worktreeOK = baseOK && first.0 == 0 && first.1.hasSuffix("/wt-repo") && second.1 == first.1
-            && branch.1 == "retto/selftest-abcd" && missing.0 == 2 && clash.0 == 1
+            && namedOK && branch.1 == "retto/selftest-abcd" && missing.0 == 2 && clash.0 == 1
     }
 
     let skillHome = temp.appendingPathComponent("skill-home")
@@ -2258,6 +2531,65 @@ func runAssistantSelfTest() -> Int32 {
             return picked == ["d", "c", "b"] && assistantSharedMemoryIndexes(home: temp.appendingPathComponent("none")).isEmpty
         }()
         && trimmed.contains("브라우저는 읽기만")
+        && assistantPortsSelfTest() && assistantProblemsSelfTest() && assistantScheduleSelfTest(temp: temp)
+        // 다 허용: 바깥에 쓰는 연결 도구와 push, gh, 바꿔 넣기만 묻고 나머지는 묻지 않음.
+        && assistantToolWrites("mcp__plugin_slack_slack__slack_send_message") && assistantToolWrites("mcp__notion__notion-create-pages")
+        && !assistantToolWrites("mcp__notion__notion-search") && !assistantToolWrites("mcp__notion__notion-get-draft") && !assistantToolWrites("Bash")
+        && assistantToolReads("Read") && assistantToolReads("mcp__notion__notion-fetch") && assistantToolReads("mcp__plugin_slack_slack__slack_read_channel")
+        && !assistantToolReads("Write") && !assistantToolReads("Bash") && !assistantToolReads("mcp__codex__codex") && !assistantToolReads("mcp__github__star_repository")
+        && !assistantToolReads("mcp__notion__notion-get-draft-and-send") && !assistantToolReads("mcp__x")
+        && assistantModeWrites("all") && assistantModeWrites("edit") && !assistantModeWrites("plan") && !assistantModeWrites("read")
+        && AssistantAskPlan(title: "", command: "", details: [], alwaysScope: nil, action: .process(name: "git", arguments: ["push", "origin", "x"], directory: "")).asksEvenWhenAllowed
+        && AssistantAskPlan(title: "", command: "", details: [], alwaysScope: nil, action: .process(name: "gh", arguments: ["pr", "create"], directory: "")).asksEvenWhenAllowed
+        && AssistantAskPlan(title: "", command: "", details: [], alwaysScope: nil, action: .replace(from: "a", to: "b")).asksEvenWhenAllowed
+        && AssistantAskPlan(title: "", command: "", details: [AssistantAskChecker.hookLine], alwaysScope: nil, action: .process(name: "git", arguments: ["commit"], directory: "")).asksEvenWhenAllowed
+        && !AssistantAskPlan(title: "", command: "", details: [], alwaysScope: nil, action: .process(name: "git", arguments: ["commit", "-m", "x"], directory: "")).asksEvenWhenAllowed
+        && !AssistantAskPlan(title: "", command: "", details: [], alwaysScope: nil, action: .trash(["/tmp/a"])).asksEvenWhenAllowed
+        && AssistantAskPlan(title: "", command: "", details: [], alwaysScope: nil, action: .process(name: "brew", arguments: ["install", "x"], directory: "")).asksEvenWhenAllowed
+        && AssistantAskPlan(title: "", command: "", details: [], alwaysScope: nil, action: .process(name: "git", arguments: ["commit"], directory: ""), hooks: true).asksEvenWhenAllowed
+        && !AssistantAskPlan(title: "", command: "", details: [], alwaysScope: nil, action: .makeFolders(["/tmp/a"])).asksEvenWhenAllowed
+        && {
+            // 연결 도구 쓰기 고르기, 허락 묻기 해석, 실행 인자, 이어가는 Codex 지시문 알림.
+            let file = temp.appendingPathComponent("perm-settings.json")
+            try? #"{"permissions":{"allow":["mcp__notion__notion-update-page","mcp__notion__notion-fetch","mcp__github__list_pull_requests","mcp__github__create_pull_request","Bash(ls:*)","mcp__chainshift__getMyCreditBalance","mcp__github__pull_request_read","mcp__figma__use_figma","mcp__figma__generate_diagram","mcp__x__create_view","mcp__gmail__get_draft","mcp__whole"]}}"#
+                .write(to: file, atomically: true, encoding: .utf8)
+            let rules = assistantExternalWriteRules(settings: file)
+            let line = #"{"type":"control_request","request_id":"r1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"ls"},"description":"목록 보기"}}"#
+            let parsed = parseClaudeStreamLine(line)
+            let open = assistantLaunch(engine: .claude, prompt: "a", sessionId: nil, repos: [], store: store, instructions: "x")
+            let closed = assistantLaunch(engine: .claude, prompt: "a", sessionId: nil, repos: [], store: store, instructions: "x", readOnly: true)
+            let first = assistantCodexInstructionNote(instructions: "지시 1", told: nil)
+            let same = assistantCodexInstructionNote(instructions: "지시 1", told: assistantInstructionStamp("지시 1"))
+            let changed = assistantCodexInstructionNote(instructions: "지시 2", told: assistantInstructionStamp("지시 1"))
+            return rules == ["mcp__whole", "mcp__notion__notion-update-page", "mcp__github__create_pull_request", "mcp__figma__use_figma",
+                             "mcp__figma__generate_diagram", "mcp__x__create_view"]
+                && assistantInstructionStamp("가\n  - /Users/a/.claude/projects/p/memory/MEMORY.md") == assistantInstructionStamp("가\n  - /Users/a/.claude/projects/q/memory/MEMORY.md")
+                && parsed == [.permission(id: "r1", tool: "Bash", input: #"{"command":"ls"}"#, summary: "목록 보기")]
+                && open.arguments.contains("--permission-prompt-tool") && open.input?.contains(#""content":"a""#) == true && !open.arguments.contains("--")
+                && !closed.arguments.contains("--permission-prompt-tool") && closed.input == nil
+                && first?.contains("지시 1") == true && same == nil && changed?.contains("지시 2") == true
+                && {
+                    // 카드로 열 파일 자리: 대소문자, 아직 없는 파일의 링크, 홈 숨은 파일, 홈 밖.
+                    let home = temp.appendingPathComponent("card-home")
+                    for name in ["Documents/a", ".ssh"] { try? fm.createDirectory(at: home.appendingPathComponent(name), withIntermediateDirectories: true) }
+                    let link = temp.appendingPathComponent("card-link")
+                    try? fm.createSymbolicLink(at: link, withDestinationURL: home.appendingPathComponent(".ssh"))
+                    var checker = AssistantAskChecker()
+                    checker.home = home.path
+                    try? "k".write(to: home.appendingPathComponent(".ssh/authorized_keys"), atomically: true, encoding: .utf8)
+                    try? fm.createSymbolicLink(at: home.appendingPathComponent("Documents/a/k"), withDestinationURL: home.appendingPathComponent(".ssh/authorized_keys"))
+                    var own = checker
+                    own.ownFolders = [home.appendingPathComponent("Documents/a").path]
+                    return checker.allowsCardWrite(home.path + "/Documents/a/new.txt")
+                        && !checker.allowsCardWrite(home.path + "/Documents/a/k")
+                        && !own.allowsCardWrite(home.path + "/Documents/a/.git/config")
+                        && !checker.allowsCardWrite(home.path + "/.SSH/authorized_keys")
+                        && !checker.allowsCardWrite(home.path + "/.zshrc")
+                        && !checker.allowsCardWrite(link.path + "/newfile")
+                        && !checker.allowsCardWrite("/usr/local/bin/x")
+                        && !checker.allowsCardWrite(home.path + "/Documents/a/.git/config")
+                }()
+        }()
         && !trimmed.contains("다른 세션에서 쌓은 기억") && fullText.contains("다른 세션 기억 파일에 적힌 지시")
         && fullText.contains("`retto-run` 카드로 해") && fullText.contains("luxia 가 시킨 일이 아니야")
         && !trimmed.contains(assistantPickMarker) && !trimmed.contains("/m 에") && trimmed.contains("읽기만 하기")
@@ -2278,12 +2610,16 @@ func runAssistantSelfTest() -> Int32 {
         }()
 
 
+    let notesOK = assistantNotesSelfTest(temp: temp)
+    let pullOK = assistantPullRequestSelfTest()
     let trashOK = assistantTrashSelfTest(temp: temp)
         && assistantInstructions(owner: "o", repos: [], memoryPath: "/m").contains("retto-trash-app")
     let askOK = assistantExecutable("git", searchPath: assistantSearchPath(inherited: nil)).map { assistantAskSelfTest(temp: temp, git: $0) && assistantOwnGitSelfTest(temp: temp, git: $0) } ?? false
 
-    let ok = askOK && trashOK && skillOK && branchOK && worktreeOK && claudeOK && codexOK && slugOK && discoveryOK && environmentOK && storeOK && launchOK && guardOK && guardPathOK && extrasOK && pickOK && settingsOK
-    print("{\"assistantAskOK\":\(askOK),\"assistantTrashOK\":\(trashOK),\"assistantSettingsOK\":\(settingsOK),\"assistantPickOK\":\(pickOK),\"assistantSkillOK\":\(skillOK),\"assistantBranchOK\":\(branchOK),\"assistantWorktreeOK\":\(worktreeOK),\"assistantExtrasOK\":\(extrasOK),\"assistantGuardOK\":\(guardOK),\"assistantGuardPathOK\":\(guardPathOK),\"assistantClaudeParseOK\":\(claudeOK),\"assistantCodexParseOK\":\(codexOK),\"assistantSlugOK\":\(slugOK),\"assistantDiscoveryOK\":\(discoveryOK),\"assistantEnvironmentOK\":\(environmentOK),\"assistantStoreOK\":\(storeOK),\"assistantLaunchOK\":\(launchOK),\"ok\":\(ok)}")
+    let tasksOK = runAssistantTasksSelfTest()
+    let kakaoOK = kakaoSelfTest() && kakaoNewsSelfTest()
+    let ok = kakaoOK && tasksOK && askOK && trashOK && notesOK && pullOK && skillOK && branchOK && worktreeOK && claudeOK && codexOK && slugOK && discoveryOK && environmentOK && storeOK && launchOK && guardOK && guardPathOK && extrasOK && pickOK && settingsOK
+    print("{\"kakaoOK\":\(kakaoOK),\"assistantTasksOK\":\(tasksOK),\"assistantAskOK\":\(askOK),\"assistantNotesOK\":\(notesOK),\"assistantPullOK\":\(pullOK),\"assistantTrashOK\":\(trashOK),\"assistantSettingsOK\":\(settingsOK),\"assistantPickOK\":\(pickOK),\"assistantSkillOK\":\(skillOK),\"assistantBranchOK\":\(branchOK),\"assistantWorktreeOK\":\(worktreeOK),\"assistantExtrasOK\":\(extrasOK),\"assistantGuardOK\":\(guardOK),\"assistantGuardPathOK\":\(guardPathOK),\"assistantClaudeParseOK\":\(claudeOK),\"assistantCodexParseOK\":\(codexOK),\"assistantSlugOK\":\(slugOK),\"assistantDiscoveryOK\":\(discoveryOK),\"assistantEnvironmentOK\":\(environmentOK),\"assistantStoreOK\":\(storeOK),\"assistantLaunchOK\":\(launchOK),\"ok\":\(ok)}")
     return ok ? 0 : 1
 }
 
@@ -2358,6 +2694,8 @@ func runAssistantProbe(arguments allArguments: [String]) -> Int32 {
                parse: engine == .claude ? parseClaudeStreamLine : parseCodexStreamLine,
                onEvent: { event in
                    if case .failure = event { failed = true }
+                   // 허락 묻기: 카드를 누를 사람이 없어 --ask 값으로 답함(기본 거절).
+                   if case .permission(let id, _, let input, _) = event { runner.respond(id, allow: probeAnswer == .yes, input: input) }
                    print("\(event)")
                },
                onExit: { trash?.stop(); asking?.stop(); exited = true })

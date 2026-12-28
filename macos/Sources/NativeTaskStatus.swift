@@ -189,6 +189,30 @@ func applyClaudeNativeStatus(_ native: ClaudeNativeStatus?, to payload: StatePay
     return result
 }
 
+/// 뒤에서 도는 작업이 이만큼 소식이 없으면 완료로 알림. 미리보기 서버처럼 끝나지 않는 작업 때문에 완료를 놓치지 않게 함.
+let backgroundWorkQuietMs: Double = 30 * 60 * 1000
+
+/// 답은 끝났지만 뒤에서 도는 작업이 남은 세션을 작업 중으로 봄. 작업이 끝나면 Claude 가 이어서 답하고, 그때 완료가 됨.
+///
+/// 예전에는 답이 끝난 것만 보고 완료로 알려서, 눌러 보면 아직 진행 중이었음(2026-12-28).
+/// `processAlive` 가 false 면 앱이 꺼져 뒤 작업도 끝난 것이라 완료를 그대로 둠. 알 수 없으면 nil.
+func applyBackgroundWork(to payload: StatePayload, processAlive: Bool?, transcriptModifiedAtMs: Double?,
+                         nowMs: Double = Date().timeIntervalSince1970 * 1000) -> StatePayload {
+    guard !payload.isClosed, payload.petState == .waving, (payload.backgroundTaskCount ?? 0) > 0,
+          payload.source != "slack", processAlive != false else { return payload }
+    var result = payload
+    let announceAt = max(payload.updatedAtMs ?? 0, transcriptModifiedAtMs ?? 0) + backgroundWorkQuietMs
+    guard nowMs < announceAt else {
+        // 완료 시각을 알리는 때로 옮김. 답이 끝난 시각 그대로 두면, 초록일 때 한 번 눌러 본 것 때문에 읽음으로 가려짐.
+        result.updatedAtMs = announceAt
+        return result
+    }
+    result.state = PetState.running.rawValue
+    result.attention = false
+    result.stateSource = TaskStateSource.live.rawValue
+    return result
+}
+
 /// 본문 없는 상태 전환 기록. 확인 시각·revision만 바뀌면 기록을 추가하지 않는다.
 final class TaskStatusDiagnostics {
     private let url: URL
