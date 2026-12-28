@@ -1995,10 +1995,11 @@ func assistantWorktreeScript(git: String) -> String {
         if [ -n "$("$GIT" -C "$top" for-each-ref --ignore-case --count=1 --format=x "$mine")" ]; then
           born=$(head -n 1 "$log" 2>/dev/null)
           if [ -z "$born" ] || ! grep -qF "$RETTO_BRANCH$tab$born$tab" "$made" 2>/dev/null; then
+            [ -e "$dest/.git" ] && { echo "$dest"; exit 0; }
             echo "같은 이름의 브랜치가 이 레포에 있는데 이 대화가 만든 기록을 확인할 수 없어 건드리지 않아요: $RETTO_BRANCH. 이 레포를 골라 새 대화로 시작해 주세요." >&2
             exit 1
           fi
-          "$GIT" -C "$top" worktree add "$dest" "$RETTO_BRANCH" >&2 || exit 1
+          "$GIT" -C "$top" worktree add "$dest" "$RETTO_BRANCH" >&2 || { [ -e "$dest/.git" ] && { echo "$dest"; exit 0; }; exit 1; }
           echo "이 대화의 브랜치에서 이어 가요: $RETTO_BRANCH" >&2
         else
           if [ -n "$("$GIT" -C "$top" for-each-ref --ignore-case --count=1 --format=x "refs/remotes/*/$RETTO_BRANCH")" ] && ! grep -F "$RETTO_BRANCH$tab" "$made" 2>/dev/null | grep -qF "$tab$common"; then
@@ -2011,7 +2012,8 @@ func assistantWorktreeScript(git: String) -> String {
           # 파일을 꺼내다 실패해도 브랜치는 남는다. 방금 만든 것이므로 적어 두어 다음에 이어 갈 수 있게 한다.
           born=$(head -n 1 "$log" 2>/dev/null)
           [ -z "$born" ] || printf '%s\\t%s\\t%s\\n' "$RETTO_BRANCH" "$born" "$common" >> "$made"
-          [ "$code" = 0 ] || exit 1
+          # 같은 작업 폴더를 쓰는 다른 대화가 먼저 만들었으면 그 폴더를 쓴다.
+          [ "$code" = 0 ] || { [ -e "$dest/.git" ] && { echo "$dest"; exit 0; }; exit 1; }
           echo "시작 브랜치: $base" >&2
         fi
         echo "$dest"
@@ -2421,7 +2423,16 @@ func runAssistantSelfTest() -> Int32 {
         try? fm.removeItem(at: repo.appendingPathComponent(".git/info/attributes")); try? fm.removeItem(at: repo.appendingPathComponent("f.txt"))
         let mended = start("half", [], halfEnv)
         let half = !withFile.isEmpty && broke.0 == 1 && mended.0 == 0 && subject(mended.1) == "file"
-        let namedOK = foreign && lookup && reborn && far && half && ownNamed.0 == 0 && subject(ownAgain.1) == "named work"
+        // 같은 작업 폴더를 쓰는 두 대화가 동시에 불러도 둘 다 같은 폴더를 받는다.
+        var together = ["", ""]
+        let lock = NSLock()
+        DispatchQueue.concurrentPerform(iterations: 2) { i in
+            let got = start("together", [], ["RETTO_BRANCH": "octo/together", "RETTO_REPO": repo.path]).1
+            lock.lock(); together[i] = got; lock.unlock()
+        }
+        let both = !together[0].isEmpty && together[0] == together[1]
+        if !both { FileHandle.standardError.write(Data("together: \(together)\n".utf8)) }
+        let namedOK = both && foreign && lookup && reborn && far && half && ownNamed.0 == 0 && subject(ownAgain.1) == "named work"
             && run(git, ["-C", ownAgain.1, "branch", "--show-current"]).1 == "octo/일"
         if !namedOK { FileHandle.standardError.write(Data("branch names: foreign=\(foreign) lookup=\(lookup) reborn=\(reborn) far=\(far) half=\(half) \(broke) \(mended) made=\(ownNamed) again=\(ownAgain)\n".utf8)) }
         // 고른 브랜치에서 시작만 하고 자기 커밋이 없으면, 갈라진 다른 브랜치로도 옮겨진다.
