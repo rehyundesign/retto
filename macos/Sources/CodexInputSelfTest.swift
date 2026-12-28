@@ -150,7 +150,7 @@ func runCodexInputSelfTest() -> Int32 {
     check(IntegrationConnectionState.reconnecting.notice(service: "Slack")?.contains("재연결") == true, "reconnection distinguished from no messages")
     check(IntegrationConnectionState.failed.notice(service: "Slack")?.contains("확인 필요") == true, "terminal connection failure visible")
     let inputBadge = attentionBadgeSessions([attentionWaiting, slack], needsAttention: { $0.needsAttention })
-    check(inputBadge.map(\.id) == [attentionWaiting.id], "input badge count and list agree")
+    check(inputBadge.map(\.id) == [attentionWaiting.id, slack.id], "badge keeps Slack behind waiting input")
     check(attentionBadgeSessions([slack], needsAttention: { $0.needsAttention }).map(\.id) == [slack.id], "Slack returns after input resolved")
     let cancelledRoundtrip = try! JSONDecoder().decode(CodexTranscriptStatus.self, from: JSONEncoder().encode(cancelled))
     check(cancelledRoundtrip.pendingInputAtMs == nil, "cancelled input stays resolved after restart")

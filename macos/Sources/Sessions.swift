@@ -1096,11 +1096,11 @@ func codexRolloutReport() -> String {
     return text
 }
 
-/// 입력 대기는 읽음 처리 대상에서 제외하고 별도 배지로 먼저 표시한다.
+/// 입력 대기를 앞에 두고, 안 읽은 실패, 완료, Slack 알림을 이어서 모두 셈. "작업 모아보기"의 "확인해 볼 것"과 같은 집합.
 func attentionBadgeSessions(_ sessions: [StatePayload], needsAttention: (StatePayload) -> Bool) -> [StatePayload] {
     let unread = sessions.filter { !$0.isClosed && needsAttention($0) }
     let input = unread.filter { $0.petState == .waiting }
-    return input.isEmpty ? unread.filter { $0.petState == .waving || $0.petState == .failed } : input
+    return input + unread.filter { $0.petState == .waving || $0.petState == .failed }
 }
 
 /// 바이트 단위로 읽은 범위가 한글 문자 중간에서 시작해도 이후 JSONL 기록은 파싱한다.

@@ -66,7 +66,7 @@ final class AssistantTaskShelf {
     }
     func isPinned(_ id: String) -> Bool { pins[id] != nil }
 
-    /// 한 번에 정리해도 되는 작업: 쉬는 중, 사흘 넘게 조용함, 고정 안 함, 확인해 볼 것(물음, 부탁, 멈춤)이 아님, 마지막 말을 끝까지 확인함.
+    /// 한 번에 정리해도 되는 작업: 쉬는 중, 사흘 넘게 조용함, 고정 안 함, 물음이나 부탁으로 끝나거나 하다가 멈춘 것이 아님, 마지막 말을 끝까지 확인함.
     func canSweep(_ task: AssistantTask, now: Double = Date().timeIntervalSince1970 * 1000) -> Bool {
         task.kind == .idle && task.known && !task.asks && !task.halted && !isPinned(task.id) && !isTidied(task)
             && task.updatedAtMs > 0 && now - task.updatedAtMs > assistantTaskQuietDays * 86_400_000

@@ -155,8 +155,8 @@ func checkCodexLiveStatus(_ check: (Bool, String) -> Void) {
     check(mixed.first?.id == olderInput.id, "older input precedes newer orange completion and Slack in task list")
     check(preferredPinnedSession(newerDone, attention: mixed, priority: priority, needsAttention: { $0.needsAttention }).id == olderInput.id,
           "input preempts pinned orange completion")
-    check(attentionBadgeSessions(mixed, needsAttention: { $0.needsAttention }).map(\.id) == [olderInput.id],
-          "input badge uses the same first-priority task as selection and list")
+    check(attentionBadgeSessions(mixed, needsAttention: { $0.needsAttention }).map(\.id) == [olderInput.id, newerSlack.id, newerDone.id],
+          "badge counts every task to check with input first")
     let question = CodexTranscriptStatus(completedAtMs: nil, latestPromptAtMs: nil, inputRequests: ["question:0": 2])
     check(applyCodexLiveStatus(liveRunning, to: waiting, transcriptStatus: question).state == .running,
           "fresh app state resolves an obsolete transcript question")
