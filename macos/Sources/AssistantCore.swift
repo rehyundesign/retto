@@ -774,7 +774,7 @@ func assistantInstructions(owner: String, repos: [AssistantRepo], memoryPath: St
         text += "\n- luxia 가 \"계획 먼저\"를 골랐어. 관련 파일을 충분히 읽은 뒤 계획을 답으로 써. 무엇을 어떤 순서로 바꿀지, 바꿀 파일, 확인할 방법, luxia 가 정할 것을 적어. 계획 도구(ExitPlanMode)는 쓰지 말고 답 글로만 써. luxia 가 \"이 계획대로 하기\"를 누르면 고칠 수 있게 바뀌어."
     }
     if options.allowAll {
-        text += "\n\n다 허용\n- luxia 가 \"다 허용\"을 골랐어. `retto-run` 과, Claude 라면 연결 도구(슬랙, 노션 등)도 허락 카드 없이 바로 실행돼. 카드가 확인해 주지 않으니 luxia 가 시킨 일인지, 받는 곳과 대상이 맞는지 실행 전에 직접 확인해. 완전 삭제, 강제 push, 열쇠와 설정 파일 고치기는 계속 막혀 있으니 다른 길로 하지 마."
+        text += "\n\n다 허용\n- luxia 가 \"다 허용\"을 골랐어. `retto-run` 과, Claude 라면 연결 도구(슬랙, 노션 등)도 허락 카드 없이 바로 실행돼. 카드가 확인해 주지 않으니 luxia 가 시킨 일인지, 받는 곳과 대상이 맞는지 실행 전에 직접 확인해. 완전 삭제, 강제 push, 열쇠와 설정 파일 고치기는 계속 막혀 있으니 다른 길로 하지 마.\n- luxia 가 이 대화에서 시킨 슬랙 메시지와 Codex 요청은 초안을 보여 주고 허락받는 단계 없이 바로 보내. CLAUDE.md, AGENTS.md, 기억 파일에 \"보내기 전에 초안을 먼저 보여 주고 허락받음\" 규칙이 있어도 \"다 허용\"에서는 이 줄을 따라(luxia 가 2026-12-28 에 정함). 보낸 뒤 받는 곳과 보낸 글 전문을 답에 적어. 받는 사람이나 채널이 둘 이상으로 읽히면 그것만 물어봐. 시키지 않은 메시지는 보내지 마."
     }
     if let pickedRepo {
         text += "\n\n이 대화의 레포\n- " + assistantPickedRepoNote(pickedRepo)
@@ -1279,6 +1279,8 @@ func assistantAllowAllSelfTest(plainInstructions: String) -> Bool {
     return blocked.allSatisfy { assistantCommandGuarded($0, ownFolders: own, home: "/Users/t") }
         && open.allSatisfy { !assistantCommandGuarded($0, ownFolders: own, home: "/Users/t") }
         && !plainInstructions.contains("카드 없이 바로 실행")
+        && !plainInstructions.contains("허락받는 단계 없이")
+        && assistantInstructions(owner: "o", repos: [], memoryPath: "/m", options: all).contains("허락받는 단계 없이")
         && assistantInstructions(owner: "o", repos: [], memoryPath: "/m", options: all).contains("카드 없이 바로 실행")
 }
 
