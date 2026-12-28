@@ -43,11 +43,18 @@ struct AssistantTask: Equatable {
     let app: String
     let updatedAtMs: Double
     let message: String
+    /// 마지막 말이 물음이나 부탁으로 끝남.
+    var asks = false
+    /// 마지막 말을 끝까지 확인함. 아직 못 읽었으면 한 번에 정리하지 않음.
+    var known = true
+    /// 끝난 것이 아니라 하다가 끊긴 작업.
+    var halted = false
 }
 
-/// 급한 순서, 같은 상태에서는 최근 순서. 쉬는 작업은 최근 것만 남김.
-func assistantTasks(_ sessions: [StatePayload], idleLimit: Int = 12, state: (StatePayload) -> PetState,
-                    needsAttention: (StatePayload) -> Bool, message: (StatePayload) -> String?) -> [AssistantTask] {
+/// 급한 순서, 같은 상태에서는 최근 순서. asks 는 쉬는 작업에만 묻고, nil 이면 마지막 말을 끝까지 못 읽은 것.
+func assistantTasks(_ sessions: [StatePayload], idleLimit: Int = .max, state: (StatePayload) -> PetState,
+                    needsAttention: (StatePayload) -> Bool, message: (StatePayload) -> String?,
+                    asks: (StatePayload) -> Bool? = { _ in nil }) -> [AssistantTask] {
     var groups: [AssistantTaskKind: [StatePayload]] = [:]
     for payload in sessions where !payload.isClosed && !payload.id.isEmpty {
         groups[assistantTaskKind(state: state(payload), source: payload.source,
@@ -57,10 +64,13 @@ func assistantTasks(_ sessions: [StatePayload], idleLimit: Int = 12, state: (Sta
         let sorted = (groups[kind] ?? []).sorted { ($0.updatedAtMs ?? 0) > ($1.updatedAtMs ?? 0) }
         return (kind == .idle ? Array(sorted.prefix(idleLimit)) : sorted).map { payload in
             let app = assistantTaskApp(payload)
+            let asked = kind == .idle ? asks(payload) : nil
             let text = (message(payload) ?? "").split(whereSeparator: \.isWhitespace).joined(separator: " ")
             return AssistantTask(id: payload.id, kind: kind, title: payload.title == "No name" ? "이름 없는 작업" : payload.title,
                                  place: payload.project == app ? "" : payload.project, app: app,
-                                 updatedAtMs: payload.updatedAtMs ?? 0, message: String(text.prefix(200)))
+                                 updatedAtMs: payload.updatedAtMs ?? 0, message: String(text.prefix(200)),
+                                 asks: asked == true, known: asked != nil,
+                                 halted: assistantTaskHalted(kind: kind, raw: payload.petState, stateSource: payload.stateSource))
         }
     }
 }
@@ -105,14 +115,16 @@ final class AssistantTaskDeck {
     /// 웹 화면을 다시 불러오면 그림도 처음부터 보냄.
     func reset() { sentFaces = []; sentApps = []; sentBase = false }
 
-    func page(_ tasks: [AssistantTask]) -> [[String: Any]] {
+    func page(_ tasks: [AssistantTask], shelf: AssistantTaskShelf) -> [[String: Any]] {
+        shelf.refresh(tasks)
         let next = assistantAssignFaces(tasks.map(\.id), names: names, previous: assigned)
         if next != assigned {
             assigned = next
             defaults?.set(next, forKey: Self.facesKey)
         }
         return tasks.map { ["id": $0.id, "k": $0.kind.rawValue, "t": $0.title, "r": $0.place, "app": $0.app,
-                            "at": $0.updatedAtMs, "say": $0.message, "f": assigned[$0.id] ?? ""] }
+                            "at": $0.updatedAtMs, "say": $0.message, "f": assigned[$0.id] ?? "",
+                            "q": $0.asks || $0.halted, "h": $0.halted, "pin": shelf.isPinned($0.id), "x": shelf.isTidied($0), "old": shelf.canSweep($0)] }
     }
 
     /// 아직 보내지 않은 얼굴과 앱 아이콘. 보낼 것이 없으면 nil.
@@ -167,10 +179,14 @@ func previewAssistantTasks() -> [AssistantTask] {
         (.run, "사용법 문서 정리", "retto", "Codex", 0, "바뀐 메뉴 이름을 문서에 옮기고 있어요."),
         (.done, "README 첫 문장 다듬기", "retto", "터미널", 6, "첫 문장을 두 줄로 줄이고 커밋했어요."),
         (.idle, "주간 정리 초안", "planning", "Claude Code", 130, "이번 주에 끝낸 일 다섯 가지를 정리했어요."),
+        (.idle, "가격표 문구 바꾸기", "shop-web", "Orca", 5_900, "두 가지로 써 봤어요. 어느 쪽으로 할까요?"),
+        (.idle, "아이콘 이름 맞추기", "retto", "Orca", 6_100, "이름을 모두 맞추고 커밋했어요."),
+        (.idle, "회의록 옮기기", "planning", "VS Code", 7_300, "세 개를 옮겼어요."),
+        (.idle, "안 쓰는 그림 찾기", "shop-web", "Codex", 8_200, "안 쓰는 그림 12개를 찾아 목록으로 적었어요."),
     ]
     return rows.enumerated().map { index, row in
         AssistantTask(id: "preview-\(index)", kind: row.0, title: row.1, place: row.2, app: row.3,
-                      updatedAtMs: now - row.4 * 60_000, message: row.5)
+                      updatedAtMs: now - row.4 * 60_000, message: row.5, asks: row.0 == .idle && assistantTaskAsks(row.5))
     }
 }
 
@@ -198,7 +214,7 @@ func runAssistantTasksSelfTest() -> Bool {
         && assistantAssignFaces(["a", "b"], names: ["x"], previous: [:]) == ["a": "x", "b": "x"]
         && assistantAssignFaces(["a"], names: [], previous: first).isEmpty
     print("assistant tasks: order \(order), apps \(apps), text \(text), faces \(faces)")
-    return order && apps && text && faces
+    return order && apps && text && faces && assistantTaskShelfSelfTest()
 }
 
 func assistantTasksStyle() -> String {
@@ -240,6 +256,11 @@ func assistantTasksStyle() -> String {
 .lpapps button:hover{background:#EBDDBB}.lpapps button[aria-pressed=true]{background:#4A3827;color:#FFFBEC}
 @container (max-width:470px){.songs{padding-inline:16px}.pickjob{grid-template-columns:50.5px minmax(0,1fr) 66.5px;column-gap:12px}.song .lp{--s:50.5px}.song .wh{display:none}}
 @container (max-width:470px){.lpapps{padding-inline:16px;gap:6.5px}.lpapps button{height:33.5px;padding:0 10.5px 0 6.5px;font-size:15.5px}.lpapps .lpapp{width:21.5px;height:21.5px}.pickjob{column-gap:17.5px}}
+.songs h4 .n{flex:1}.lpsweep,.lpmore,.lpundo button,.lpfoot button{padding:4px 14px 5px;border-radius:15px;background:#F3E4BF;font-size:15px;line-height:21px;font-weight:600}.lpsweep:hover,.lpmore:hover,.lpundo button:hover,.lpfoot button:hover{background:#EBD8A8}
+.lpmore{display:block;margin:4px auto 10px}.songs .lpnote{margin:0 0 10px;font-size:15px;color:#665039}
+.lpacts{flex:none;display:flex;justify-content:flex-end;gap:2px;width:66px}.lpacts button{display:grid;place-items:center;width:32px;height:32px;border-radius:50%;opacity:0}.lpacts svg{width:17px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.song:hover .lpacts button,.lpacts button:focus-visible,.lpacts [aria-pressed=true]{opacity:1}.lpacts button:hover{background:#EFE2C2}.lpacts [aria-pressed=true]{color:#A5432F}.lpacts [aria-pressed=true] svg{fill:#F3C0AE}
+.lpfoot{flex:none;display:flex;align-items:center;gap:10px;padding:9px 24px 11px;border-top:1.5px solid #EADDBF;font-size:15px;color:#665039}.lpfoot span{flex:1;min-width:0}
+.lpundo{flex:none;display:flex;align-items:center;gap:10px;padding:9px 24px;background:#E5EFD6;color:#2F4A1C;font-size:15.5px}.lpundo span{flex:1;min-width:0}
 /* 여는 순간 커지는 판 */
 .lpgrow{position:absolute;z-index:26;pointer-events:none}.lpgrow .lp{position:relative;inset:0}
 /* 왼쪽 목록의 문 */
@@ -277,7 +298,7 @@ func assistantTasksScript() -> String {
 const KIND={ask:'답 필요',fail:'실패',slack:'새 메시지',run:'작업 중',done:'새로 끝남',idle:'쉬는 중'};
 const TINT=['#F8E2A0','#CFE0B4','#BFE3DC','#F6CDBF','#D9CDEB','#F3D6E2'],APPS=['Orca','Codex','VS Code','Claude 앱','터미널','Claude Code','Slack'];
 const ART={faces:{},apps:{},retto:''},I=(p)=>`<svg viewBox="0 0 24 24" aria-hidden="true">${p}</svg>`;
-let jobs=[],pick=null,touched=false,open=false,only=null,src=null,turning=0,discKey='',drawn='',held=false,later=false;
+let jobs=[],all=[],view='',more=false,undo=null,undoT=0,pick=null,touched=false,open=false,only=null,src=null,turning=0,discKey='',drawn='',held=false,later=false;
 const face=j=>ART.faces[j.f]||ART.retto,tint=j=>TINT[[...j.id].reduce((n,c)=>(n*31+c.charCodeAt(0))>>>0,7)%TINT.length];
 const disc=(img,plain,l,spin)=>`<span class="lp${spin?' lpturn':''}${plain?' photo':''}" style="--l:${l}"><span class="v"><span class="lb">${img?`<img src="${img}" alt="">`:''}</span></span></span>`;
 const lp=(j,spin)=>disc(face(j),!ART.faces[j.f],tint(j),spin);
@@ -285,6 +306,16 @@ const icon=a=>ART.apps[a]?`<img class="lpapp" src="${ART.apps[a]}" alt="">`:`<i 
 const ago=t=>{const m=Math.floor((Date.now()-t)/6e4);return !t?'':m<1?'방금':m<60?m+'분 전':m<1440?Math.floor(m/60)+'시간 전':Math.floor(m/1440)+'일 전'};
 const summary=()=>Object.keys(KIND).filter(k=>k!=='idle').map(k=>[k,jobs.filter(j=>j.k===k).length]).filter(x=>x[1]).map(([k,n])=>`${KIND[k]} ${n}`).join(', ');
 const go=id=>post('task',{id});
+/* 정리함: 숨긴 작업. 첫 화면 턴테이블에는 쉬는 작업을 12개까지만 올림 */
+const boxed=()=>all.filter(j=>j.x),deck=()=>{let n=0;return jobs.filter(j=>j.k!=='idle'||j.id===pick||++n<=12)};
+const PINI=I('<path d="M9 4h6l-1 6 3 3v2H7v-2l3-3zM12 15v5"/>'),BOXI=I('<path d="M4 8h16v11H4zM3 4.500h18V8H3zM10 12h4"/>'),OUTI=I('<path d="M4 13v6h16v-6M12 15V4M8 8l4-4 4 4"/>');
+const acts=j=>`<span class="lpacts">${j.x?`<button data-out="${esc(j.id)}" aria-label="${esc(j.t)} 꺼내기" title="목록으로 꺼내기">${OUTI}</button>`:`<button data-pinj="${esc(j.id)}" aria-pressed="${!!j.pin}" aria-label="${esc(j.t)} ${j.pin?'고정 풀기':'고정'}" title="${j.pin?'고정 풀기':'고정: 한 번에 정리할 때 빠져요'}">${PINI}</button>${j.k==='idle'?`<button data-box="${esc(j.id)}" aria-label="${esc(j.t)} 정리함으로" title="정리함으로">${BOXI}</button>`:''}`}</span>`;
+const songs=js=>js.map(j=>`<div class="song${j.id===pick?' on':''}"><button class="pickjob" data-job="${esc(j.id)}" aria-pressed="${j.id===pick}"><span class="cover">${lp(j,j.id===pick)}${icon(j.app)}</span><span><b>${esc(j.t)}</b><small>${j.h?'하다가 멈춤. ':''}${esc(j.say)}</small></span><span class="wh"><b>${esc(j.app)}</b><small>${esc(j.r)}</small></span><time>${ago(j.at)}</time></button>${acts(j)}<button class="lpgo" data-go="${esc(j.id)}" aria-label="${esc(j.t)} 작업으로 가기">가기</button></div>`).join('');
+const head=(k,name,n,btn)=>`<h4><span class="lptag s-${k}">${name}</span><span class="n">${n}</span>${btn||''}</h4>`;
+/* 쉬는 중: 확인해 볼 것(물음이나 부탁으로 끝남, 하다가 멈춤), 고정한 것, 나머지 순서 */
+function restful(js){const q=js.filter(j=>j.q),pin=js.filter(j=>!j.q&&j.pin),rest=js.filter(j=>!j.q&&!j.pin),old=js.filter(j=>j.old).length,top=more?rest:rest.slice(0,12);
+ return (q.length?head('ask','확인해 볼 것',q.length)+songs(q):'')+(pin.length?head('idle','고정',pin.length)+songs(pin):'')
+  +(rest.length?head('idle','쉬는 중',rest.length,old?`<button class="lpsweep" data-sweep>3일 넘게 조용한 작업 ${old}개 정리</button>`:'')+songs(top)+(rest.length>top.length?`<button class="lpmore" data-more>${rest.length-top.length}개 더 보기</button>`:''):'')}
 
 const room=document.createElement('section');room.className='lproom';room.hidden=true;room.tabIndex=-1;room.setAttribute('aria-label','작업 모아보기');win.append(room);
 const door=document.createElement('button');door.className='lpdoor';door.title='작업 모아보기';$('new').closest('.mrow').after(door);
@@ -296,29 +327,42 @@ function paintDoor(){const n=jobs.filter(j=>j.k!=='idle').length,ask=jobs.some(j
  door.title=n?summary():'작업 모아보기';delete door.dataset.tip;
  door.innerHTML=disc(ART.faces.door||ART.retto,!ART.faces.door,'#F8E2A0',open)+`<span class="dt">작업 모아보기</span>${n?`<em class="s-${ask?'ask':'run'}">+${n}</em>`:''}`}
 
-function markup(){return `<header class="lphead"><button data-side aria-label="대화 목록 여닫기" title="대화 목록 여닫기">${I('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M9 5v14"/>')}</button><h2>작업 모아보기</h2><p>${summary()}</p><button data-x aria-label="닫기" title="닫기 (Esc)">${I('<path d="M6 6l12 12M18 6L6 18"/>')}</button></header>`+(jobs.length
-  ?`<div class="lpapps" role="group" aria-label="앱으로 골라 보기"><button data-app="" aria-pressed="${!only}">전체 ${jobs.length}</button>${APPS.map(a=>[a,jobs.filter(j=>j.app===a).length]).filter(x=>x[1]).map(([a,n])=>`<button data-app="${a}" aria-pressed="${only===a}">${icon(a)}${a} ${n}</button>`).join('')}</div><div class="songs">${Object.entries(KIND).map(([k,name])=>{const js=jobs.filter(j=>j.k===k&&(!only||j.app===only));return js.length?`<h4><span class="lptag s-${k}">${name}</span>${js.length}</h4>${js.map(j=>
-   `<div class="song${j.id===pick?' on':''}"><button class="pickjob" data-job="${esc(j.id)}" aria-pressed="${j.id===pick}"><span class="cover">${lp(j,j.id===pick)}${icon(j.app)}</span><span><b>${esc(j.t)}</b><small>${esc(j.say)}</small></span><span class="wh"><b>${esc(j.app)}</b><small>${esc(j.r)}</small></span><time>${ago(j.at)}</time></button><button class="lpgo" data-go="${esc(j.id)}" aria-label="${esc(j.t)} 작업으로 가기">가기</button></div>`).join('')}`:''}).join('')}</div>`
-  :`<div class="lpempty"><b>지금은 틀 LP가 없어요</b>Claude나 Codex에서 작업을 시작하면 여기에 나와요.</div>`);}
-function drawRoom(){const old=room.querySelector('.songs'),keep=old?old.scrollTop:0,at=document.activeElement&&room.contains(document.activeElement)?document.activeElement:null,back=at&&(at.dataset.job?`[data-job="${CSS.escape(at.dataset.job)}"]`:at.dataset.go?`[data-go="${CSS.escape(at.dataset.go)}"]`:at.dataset.app!=null?`[data-app="${CSS.escape(at.dataset.app)}"]`:null);
- if(only&&!jobs.some(j=>j.app===only))only=null;
+function markup(){const box=view==='box',src=box?boxed():jobs,mine=k=>src.filter(j=>(!k||j.k===k)&&(!only||j.app===only)),n=boxed().length;
+ return `<header class="lphead"><button ${box?'data-back aria-label="작업 모아보기로" title="작업 모아보기로"':'data-side aria-label="대화 목록 여닫기" title="대화 목록 여닫기"'}>${I(box?'<path d="M14 6l-6 6 6 6"/>':'<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M9 5v14"/>')}</button><h2>${box?'정리함':'작업 모아보기'}</h2><p>${box?'목록에서만 숨겼어요. 다시 움직이면 저절로 돌아와요':summary()}</p><button data-x aria-label="닫기" title="닫기 (Esc)">${I('<path d="M6 6l12 12M18 6L6 18"/>')}</button></header>`
+ +(undo&&!box?`<div class="lpundo" role="status"><span>${undo.length}개를 정리함으로 옮겼어요</span><button data-undo>되돌리기</button></div>`:'')
+ +(src.length?`<div class="lpapps" role="group" aria-label="앱으로 골라 보기"><button data-app="" aria-pressed="${!only}">전체 ${src.length}</button>${APPS.map(a=>[a,src.filter(j=>j.app===a).length]).filter(x=>x[1]).map(([a,c])=>`<button data-app="${a}" aria-pressed="${only===a}">${icon(a)}${a} ${c}</button>`).join('')}</div><div class="songs">${box?head('idle','정리한 작업',mine().length,`<button class="lpsweep" data-outall>모두 꺼내기</button>`)+songs(mine()):Object.entries(KIND).map(([k,name])=>{const js=mine(k);return !js.length?'':k==='idle'?restful(js):head(k,name,js.length)+songs(js)}).join('')}</div>`
+  :box?'<div class="lpempty"><b>정리함이 비었어요</b></div>':'<div class="lpempty"><b>지금은 틀 LP가 없어요</b>Claude나 Codex에서 작업을 시작하면 여기에 나와요.</div>')
+ +(!box&&n?`<footer class="lpfoot"><span></span><button data-openbox>정리함 ${n}</button></footer>`:'')}
+function drawRoom(){const old=room.querySelector('.songs'),keep=old?old.scrollTop:0,at=document.activeElement&&room.contains(document.activeElement)?document.activeElement:null,key=at&&['job','go','app','pinj','box','out','sweep','more','undo','openbox','back','outall'].find(k=>at.dataset[k]!=null),back=key&&`[data-${key}${at.dataset[key]?`="${CSS.escape(at.dataset[key])}"`:''}]`;
+ if(only&&!(view==='box'?boxed():jobs).some(j=>j.app===only))only=null;
  const html=markup();
  // 바뀐 것이 없으면 다시 그리지 않음. 누르던 단추와 도는 판이 그대로 남음.
  if(html===drawn&&room.childNodes.length)return;drawn=html;room.innerHTML=html;
- const s=room.querySelector('.songs');if(s)s.scrollTop=keep;if(back){const b=room.querySelector(back);if(b)b.focus()}}
+ const s=room.querySelector('.songs');if(s)s.scrollTop=keep;if(back)(room.querySelector(back)||room).focus({preventScroll:true})}
+/* 정리함에서 고른 LP 는 그 화면에서만. 나가면 목록에 있는 작업으로 돌아감 */
+function keepPick(){if(jobs.some(j=>j.id===pick))return;touched=false;pick=jobs.length?jobs[0].id:null}
 function choose(id){pick=id;touched=true;room.querySelectorAll('.song').forEach(r=>{const b=r.querySelector('[data-job]'),on=b.dataset.job===pick;r.classList.toggle('on',on);b.setAttribute('aria-pressed',on);r.querySelector('.lp').classList.toggle('lpturn',on)});drawn=markup();player()}
 room.onclick=e=>{const t=e.target;if(t.closest('[data-x]'))return ask(false);if(t.closest('[data-side]'))return post('toggle');
+ const hit=k=>{const b=t.closest('[data-'+k+']');return b&&(b.dataset[k]||true)};let v;
+ if(hit('back')||hit('openbox')){view=view==='box'?'':'box';only=null;keepPick();drawRoom();room.focus({preventScroll:true});const l=room.querySelector('.songs');if(l)l.scrollTop=0;return}
+ if(hit('more')){more=true;drawRoom();return}
+ if(v=hit('pinj')){post('taskPin',{id:v,on:!(jobs.find(j=>j.id===v)||{}).pin});return}
+ if(v=hit('box')){post('taskBox',{ids:[v]});return}
+ if(v=hit('out')){post('taskOut',{ids:[v]});return}
+ if(hit('outall')){post('taskOut',{ids:boxed().filter(j=>!only||j.app===only).map(j=>j.id)});return}
+ if(hit('sweep')){post('taskBox',{ids:jobs.filter(j=>j.old&&(!only||j.app===only)).map(j=>j.id),sweep:true});return}
+ if(hit('undo')){const ids=undo;undo=null;post('taskOut',{ids});drawRoom();return}
  const f=t.closest('[data-app]');if(f){only=f.dataset.app||null;drawRoom();room.querySelector('.songs').scrollTop=0;return}
  const g=t.closest('[data-go]');if(g){choose(g.dataset.go);go(g.dataset.go);return}
  const r=t.closest('.song');if(r)choose(r.querySelector('[data-job]').dataset.job)};
 // 누르는 사이 새 상태가 오면 손을 뗀 뒤 그림.
 room.addEventListener('pointerdown',()=>{held=true});['pointerup','pointercancel','blur'].forEach(t=>window.addEventListener(t,()=>setTimeout(()=>{held=false;if(later){later=false;if(open)drawRoom()}},0)));
 room.ondblclick=e=>{const b=e.target.closest('[data-job]');if(b)go(b.dataset.job)};
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&open&&!e.defaultPrevented&&!renaming&&$('setp').hidden&&$('pal').hidden&&$('dlg').hidden){e.preventDefault();ask(false)}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&open&&!e.defaultPrevented&&!renaming&&$('setp').hidden&&$('pal').hidden&&$('dlg').hidden){e.preventDefault();if(view==='box'){view='';only=null;keepPick();drawRoom();room.focus({preventScroll:true})}else ask(false)}});
 
-function show(on){on=!!on;if(on===open)return;open=on;syncWeb();
+function show(on){on=!!on;if(on===open)return;open=on;syncWeb();if(!on){keepPick();player()}
  const from=src&&src.isConnected?src:door.querySelector('.lp'),q=from.getBoundingClientRect(),html=from.outerHTML;
- if(on){only=null;drawRoom();const s=room.querySelector('.song.on');room.hidden=false;if(s)s.scrollIntoView({block:'nearest'});room.focus({preventScroll:true})}
+ if(on){only=null;view='';more=false;undo=null;drawRoom();const s=room.querySelector('.song.on');room.hidden=false;if(s)s.scrollIntoView({block:'nearest'});room.focus({preventScroll:true})}
  paintDoor();room.getAnimations().forEach(a=>a.cancel());
  if(reduce.matches){room.hidden=!on;return}
  const box=room.getBoundingClientRect(),x=q.left+q.width/2-box.left,y=q.top+q.height/2,far=Math.hypot(innerWidth,innerHeight),small=`circle(0px at ${x}px ${y}px)`,big=`circle(${far}px at ${x}px ${y}px)`;
@@ -333,13 +377,15 @@ function show(on){on=!!on;if(on===open)return;open=on;syncWeb();
 const ARM='<svg class="arm" viewBox="0 0 32 128" aria-hidden="true"><circle cx="16" cy="16" r="14" fill="#F3E4BF"/><circle cx="16" cy="16" r="6" fill="#C9AE84"/><path d="M16 16V102" stroke="#FFFBEC" stroke-width="5" stroke-linecap="round"/><rect x="9.500" y="96" width="13" height="20" rx="4" fill="#E58668"/></svg>';
 function player(dir){const home=col.querySelector('.home-content,.hi');if(!home)return;
  let box=home.querySelector('.player');if(!jobs.length){if(box)box.remove();return}
- const j=jobs.find(x=>x.id===pick),n=jobs.indexOf(j)+1;
+ const j=jobs.find(x=>x.id===pick),list=deck(),n=list.indexOf(j)+1;
+ // 정리함에 있는 작업을 고른 때는 턴테이블을 그대로 둠.
+ if(!j)return;
  if(!box){discKey='';box=document.createElement('section');box.className='player';box.setAttribute('aria-label','작업 턴테이블');home.prepend(box);
   box.innerHTML=`<div class="lptable"><button class="plate" aria-label="작업 목록 열기"><span class="hint">목록 보기</span></button>${ARM}<div class="swap"><button data-d="-1" aria-label="앞 LP" title="앞 LP">${I('<path d="M15 5l-7 7 7 7"/>')}</button><button data-d="1" aria-label="다음 LP" title="다음 LP">${I('<path d="M9 5l7 7-7 7"/>')}</button></div></div><div class="pinfo"></div>`;
   box.onclick=e=>{const s=e.target.closest('[data-d]');if(s)turn(+s.dataset.d);else if(e.target.closest('.pgo'))go(pick);else if(e.target.closest('.plate,.plist')){src=box.querySelector('.plate .lp');ask(true)}};
   box.onkeydown=e=>{const v={ArrowLeft:-1,ArrowRight:1}[e.key];if(v){e.preventDefault();turn(v)}}}
  const info=box.querySelector('.pinfo'),was=info.contains(document.activeElement)?document.activeElement.className:'';
- info.innerHTML=`<span class="lptag s-${j.k}">${KIND[j.k]}</span><h2 title="${esc(j.t)}">${esc(j.t)}</h2><p class="from">${icon(j.app)}<b>${esc(j.app)}</b>${esc(j.r)}</p><p class="lpsay">${esc(j.say)}</p><div class="pbtn"><button class="pgo" aria-label="${esc(j.t)} 작업으로 가기">가기</button><button class="plist">목록 ${n} / ${jobs.length}</button></div>`;
+ info.innerHTML=`<span class="lptag s-${j.k}">${KIND[j.k]}</span><h2 title="${esc(j.t)}">${esc(j.t)}</h2><p class="from">${icon(j.app)}<b>${esc(j.app)}</b>${esc(j.r)}</p><p class="lpsay">${esc(j.say)}</p><div class="pbtn"><button class="pgo" aria-label="${esc(j.t)} 작업으로 가기">가기</button><button class="plist">목록 ${n} / ${list.length}</button></div>`;
  if(was)info.querySelector('.'+was).focus();
  // 같은 판이면 다시 끼우지 않음. 상태만 바뀔 때 판이 튀지 않게.
  const key=j.id+face(j).length;if(key===discKey)return;discKey=key;
@@ -349,10 +395,11 @@ function player(dir){const home=col.querySelector('.home-content,.hi');if(!home)
  if(old&&old.classList.contains('lp')){if(move)old.animate([{transform:'none',opacity:1},{transform:`translateX(${-dir*110}px) rotate(${-dir*50}deg)`,opacity:0}],{duration:260,easing:'ease-in',fill:'forwards'}).onfinish=()=>old.remove();else old.remove()}
  if(move)now.animate([{transform:`translateX(${dir*120}px) rotate(${dir*50}deg)`,opacity:0},{transform:'none',opacity:1}],{duration:340,delay:140,fill:'backwards',easing:'cubic-bezier(.3,1.2,.5,1)'});
  setTimeout(()=>{if(mine===turning)table.classList.add('on')},move?430:30)}
-function turn(d){const i=jobs.findIndex(j=>j.id===pick);pick=jobs[(i+d+jobs.length)%jobs.length].id;touched=true;player(d)}
+function turn(d){const l=deck(),i=l.findIndex(j=>j.id===pick);pick=l[(i+d+l.length)%l.length].id;touched=true;player(d)}
 
 // 앱이 상태 순서대로 보냄. 직접 고른 LP 가 없으면 가장 급한 작업을 올려 둠.
-R.tasks=d=>{jobs=d;if(!jobs.some(j=>j.id===pick))touched=false;if(!touched)pick=jobs.length?jobs[0].id:null;paintDoor();player();if(open){if(held)later=true;else drawRoom()}};
+R.taskBoxed=ids=>{undo=ids.length?ids:null;clearTimeout(undoT);undoT=setTimeout(()=>{undo=null;if(open)drawRoom()},12000);if(open)drawRoom()};
+R.tasks=d=>{all=d;jobs=d.filter(j=>!j.x);if(!jobs.some(j=>j.id===pick))touched=false;if(!touched)pick=jobs.length?jobs[0].id:null;paintDoor();player();if(open){if(held)later=true;else drawRoom()}};
 R.taskArt=d=>{Object.assign(ART.faces,d.faces||{});Object.assign(ART.apps,d.apps||{});if(d.retto)ART.retto=d.retto;paintDoor();player();if(open){if(held)later=true;else drawRoom()}};
 R.taskRoom=on=>{src=null;show(on)};R.tasksOpen=()=>open;R.closeTasks=()=>ask(false);
 const chat0=R.chat;R.chat=d=>{chat0(d);if(d.home)player()};

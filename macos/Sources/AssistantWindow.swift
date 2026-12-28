@@ -960,6 +960,8 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
     private var tasksOpen = false
     private var tasks: [AssistantTask] = []
     private var taskDeck = AssistantTaskDeck()
+    /// 정리함과 고정.
+    private var taskShelf = AssistantTaskShelf()
     /// 목록에서 "가기"를 누른 작업의 ID. AppDelegate 가 그 세션을 엶.
     var onOpenTask: ((String) -> Void)?
     private var queue: [QueuedSend] = []
@@ -1605,6 +1607,19 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         case "sideChat", "sideNew", "sideDrop", "sideDraft", "sideSend", "sideStop": receiveSide(message["a"] as? String ?? "", message)
         case "tasks": message["on"] as? Bool == true ? openTasks() : closeTasks()
         case "task": if let id = message["id"] as? String { onOpenTask?(id) }
+        case "taskPin":
+            guard let id = message["id"] as? String, tasks.contains(where: { $0.id == id }) else { return }
+            taskShelf.pin(id, message["on"] as? Bool == true)
+            pushTasks()
+        case "taskBox":
+            // 화면이 고른 id 라도 지금 상태로 다시 확인함. 한 번에 정리는 조건에 맞는 것만.
+            let ids = Set(message["ids"] as? [String] ?? []), sweep = message["sweep"] as? Bool == true
+            let done = taskShelf.tidy(tasks.filter { ids.contains($0.id) && (!sweep || taskShelf.canSweep($0)) })
+            pushTasks()
+            callPage("taskBoxed", done)
+        case "taskOut":
+            taskShelf.takeOut(message["ids"] as? [String] ?? [])
+            pushTasks()
         case "rename":
             if let id = message["id"] as? String, let title = message["t"] as? String { applyRename(id, title) }
             else if let current { callPage("rename", current.id) }
@@ -3277,7 +3292,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
 
     private func pushTasks() {
         guard pageReady else { return }
-        let page = taskDeck.page(tasks)
+        let page = taskDeck.page(tasks, shelf: taskShelf)
         if let art = taskDeck.art(tasks) { callPage("taskArt", art) }
         callPage("tasks", page)
     }
@@ -3286,6 +3301,8 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         guard !tasksOpen else { return }
         closeSettings()
         tasksOpen = true
+        // 켜 둔 사이 사흘이 지난 작업이 있을 수 있어 다시 셈.
+        pushTasks()
         dock.isHidden = true; shadeDock()
         completion.hide()
         callPage("taskRoom", true)
@@ -5611,6 +5628,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         contextLoaded = true
         // --tasks: 작업 LP 예시. --taskroom: 전체 목록을 연 모습.
         taskDeck = AssistantTaskDeck(defaults: nil)
+        taskShelf = AssistantTaskShelf(defaults: nil)
         if arguments.contains("--tasks") { tasks = previewAssistantTasks() }
         owner = "rehyundesign"
         repos = [AssistantRepo(slug: "rehyundesign/retto", path: "/Users/luxia/Documents/retto"),
@@ -6691,6 +6709,7 @@ extension AssistantWindow {
 
         // 작업 모아보기: 웹 화면과 입력칸을 덮고, 앱으로 골라 보고, 가기를 누르면 그 작업을 엶. ⌘W 는 목록만 닫음.
         taskDeck = AssistantTaskDeck(defaults: nil)
+        taskShelf = AssistantTaskShelf(defaults: nil)
         var went = ""
         onOpenTask = { went = $0 }
         // 앞 검사(되돌리기 취소)에서 지워진 파일을 다시 만듦.
@@ -6711,6 +6730,33 @@ extension AssistantWindow {
         see("앱으로 골라 보기", "document.querySelectorAll('.lproom .song').length", String(tasks.filter { $0.app == "Orca" }.count))
         _ = js("(document.querySelector('.lproom .lpgo').click(),1)"); wait(1, until: { went != "" })
         check("가기가 그 작업을 엶", tasks.first { $0.app == "Orca" }?.id == went)
+        // 정리함: 사흘 넘게 조용한 것만 한 번에. 답을 기다렸던 것과 고정한 것은 남음.
+        _ = js("(document.querySelector('.lpapps [data-app=\"\"]').click(),1)")
+        let quiet = tasks.filter { taskShelf.canSweep($0) }, asked = tasks.first { $0.asks }
+        check("정리할 예시가 있음", quiet.count == 3 && asked != nil)
+        _ = js("(document.querySelector('.lproom [data-pinj=\"\(quiet[0].id)\"]').click(),1)")
+        see("고정하면 정리에서 빠짐", "(document.querySelector('[data-sweep]')||{}).textContent", "3일 넘게 조용한 작업 2개 정리")
+        _ = js("(document.querySelector('[data-sweep]').click(),1)")
+        see("한 번에 정리", "document.querySelectorAll('.lproom .song').length+' '+document.querySelector('[data-openbox]').textContent", "\(tasks.count - 2) 정리함 2")
+        check("답을 기다렸던 것과 고정은 남음", js("!!document.querySelector('[data-job=\"\(asked?.id ?? "")\"]')&&!!document.querySelector('[data-job=\"\(quiet[0].id)\"]')") == "true")
+        _ = js("(document.querySelector('[data-undo]').click(),1)")
+        see("되돌리기", "document.querySelectorAll('.lproom .song').length+' '+!!document.querySelector('[data-openbox]')", "\(tasks.count) false")
+        _ = js("(document.querySelector('[data-sweep]').click(),1)"); wait(0.3)
+        _ = js("(document.querySelector('[data-openbox]').click(),1)")
+        // 정리함에서 고른 LP 는 닫은 뒤 첫 화면의 "가기"에 남지 않음.
+        _ = js("(document.querySelector('.lproom .song').click(),1)")
+        see("정리함 보기", "document.querySelector('.lphead h2').textContent+document.querySelectorAll('.lproom .song').length", "정리함2")
+        _ = js("(document.querySelector('[data-out]').click(),1)")
+        see("하나 꺼내기", "document.querySelectorAll('.lproom .song').length", "1")
+        // 정리한 작업이 다시 움직이면 저절로 돌아옴.
+        let hidden = tasks.first { taskShelf.isTidied($0) }
+        updateTasks(tasks.map { $0.id != hidden?.id ? $0 : AssistantTask(id: $0.id, kind: .run, title: $0.title, place: $0.place, app: $0.app,
+                                                                       updatedAtMs: Date().timeIntervalSince1970 * 1000, message: "다시") })
+        see("다시 움직이면 돌아옴", "document.querySelector('.lproom').textContent.includes('정리함이 비었어요')", "true")
+        _ = js("(document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true})),1)")
+        see("정리함에서 Esc 는 목록으로", "document.querySelector('.lphead h2').textContent+R.tasksOpen()", "작업 모아보기true")
+        see("고른 LP 는 목록에 있는 것", "[...document.querySelectorAll('.lproom .song.on')].length", "1")
+
         // 가려진 입력칸의 글은 보내지 않고, Esc 는 창이 아니라 목록만 닫음.
         input.string = "쓰다 만 글"
         let before = store.entries(first).count
