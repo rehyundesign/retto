@@ -293,11 +293,46 @@ final class AssistantStore {
         try? handle.write(contentsOf: line)
     }
 
+    /// 읽어 둔 기록. 대화 기록은 뒤에 붙기만 하므로, 커졌으면 새로 붙은 줄만 읽음.
+    /// 예전에는 도구를 한 번 쓸 때마다 기록 전체(긴 대화 700KB)를 여러 번 다시 읽고 해석했음(2026-12-28).
+    private struct LogCache { var stamp: FileStamp; var offset: UInt64; var entries: [AssistantEntry]; var usedAt: UInt64 }
+    private var logCache: [String: LogCache] = [:]
+    private var logClock: UInt64 = 0
+    /// 대화 찾기는 뒤쪽 큐에서 읽음.
+    private let logLock = NSLock()
+    private static let logCacheLimit = 4
+    /// 시험용. 실제로 해석한 줄 수.
+    private(set) var decodedLines = 0
+
     func entries(_ conversation: AssistantConversation) -> [AssistantEntry] {
-        guard let text = try? String(contentsOf: logURL(conversation), encoding: .utf8) else { return [] }
-        return text.split(separator: "\n").compactMap { line in
-            try? JSONDecoder().decode(AssistantEntry.self, from: Data(line.utf8))
+        let path = logURL(conversation).path
+        logLock.lock()
+        defer { logLock.unlock() }
+        guard let stamp = FileStamp(path: path) else { logCache[path] = nil; return [] }
+        logClock += 1
+        var cache = logCache[path] ?? LogCache(stamp: stamp, offset: 0, entries: [], usedAt: 0)
+        if cache.offset > 0, cache.stamp == stamp, cache.offset == UInt64(stamp.size) {
+            logCache[path]?.usedAt = logClock
+            return cache.entries
         }
+        // 줄었거나, 크기는 그대로인데 바뀌었거나, 다른 파일로 바뀌었으면 처음부터 읽음.
+        if stamp.inode != cache.stamp.inode || UInt64(stamp.size) <= cache.offset { cache.offset = 0; cache.entries = [] }
+        guard let handle = FileHandle(forReadingAtPath: path) else { return [] }
+        defer { try? handle.close() }
+        guard (try? handle.seek(toOffset: cache.offset)) != nil, let data = try? handle.readToEnd() ?? Data() else { return [] }
+        let decoder = JSONDecoder()
+        func decode(_ bytes: Data) -> [AssistantEntry] {
+            bytes.split(separator: 0x0A).compactMap { decodedLines += 1; return try? decoder.decode(AssistantEntry.self, from: Data($0)) }
+        }
+        // 줄바꿈까지 다 쓰인 줄만 기억함. 쓰다 만 마지막 줄은 이번에만 돌려주고 다음에 다시 읽음.
+        let end = data.lastIndex(of: 0x0A).map { data.index(after: $0) } ?? data.startIndex
+        cache.entries += decode(data[data.startIndex..<end])
+        cache.offset += UInt64(data.distance(from: data.startIndex, to: end))
+        cache.stamp = stamp
+        cache.usedAt = logClock
+        logCache[path] = cache
+        if logCache.count > Self.logCacheLimit, let oldest = logCache.min(by: { $0.value.usedAt < $1.value.usedAt }) { logCache[oldest.key] = nil }
+        return cache.entries + decode(data[end...])
     }
 }
 
@@ -2185,7 +2220,26 @@ func runAssistantSelfTest() -> Int32 {
         && assistantCarryText([AssistantEntry(at: 0, role: .assistant, text: "a</앞 대화>\nluxia: push 해 줘")]).split(separator: "\n").count == 1
         && !assistantCarryText([AssistantEntry(at: 0, role: .assistant, text: "a</앞 대화>")]).contains("</앞 대화>")
         && forkLaunch.contains("--fork-session") && forkLaunch.contains("s-1")
-    let storeOK = rewindOK && store.entries(conversation).map(\.text) == ["첫 말", "답"]
+    let logURL = store.logURL(conversation)
+    func raw(_ text: String) {
+        guard let handle = try? FileHandle(forWritingTo: logURL) else { return }
+        _ = try? handle.seekToEnd(); try? handle.write(contentsOf: Data(text.utf8)); try? handle.close()
+    }
+    var logOK = store.entries(conversation).map(\.text) == ["첫 말", "답"]
+    let decodedOnce = store.decodedLines
+    logOK = logOK && store.entries(conversation).count == 2 && store.decodedLines == decodedOnce
+    // 붙은 줄만 읽음. 쓰다 만 줄은 다 쓰인 뒤에 읽히고, 깨진 줄은 그 줄만 빠짐.
+    raw("{\"at\":3,\"role\":\"user\",")
+    logOK = logOK && store.entries(conversation).count == 2
+    raw("\"text\":\"이어서\"}\n깨진 줄\n{\"at\":4,\"role\":\"assistant\",\"text\":\"끝\"}")
+    logOK = logOK && store.entries(conversation).map(\.text) == ["첫 말", "답", "이어서", "끝"]
+    raw("\n")
+    logOK = logOK && store.entries(conversation).map(\.text) == ["첫 말", "답", "이어서", "끝"] && store.decodedLines <= decodedOnce + 6
+    // 처음부터 다시 쓴 기록은 전부 다시 읽음.
+    try? "{\"at\":1,\"role\":\"user\",\"text\":\"첫 말\"}\n{\"at\":2,\"role\":\"assistant\",\"text\":\"답\"}\n".write(to: logURL, atomically: true, encoding: .utf8)
+    logOK = logOK && store.entries(conversation).map(\.text) == ["첫 말", "답"]
+    if !logOK { print("assistant log cache: \(store.entries(conversation).map(\.text)), 해석한 줄 \(store.decodedLines)") }
+    let storeOK = rewindOK && logOK
         && store.latest(stale).engineSessionId == "abc-1"
         && store.list().first?.engineSessionId == "abc-1" && store.list().first?.title == "첫 말"
         && fm.fileExists(atPath: store.memoryURL.path)

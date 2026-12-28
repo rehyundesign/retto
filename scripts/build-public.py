@@ -2,6 +2,7 @@
 """Build the downloadable Mac app using only versioned sources and artwork."""
 import argparse
 import concurrent.futures
+import ctypes
 import hashlib
 import json
 import os
@@ -28,6 +29,15 @@ def run(args, **kwargs):
     if result.returncode:
         raise RuntimeError(f'{args[0]} failed\n{result.stdout[-4000:]}{result.stderr[-4000:]}')
     return result.stdout
+
+
+def clone(source, target):
+    """내용을 복사하지 않고 같은 디스크 조각을 가리키게 함(APFS). 그림이 1.5GB 라 빌드마다 그만큼 디스크를 더 썼음(2026-12-28).
+    둘 중 하나를 고치면 고친 쪽만 따로 저장됨. 다른 디스크이거나 못 하면 그냥 복사함."""
+    source, target = os.fspath(source), os.fspath(target)
+    if os.path.islink(source) or ctypes.CDLL(None).clonefile(os.fsencode(source), os.fsencode(target), 0):
+        return shutil.copy2(source, target, follow_symlinks=False)
+    return target
 
 
 def dev_version():
@@ -63,9 +73,11 @@ def main():
         if hashlib.sha256(source.read_bytes()).hexdigest() != item['sha256']:
             raise ValueError(f'Resource mismatch: {relative}')
         target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(source, target)
+        clone(source, target)
     for name in ['spritesheet-rilakkuma.webp', 'spritesheet-rilakkuma-cape.webp']:
         assert (resources / name).is_file(), 'All fourteen approved skins must be included'
+    # 복제는 내려받은 주소 같은 확장 속성까지 가져옴. 배포본과 서명에 섞이지 않게 지움. 원본 파일은 그대로임.
+    run(['xattr', '-cr', resources])
     hook = resources / 'hook'
     hook.mkdir()
     for name in ['hook.cjs', 'hook.sh', 'install.cjs']:
@@ -104,7 +116,7 @@ def main():
         stage = work / f'Retto {VERSION}'
         stage.mkdir()
         public = stage / 'Retto.app'
-        shutil.copytree(app, public)
+        shutil.copytree(app, public, copy_function=clone)
         # 배포본은 다른 앱이 허용을 물려받지 못하게 기본 ad hoc 서명으로 되돌림.
         run(['codesign', '--force', '--deep', '--sign', '-', public])
         run(['codesign', '--verify', '--deep', '--strict', public])
@@ -129,7 +141,7 @@ def main():
         backup = work / 'Retto-before.app'
         # Retain private art on the creator’s Mac; public artifacts stay unchanged.
         local = work / 'Retto-local.app'
-        shutil.copytree(app, local)
+        shutil.copytree(app, local, copy_function=clone)
         info.update(CFBundleShortVersionString=dev_version(), RettoBuildStamp=f'{dev_version()} · {revision[:9]}')
         (local / 'Contents/Info.plist').write_bytes(plistlib.dumps(info))
         for name in ['spritesheet-rilakkuma.webp', 'spritesheet-rilakkuma-cape.webp']:
