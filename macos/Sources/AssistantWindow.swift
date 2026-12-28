@@ -7321,6 +7321,30 @@ extension AssistantWindow {
             check("⌘W 는 대화 탭만", js(chats) == "1" && window.isVisible && current?.id == first)
             press("T", [.command, .shift], code: 17)
             check("⌘⇧T 대화 다시 열기", js(chats) == "2" && current?.id == second)
+            // 왼쪽 목록이 펼쳐져 있어도, 보고 있지 않던 탭이어도 두 번 누르면 그 탭 자리에서 이름을 고침.
+            if let first, let was = conversation(first)?.title {
+                let hit = "(document.querySelector('[data-ctab=\"\(first)\"]').click(),1)", field = "document.querySelector('#ctabs input')"
+                _ = js(hit); wait(0.7)
+                check("탭 한 번은 옮기기만", current?.id == first && js("!!\(field)") == "false")
+                if let second, let back = conversation(second) { select(back); wait(0.6) }
+                _ = js(hit); wait(0.15); _ = js(hit); wait(0.5)
+                check("탭 두 번 누르면 그 자리에 이름 칸", js("!!\(field)&&!document.querySelector('#list .nmin')&&document.activeElement===\(field)") == "true" && js("\(field).value") == was)
+                func enter(_ key: String, _ text: String) { _ = js("(()=>{const x=\(field);x.value='\(text)';x.dispatchEvent(new KeyboardEvent('keydown',{key:'\(key)',bubbles:true,cancelable:true}));return 1})()"); wait(0.4) }
+                enter("Escape", "버릴 이름")
+                check("Esc 는 이름 그대로", conversation(first)?.title == was && js("!!\(field)") == "false")
+                _ = js(hit); _ = js(hit); wait(0.2); enter("Enter", "새 탭 이름")
+                check("탭에서 이름 바꿈", conversation(first)?.title == "새 탭 이름" && js("document.querySelector('.ctab.on .ctn').textContent") == "새 탭 이름")
+                // 늦게 온 커서 옮기기에도 이름 칸이 남고, 고치다 다른 탭을 누르면 저장하고 옮겨감.
+                _ = js(hit); _ = js(hit); window.makeFirstResponder(input); wait(0.3)
+                check("커서를 뺏겨도 이름 칸이 남음", js("!!\(field)&&document.activeElement===\(field)") == "true")
+                wait(0.6)
+                if let second {
+                    _ = js("(()=>{\(field).value='저장할 이름';const t=document.querySelector('[data-ctab=\"\(second)\"]');t.dispatchEvent(new MouseEvent('mousedown',{bubbles:true,cancelable:true}));t.click();return 1})()"); wait(0.6)
+                    check("고치다 다른 탭을 누르면 저장하고 옮김", conversation(first)?.title == "저장할 이름" && current?.id == second)
+                }
+                applyRename(first, was)
+                if let second, let back = conversation(second) { select(back); wait(0.4) }
+            }
         }
 
         if js("!!document.getElementById('ctabs')") == "true" {
