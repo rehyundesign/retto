@@ -1300,7 +1300,7 @@ function drawTabs(){const box=$('ctabs');if(!box||(renaming&&box.querySelector('
  const ids=[...tabIds(),...(C&&C.home?[null]:[])];
  const html=ids.map(id=>{const c=id&&byId.get(id),on=id?C&&!C.home&&C.id===id:true,t=c?c.t:'새 대화',x=c?stat(c):'';
   return `<div class="ctab${on?' on':''}"><button class="ctl" data-ctab="${esc(id||'')}" title="${esc(t)}"${on?' aria-current="page"':''}>${x?`<span class="cts">${ST[x][1]}</span>`:''}<span class="ctn">${esc(t)}</span></button>${id?`<button class="ctx" data-ctx="${esc(id)}" aria-label="${esc(t)} 탭 닫기" title="탭 닫기"><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg></button>`:''}</div>`}).join('');
- if(box.innerHTML!==html){box.innerHTML=html;const a=box.querySelector('.ctab.on');if(a)a.scrollIntoView({block:'nearest',inline:'nearest'})}}
+ if(box.innerHTML!==html){box.innerHTML=html;const a=box.querySelector('.ctab.on');if(a)a.scrollIntoView({block:'nearest',inline:'nearest'});requestAnimationFrame(()=>tellHoles())}}
 function closeChat(id){const vis=tabIds(),i=vis.indexOf(id);if(TABS.indexOf(id)<0)return;TABS.splice(TABS.indexOf(id),1);CLOSED.push({c:id});
   if(C&&C.id===id){const next=vis[i+1]||vis[i-1];next?post('select',{id:next,all:true}):newHere()}else drawTabs()}
 /* 탭 줄 +: 지금 작업 폴더(브랜치)에서 새 대화. 작업 폴더가 없으면 그냥 새 대화 */
@@ -1310,6 +1310,13 @@ $('ctabs').addEventListener('click',e=>{const x=e.target.closest('[data-ctx]');i
 $('ctabs').addEventListener('auxclick',e=>{if(e.button!==1)return;const t=e.target.closest('[data-ctab]');if(t&&t.dataset.ctab){const x=t.parentElement.querySelector('[data-ctx]');if(x)x.click()}});
 $('ctabs').addEventListener('dblclick',e=>{const t=e.target.closest('.ctab.on [data-ctab]');if(t&&C&&!C.home)post('rename')});
 $('ctadd').onclick=newHere;
+// 창 맨 위 끌기 띠(28pt) 아래에 깔린 단추와 탭 자리를 앱에 알림. 그 자리는 띠가 클릭을 넘김.
+let HOLES='';function tellHoles(){const lim=40;
+ const r=[...document.querySelectorAll('button,a[href],input,select,textarea,[data-ctab],.ctab,[role="tab"]')].map(x=>x.getBoundingClientRect()).filter(b=>b.width>0&&b.height>0&&b.bottom>0&&b.top<lim).map(b=>[b.left,b.top,b.width,b.height].map(Math.round)),s=JSON.stringify(r);
+ if(s!==HOLES){HOLES=s;post('cmd',{c:'holes',r})}}
+setInterval(tellHoles,700);window.addEventListener('resize',tellHoles);document.addEventListener('transitionend',tellHoles);
+// 위 막대의 빈 곳을 두 번 누르면 창 숨기기.
+document.querySelector('.bar').addEventListener('dblclick',e=>{if(e.target.closest('button,a,input,.ctab,[data-ctab]'))return;e.preventDefault();post('cmd',{c:'hideWin'})});
 // ⌃Tab 은 글칸이 먼저 받아 메뉴까지 안 갈 수 있어 여기서도 처리함.
 document.addEventListener('keydown',e=>{if(e.key==='Tab'&&e.ctrlKey&&!e.metaKey&&!e.altKey){e.preventDefault();e.stopPropagation();key({n:e.shiftKey?'prev':'next',typing:false})}},true);
 /* 단축키(메뉴에서 옴). 옆 보기를 만지는 중이면 옆 보기 탭, 입력칸이나 대화면 위 대화 탭에 적용 */
