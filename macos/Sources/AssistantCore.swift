@@ -21,7 +21,7 @@
 //     logs/<날짜>-<id>.jsonl     주고받은 말 기록. 한 줄에 하나
 //     home/                     AI 를 띄우는 작업 폴더. AI 가 쓸 수 있는 곳
 //     home/memory.md            레토가 알게 된 내 취향. 레토가 직접 고친다
-//   이 대화는 레토 이름표 상태에 뜨지 않게 `RETTO_ASSISTANT=1` 을 넘긴다(훅이 보고 건너뜀).
+//   `RETTO_ASSISTANT=1` 을 넘긴다. 레토 비서 폴더 안의 실제 대화는 고양이에도 뜨고, 자체 시험이 띄운 것은 훅이 건너뜀.
 
 import AppKit
 import Foundation
@@ -807,6 +807,7 @@ private func assistantBaseInstructions(owner: String, repos: [AssistantRepo], me
     \(repoLines)
     - 레포를 고칠 땐 원래 폴더를 건드리지 말고, 먼저 `retto-worktree <레포 폴더>` 를 실행해. 이 대화 전용 작업 폴더 경로가 출력돼.
       브랜치는 이 대화 전용(`$RETTO_BRANCH`)이야. 그 폴더 안에서만 파일을 고치고 로컬 커밋해. 같은 레포를 다시 부르면 같은 폴더가 나와.
+      같은 작업 폴더를 다른 대화도 동시에 쓰고 있을 수 있어. 커밋할 땐 이 대화에서 고친 파일만 골라 담고(`git add <파일>`), 내가 안 만든 변경은 건드리지 마.
       새 브랜치는 레포의 기본 브랜치(보통 main)나 luxia 가 창에서 고른 시작 브랜치에서 갈라져. 어디서 갈라졌는지도 함께 출력돼.
     - 다 고치면 작업 폴더 경로와 브랜치 이름을 알려 줘. 합치기와 push 는 luxia 가 시켰을 때만 아래 `retto-run` 으로 해.
     - 원래 레포 폴더, 그 밖의 폴더, 조직 레포는 읽기만 해. 셸 명령으로도 바로 고치지 마. 고쳐야 하면 아래 `retto-run` 으로 물어봐.
@@ -2031,13 +2032,13 @@ func assistantWorktreeScript(git: String) -> String {
     if "$GIT" -C "$top" show-ref --verify --quiet "$mine" \\
       && { [ -z "$base" ] || [ -z "$elsewhere" ]; }; then
       # 이 대화가 만든 커밋이 남아 있으면 버리지 않고 이어 간다.
-      "$GIT" -C "$top" worktree add "$dest" "$RETTO_BRANCH" >&2 || exit 1
+      "$GIT" -C "$top" worktree add "$dest" "$RETTO_BRANCH" >&2 || { [ -d "$dest" ] && { echo "$dest"; exit 0; }; exit 1; }
       echo "이 대화 브랜치에 남은 커밋이 있어 시작 브랜치 대신 거기서 이어 가요: $RETTO_BRANCH" >&2
     else
       [ -n "$base" ] || { echo "$problem" >&2; exit 1; }
       # -B: 브랜치 이름만 남아 있고 자기 커밋이 없으면 고른 곳에서 다시 시작한다.
       # --no-track: push 대상을 정하지 않고, 공용 .git 의 config 에도 쓰지 않는다.
-      "$GIT" -C "$top" worktree add --no-track -B "$RETTO_BRANCH" "$dest" "$base" >&2 || exit 1
+      "$GIT" -C "$top" worktree add --no-track -B "$RETTO_BRANCH" "$dest" "$base" >&2 || { [ -d "$dest" ] && { echo "$dest"; exit 0; }; exit 1; }
       echo "시작 브랜치: $base" >&2
     fi
     echo "$dest"

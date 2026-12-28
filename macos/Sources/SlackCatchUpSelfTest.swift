@@ -59,7 +59,7 @@ func checkSlackCatchUp(_ check: (Bool, String) -> Void) {
     let mineParent = text(100, "ME", thread: mineRoot, extra: ["reply_count": 2, "latest_reply": ts(5), "last_read": ts(50), "subscribed": true])
     let history: [String: [[String: Any]]] = [
         "D1": [text(10), text(20), text(60 * 24 * 4)],
-        "C_PICK": [text(30), text(28, "SECOND"), text(200), text(35, "ME", "channel_join text", extra: ["subtype": "channel_join"])],
+        "C_PICK": [text(30), text(28, "SECOND"), text(200), text(150, "OTHER", thread: ts(150), extra: ["reply_count": 1, "latest_reply": ts(6)]), text(35, "ME", "channel_join text", extra: ["subtype": "channel_join"])],
         "C_OTHER": [text(12, "OTHER", "plain"), text(13, "OTHER", "hey <@ME>"), mineParent,
                     text(101, "OTHER", thread: followedOff, extra: ["reply_count": 1, "latest_reply": ts(4), "subscribed": false]),
                     text(102, "OTHER", thread: foreign, extra: ["reply_count": 1, "latest_reply": ts(4), "reply_users": ["OTHER"]])],
@@ -76,7 +76,8 @@ func checkSlackCatchUp(_ check: (Bool, String) -> Void) {
         case "users.info": return ["ok": true, "user": ["id": parameters["user"] ?? "", "name": "Fixture"]]
         case "users.conversations":
             return ["ok": true, "channels": [["id": "C_OTHER", "name": "other"], ["id": "C_PICK", "name": "pick"], ["id": "D1", "is_im": true],
-                                             ["id": "C_REPLIED", "name": "replied"], ["id": "C_NOMARK", "name": "nomark"]]]
+                                             ["id": "C_GONE", "name": "gone"], ["id": "C_REPLIED", "name": "replied"], ["id": "C_NOMARK", "name": "nomark"]]]
+        case "conversations.history" where channel == "C_GONE": return ["ok": false, "error": "channel_not_found"]
         case "conversations.history": return ["ok": true, "messages": history[channel] ?? []]
         case "conversations.info":
             var info: [String: Any] = ["id": channel, "name": channel]
@@ -87,6 +88,9 @@ func checkSlackCatchUp(_ check: (Bool, String) -> Void) {
                 return ["ok": true, "messages": parameters["limit"] == "1" ? [mineParent]
                     : [mineParent, text(60, "OTHER", thread: mineRoot), text(5, "OTHER", "reply without a mention", thread: mineRoot)]]
             }
+            if parameters["ts"] == ts(150) {
+                return ["ok": true, "messages": [text(150, "OTHER", thread: ts(150)), text(6, "OTHER", "no read position", thread: ts(150))]]
+            }
             return ["ok": true, "messages": [["ts": parameters["ts"] ?? "", "user": "OTHER", "subscribed": false]]]
         default: return ["ok": false, "error": "invalid_auth"]
         }
@@ -96,7 +100,7 @@ func checkSlackCatchUp(_ check: (Bool, String) -> Void) {
     config.protocolClasses = [SlackCatchUpFixture.self]
     let session = URLSession(configuration: config)
     var preferences = SlackPreferences(); preferences.channelIDs = ["C_PICK", "C_REPLIED"]
-    let saved = UserDefaults.standard.stringArray(forKey: "RettoSlackDismissed")
+    let saved = Set(UserDefaults.standard.stringArray(forKey: "RettoSlackDismissed") ?? [])
     let slack = SlackIntegration(session: session,
         loadCredentials: { SlackCredentials(userToken: "xoxp-synthetic-fixture", appToken: "xapp-synthetic-fixture") }, preferences: preferences)
     slack.restore()
@@ -110,9 +114,10 @@ func checkSlackCatchUp(_ check: (Bool, String) -> Void) {
     let expected: Set<String> = ["D1 " + ts(10), "C_PICK " + ts(30), "C_PICK " + ts(28), "C_OTHER " + ts(13), "C_OTHER " + ts(5)]
     func shown() -> Set<String> { Set(slack.notices.map { $0.channel + " " + $0.timestamp }) }
     check(shown() == expected, "only unread, wanted messages come back: \(shown().symmetricDifference(expected).count) different")
-    check(slack.catchUpReport["restored"] == "5" && slack.catchUpReport["state"] == "partial" && slack.catchUpReport["noReadPosition"] == "1", "a conversation without a read position is reported, not guessed")
+    check(slack.catchUpReport["restored"] == "5" && slack.catchUpReport["state"] == "partial" && slack.catchUpReport["noReadPosition"] == "1"
+          && slack.catchUpReport["failures"] == "0" && slack.catchUpReport["skipped"] == "1", "a conversation without a read position is reported, not guessed")
     SlackCatchUpFixture.lock.lock(); let methods = SlackCatchUpFixture.requests.map(\.method); SlackCatchUpFixture.lock.unlock()
-    check(methods.filter { $0 == "conversations.history" }.count == 6, "a rate limited request is retried once")
+    check(methods.filter { $0 == "conversations.history" }.count == 7, "a rate limited request is retried once")
     check(!methods.contains { $0.contains("mark") || $0.contains("post") }, "catch-up never writes to Slack")
     check(slack.notices.first { $0.timestamp == ts(5) }?.isMyThread == true, "a reply in my thread is kept without a mention")
     check(catchUp() && shown() == expected, "a second catch-up adds nothing twice")
@@ -172,7 +177,9 @@ func checkSlackCatchUp(_ check: (Bool, String) -> Void) {
     next.restoreLogs(from: log); try? FileManager.default.removeItem(at: log)
     check(next.eventLog.count == slack.eventLog.count && !next.eventLog.isEmpty, "arrival times survive a restart")
     check(next.notices.isEmpty, "messages themselves are never restored from disk")
-    check(UserDefaults.standard.stringArray(forKey: "RettoSlackDismissed") == saved, "catch-up fixture leaves user settings alone")
+    // 켜져 있는 레토와 설정을 같이 써서 시험 중에 값이 늘 수 있음. 가짜 자료가 섞이지 않고 있던 값이 남았는지를 봄.
+    let after = Set(UserDefaults.standard.stringArray(forKey: "RettoSlackDismissed") ?? [])
+    check(!after.contains { $0.hasPrefix("slack:T1:") } && saved.isSubset(of: after), "catch-up fixture leaves user settings alone")
     RunLoop.main.run(until: Date().addingTimeInterval(0.5))
     slack.stop(); session.invalidateAndCancel()
 }

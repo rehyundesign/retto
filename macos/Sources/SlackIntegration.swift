@@ -871,7 +871,13 @@ final class SlackIntegration {
             skipped = max(0, ordered.count - 300)
             for conversation in ordered.prefix(300) {
                 do {
-                    let history = try await messages("conversations.history", ["channel": conversation.id, "oldest": oldestParent])
+                    let history: [[String: Any]]
+                    do { history = try await messages("conversations.history", ["channel": conversation.id, "oldest": oldestParent]) }
+                    catch SlackFailure.api("channel_not_found") {
+                        // 목록에는 있지만 열 수 없는 대화. 다시 물어도 같으므로 실패로 세지 않음.
+                        skipped += 1
+                        continue
+                    }
                     checked += 1
                     let roots = slackUnreadCandidates(history, in: conversation, thread: nil, userID: me, teamID: team, oldest: oldest)
                         .filter { $0.matches(preferences) }
@@ -895,10 +901,15 @@ final class SlackIntegration {
                         let head = replies.first { $0["ts"] as? String == thread } ?? parent
                         let mine = slackThreadIsMine(head, userID: me)
                         rememberThread(threadTarget, mine: mine)
+                        // 팔로우하지 않는 스레드는 Slack 이 읽음 위치를 주지 않음. 이미 본 답글이 켤 때마다 다시 뜨므로 가져오지 않음.
+                        guard let threadRead = head["last_read"] as? String ?? parent["last_read"] as? String else {
+                            if mine { unknown += 1 }
+                            continue
+                        }
                         let candidates = slackUnreadCandidates(replies, in: conversation, thread: thread, userID: me, teamID: team, oldest: oldest)
                             .map { reply -> SlackNotice in var reply = reply; reply.isMyThread = mine; return reply }
                             .filter { $0.matches(preferences) }
-                        found += slackUnread(candidates, messages: replies, marker: head["last_read"] as? String ?? read,
+                        found += slackUnread(candidates, messages: replies, marker: threadRead,
                                              dismissed: dismissed, userID: me)
                     }
                     let accepted = found.filter { inbox.accept($0, preferences: preferences) }

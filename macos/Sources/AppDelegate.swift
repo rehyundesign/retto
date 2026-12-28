@@ -754,8 +754,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                orcaCodexOriginReader.isFromOrca(transcriptPath: payload.transcriptPath) {
                 payload.orcaHosted = true
             }
-            var output = reconciledCodexPayload(applyClaudeNativeStatus(
-                claudeNativeStatusReader.status(for: payload), to: payload))
+            let native = claudeNativeStatusReader.status(for: payload)
+            var output = reconciledCodexPayload(applyClaudeNativeStatus(native, to: payload))
+            // 레토 대화(sdk-cli)는 앱 상태를 읽지 않아 살아 있는지 모름. 그 밖은 앱 상태가 없으면 꺼진 것.
+            output = applyBackgroundWork(to: output, processAlive: isAssistantSession(payload) ? nil : native != nil,
+                                         transcriptModifiedAtMs: transcriptModifiedAtMs(path: payload.transcriptPath))
             // 훅이 도는 Orca 터미널의 Codex 는 훅이 대기를 알려 준다. 훅 없는 채팅만 Orca 상태를 겹친다.
             if payload.orcaHosted == true {
                 let transcript = codexTranscriptStatusReader.status(at: payload.transcriptPath)
@@ -1411,6 +1414,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             tidyNotes.append("옛 버전을 휴지통으로 옮겼습니다 — " + moved.joined(separator: " · "))
         }
 
+        ClaudeIntegration.refreshInstalledHook()
         let status = ClaudeIntegration.status(sessions: sessions, fresh: true)
         let needsHooks = status.registeredEvents == 0 || !status.shimInstalled || !status.hookInstalled
         let outdated = status.outdatedEvents > 0

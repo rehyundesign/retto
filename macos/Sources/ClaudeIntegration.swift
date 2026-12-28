@@ -103,6 +103,28 @@ enum ClaudeIntegration {
         FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex/hooks.json")
     }
 
+    /// 앱에 든 훅과 설치된 훅이 다르면 훅 본체만 새것으로 바꿈.
+    ///
+    /// 앱을 새로 설치해도 훅은 처음 설치한 그대로 남아 있었음(2026-12-28 확인: 11월 24일 훅이 한 달 넘게 돌고 있었음).
+    /// 설정 파일(settings.json, hooks.json)과 실행기(hook.sh)는 건드리지 않음. 처음 설치하는 일은 설치기가 함.
+    /// 임시 폴더에서 켠 시험용 앱이 실제 훅을 바꾸지 않게, 응용 프로그램 폴더의 앱만 함.
+    @discardableResult
+    static func refreshInstalledHook(bundleURL: URL = Bundle.main.bundleURL, petDirectory: URL = petDirectoryURL,
+                                     appFolders: [String] = ["/Applications", NSHomeDirectory() + "/Applications"]) -> Bool {
+        let installed = petDirectory.appendingPathComponent("hook.cjs")
+        guard appFolders.contains(bundleURL.deletingLastPathComponent().path),
+              let current = try? Data(contentsOf: installed),
+              let packaged = try? Data(contentsOf: bundleURL.appendingPathComponent("Contents/Resources/hook/hook.cjs")),
+              !packaged.isEmpty, packaged != current else { return false }
+        // 설치 시각은 그대로 둠. 바꾸면 Codex 훅이 새로 확인될 때까지 메뉴에 "Codex 확인 필요" 가 뜸.
+        let attributes = (try? FileManager.default.attributesOfItem(atPath: installed.path)) ?? [:]
+        guard (try? packaged.write(to: installed, options: .atomic)) != nil else { return false }
+        try? FileManager.default.setAttributes(attributes.filter { [.modificationDate, .posixPermissions].contains($0.key) },
+                                               ofItemAtPath: installed.path)
+        ClaudeAppNavigator.log("훅을 앱에 든 새것으로 바꿈")
+        return true
+    }
+
     /// hook.sh 가 훑는 자리와 같은 순서다. 둘이 어긋나면 여기서는 있다고 하는데
     /// 실제 훅은 node 를 못 찾는 일이 생긴다.
     static func resolveNodePath() -> String? {
