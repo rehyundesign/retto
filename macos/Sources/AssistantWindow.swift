@@ -1721,7 +1721,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
             if !window.isVisible { window.makeKeyAndOrderFront(nil) }
         case "termLib", "termOpen", "termIn", "termType", "termSize", "termDrew", "termInfo", "git", "gitCommit", "gitDiscard", "files", "grep":
             receiveTool(action, message)
-        case "replace", "hunks", "stageHunk", "gitCommitStaged", "history", "historyShow", "ports", "problems", "memo", "memoSave",
+        case "replace", "hunks", "stageHunk", "gitCommitStaged", "history", "historyShow", "ports", "problems",
              "schedList", "schedAdd", "schedToggle", "schedDel":
             receiveExtra(action, message)
         case "webRect", "webHide", "webClose", "webGo", "webPick", "pr", "prSend", "notes", "notesSend", "cpInfo", "undoFiles", "layout", "planGo":
@@ -3087,20 +3087,11 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         }
     }
 
-    // MARK: Orca, VS Code 에서 가져온 기능(바꾸기, 덩어리 담기, 파일 기록, 열린 포트, 문제 목록, 작업 메모, 예약 실행)
+    // MARK: Orca, VS Code 에서 가져온 기능(바꾸기, 덩어리 담기, 파일 기록, 열린 포트, 문제 목록, 예약 실행)
 
     private var scheduleStore: AssistantScheduleStore { AssistantScheduleStore(root: store.root) }
     /// lsof 가 느릴 때 겹쳐 돌지 않게.
     private var portsBusy = false
-    private var notesFolder: URL { store.root.appendingPathComponent("notes", isDirectory: true) }
-
-    /// 작업 메모 파일 이름: 작업 폴더 열쇠(없으면 대화 id)를 파일 이름에 쓸 수 있는 글자로.
-    private func memoId(_ conversation: AssistantConversation) -> String {
-        let raw = conversation.workspaceKey
-        let safe = String(raw.unicodeScalars.map { CharacterSet.alphanumerics.contains($0) || "-_".unicodeScalars.contains($0) ? Character($0) : "_" })
-        return String(safe.prefix(120))
-    }
-
     private func scheduleRows() -> [[String: Any]] {
         let format = DateFormatter()
         format.dateFormat = "M월 d일 HH:mm"
@@ -3224,19 +3215,6 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
                 }
                 DispatchQueue.main.async { self?.callPage("problemsInfo", ["k": key, "items": items]) }
             }
-        case "memo":
-            guard let current else { return }
-            let id = memoId(current)
-            let text = (try? String(contentsOf: notesFolder.appendingPathComponent(id + ".md"), encoding: .utf8)) ?? ""
-            let where_ = current.workspace != nil ? "이 작업 폴더(브랜치)의 메모" : "이 대화의 메모"
-            callPage("memoInfo", ["k": key, "id": id, "t": text, "where": where_])
-        case "memoSave":
-            // 메모를 연 때의 열쇠로 저장(그사이 대화를 옮겨도 다른 메모에 쓰지 않게).
-            guard let id = message["id"] as? String, id.range(of: "^[A-Za-z0-9_-]{1,120}$", options: .regularExpression) != nil,
-                  let text = message["t"] as? String, text.utf8.count <= 1_000_000 else { return }
-            try? FileManager.default.createDirectory(at: notesFolder, withIntermediateDirectories: true)
-            let file = notesFolder.appendingPathComponent(id + ".md")
-            if text.isEmpty { try? FileManager.default.removeItem(at: file) } else { try? Data(text.utf8).write(to: file, options: .atomic) }
         case "schedList":
             callPage("schedInfo", ["items": scheduleRows()])
         case "schedAdd":
@@ -6679,14 +6657,6 @@ extension AssistantWindow {
         see("문제 목록", "document.querySelectorAll('[data-pq]').length", "2")
         _ = js("(document.querySelector('[data-pq]').click(),1)")
         see("문제를 누르면 파일이 열림", "R.where().on", folder.appendingPathComponent("a.txt").path)
-
-        // 작업 메모: 같은 작업 폴더 대화끼리 같이 씀.
-        callPage("tool", "memo")
-        see("메모 칸", "!!document.getElementById('memot')", "true")
-        _ = js("(()=>{const x=document.getElementById('memot');x.value='할 일: 덩어리 확인';x.oninput();return 1})()")
-        let memoFile = store.root.appendingPathComponent("notes/" + memoId(first) + ".md")
-        wait(3, until: { (try? String(contentsOf: memoFile, encoding: .utf8)) == "할 일: 덩어리 확인" })
-        check("메모 저장", (try? String(contentsOf: memoFile, encoding: .utf8)) == "할 일: 덩어리 확인")
 
         // 예약 실행: 지금 대화에 넣고, 때가 되면 보냄.
         callPage("openSide", "retto:sched")

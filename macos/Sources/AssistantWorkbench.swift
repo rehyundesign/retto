@@ -11,7 +11,7 @@ let assistantWorkbenchCSS = #"""
 .pmain[hidden],.pside[hidden],.plow[hidden],.ntray[hidden]{display:none}
 /* 오른쪽 끝 도구 막대. 늘 같은 자리 */
 .win .main{margin-right:54px}.win.paned:not(.pover) .main{margin-right:calc(var(--pw) + 54px)}.win .pane{right:54px}
-.rail{position:fixed;top:0;right:0;bottom:0;width:54px;z-index:24;display:flex;flex-direction:column;align-items:center;gap:7px;padding:40px 0 14px;background:#F1EBD9;border-left:1.5px solid #E3D8BC;color:#69543F}.rail s{flex:1}
+.rail{position:fixed;top:0;right:0;bottom:0;width:54px;z-index:24;display:flex;flex-direction:column;align-items:center;gap:7px;padding:40px 0 14px;background:#F1EBD9;border-left:1.5px solid #E3D8BC;color:#69543F}
 .rail button{position:relative;display:grid;place-items:center;width:40px;height:40px;border-radius:13px}.rail button:hover{background:#E4DAC0}.rail button.on{background:#FFFDF6;box-shadow:0 2px 0 #DDCFAE;color:#2F4A1C}.rail svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
 .rail u{position:absolute;top:-3px;right:-4px;min-width:18px;height:18px;padding:0 4px;border-radius:9px;background:#B9532F;color:#fff;font:700 11.5px/18px ui-rounded,sans-serif;text-align:center;text-decoration:none}.rail u[hidden]{display:none}
 /* 좁은 창: 도구를 문서 위에 겹침 */
@@ -20,7 +20,7 @@ let assistantWorkbenchCSS = #"""
 .win #tog{position:absolute;right:12px;top:12px;width:34px;height:34px;z-index:6}.win #tog svg{width:15px;height:15px}.win:not(.shut) .sign{left:13px;transform:none}
 .mrow{display:flex;align-items:center;gap:8px}.mrow #new{flex:1;min-width:0}.mfind{flex:none;display:grid;place-items:center;width:36px;height:36px;border-radius:50%;background:#D9CDEC;box-shadow:0 2px 0 #BCADD6}.mfind:hover{background:#CDBEE6}.mfind svg{width:17px;height:17px;fill:none;stroke:#55422F;stroke-width:2.6;stroke-linecap:round}
 .shut .mfind{display:none}.win.shut .side{padding-top:84px}.win.shut #tog{right:27px;top:42px}
-.bar #splitb svg{width:18px;height:18px;stroke-width:1.9}
+.bar #splitb svg{width:17px;height:17px;stroke-width:2}
 .fquick{display:flex;align-items:center;gap:8px;margin:0 14px 8px;padding:5px 11px;border-radius:9px;font-size:14px;color:#75604B}.fquick:hover{background:#F0E8D3}.fquick kbd{margin-left:auto;font:inherit;font-size:12.5px;color:#8B7760}
 .pgrid.nomain .pside{grid-column:1/3;width:auto;border-left:0}
 .pgrid.lowonly{grid-template-rows:minmax(0,0) auto minmax(0,1fr)}.pgrid.lowonly .plow{height:auto;border-top:0}
@@ -52,6 +52,20 @@ let assistantWorkbenchCSS = #"""
 .cpf{display:flex;align-items:center;gap:7px;margin-top:8px;font-size:14px;cursor:pointer}.cpf input{width:16px;height:16px;margin:0;accent-color:#7FA35C}.cpl{margin:3px 0 0 23px;font-size:13px;color:#75604B;overflow-wrap:anywhere}
 .line .lundo{margin-left:9px;padding:2px 11px;border-radius:9px;background:#F3E4BF;color:#4A3827;font-size:.93em}.line .lundo:hover{background:#EBD8A8}
 .picks .plango:before{background:#A5C77F}
+/* 탭 줄 단추: 새 대화와 나란히 보기를 같은 크기, 같은 굵기로 */
+.win .bar .ctadd svg{width:17px;height:17px;stroke-width:2}
+/* 왼쪽 목록 단추: 색 있는 단추는 "새 대화" 하나만. 나머지는 같은 크기의 투명한 아이콘 단추 */
+#win :is(#tog,#set,#sk,.mfind,.lhd [data-l="opt"]){width:34px;height:34px;min-width:34px;border-radius:10px;background:none;box-shadow:none;color:#2C4C47;transform:none}
+#win :is(#tog,#set,#sk,.lhd [data-l="opt"])::before{display:none}
+#win :is(#tog,#set,#sk,.mfind,.lhd [data-l="opt"]):hover{background:rgba(255,253,246,.5)}
+#win :is(#tog,#set,#sk) svg.i,#win .mfind svg{visibility:visible;width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#win .lhd [data-l="opt"] svg{width:19px;height:19px;stroke:currentColor}
+#win #set circle{fill:none}
+#win[data-t="밤"] :is(#tog,#set,#sk,.mfind,.lhd [data-l="opt"]){color:#FFF6E3}
+#win[data-t="밤"] :is(#tog,#set,#sk,.mfind,.lhd [data-l="opt"]):hover{background:rgba(255,255,255,.14)}
+/* 접은 목록: 대화 첫 글자 동그라미 대신 새 대화, 찾기, 설정만 */
+#win.shut .lhd{display:none}#win.shut #list{visibility:hidden}#win.shut .mrow #new{flex:none}#win.shut .base{justify-content:center}
+#win.shut .mrow{flex-direction:column;gap:8px}#win.shut .mfind{display:grid}
 """#
 
 let assistantWorkbenchJS = #"""
@@ -60,7 +74,7 @@ const areaOf=k=>k==='retto:term'?'low':k==='retto:files'||k==='retto:find'||k===
 const someOpen=q=>!!(q.tabs.length||q.side||q.low);
 const NARROW=520,RAIL=54;// 이보다 좁으면 오른쪽 도구를 문서 위에 겹침(웹 px). RAIL 은 오른쪽 끝 막대 폭
 /* 막대 단추의 켜짐 표시와 바뀐 파일 수 */
-function railState(){const q=paneOf(),k=q.on,see=!$('pane').hidden;document.querySelectorAll('#rail [data-tool]').forEach(b=>{const on=b.dataset.tool==='term'?q.low:b.dataset.tool==='memo'?q.on==='retto:memo':q.side==='retto:'+b.dataset.tool&&!(ONE&&q.front!=='side');b.classList.toggle('on',see&&on);b.setAttribute('aria-pressed',see&&on)});$('splitb').classList.toggle('on',see&&(k==='retto:split'||!!chatOf(k)));
+function railState(){const q=paneOf(),k=q.on,see=!$('pane').hidden;document.querySelectorAll('#rail [data-tool]').forEach(b=>{const on=b.dataset.tool==='term'?q.low:q.side==='retto:'+b.dataset.tool&&!(ONE&&q.front!=='side');b.classList.toggle('on',see&&on);b.setAttribute('aria-pressed',see&&on)});$('splitb').classList.toggle('on',see&&(k==='retto:split'||!!chatOf(k)));
  const n=((GIT[pk()]||{}).repos||[]).reduce((a,r)=>a+(r.files||[]).length,0),u=$('gitn');u.hidden=!n;u.textContent=n>99?'99+':n}
 let SPLIT0=true,LOW_H=0,SIDE_W=0,ONE=false;
 $('pane').innerHTML='<div class="psplit" id="psplit" role="separator" aria-label="대화와 옆 보기 사이 폭" tabindex="0"></div><div class="pgrid" id="pgrid"><section class="pmain" id="pmain" aria-label="문서와 웹 화면" hidden></section><aside class="pside" id="pside" aria-label="작업 도구" hidden></aside><section class="ntray" id="ntray" aria-label="AI에게 보낼 메모" hidden></section><section class="plow" id="plow" aria-label="터미널" hidden></section></div>';

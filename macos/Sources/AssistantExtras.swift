@@ -1,6 +1,6 @@
 import Foundation
 // Orca 와 VS Code 에서 많이 쓰는 기능을 레토 대화 창에 붙인 화면 쪽.
-// 바꾸기, 기호로 가기(⌘⇧O), 덩어리 담기, 파일 기록, 열린 포트, 예약 실행, 작업 메모, 문제 목록.
+// 바꾸기, 기호로 가기(⌘⇧O), 덩어리 담기, 파일 기록, 열린 포트, 예약 실행, 문제 목록.
 // AssistantPage.swift 의 화면 안에 끼워 넣음. 같은 함수와 변수를 함께 씀. 앱 쪽 처리는 AssistantWindow.receiveExtra.
 let assistantExtrasCSS = #"""
 /* 바꾸기 */
@@ -21,8 +21,8 @@ let assistantExtrasCSS = #"""
 .tprobh button{padding:2px 10px;border-radius:9px;background:#FBE6DC;color:#7A2E1D;font-size:13.5px;font-weight:600}.tprobh button.warn{background:#FBF0CF;color:#6B4C0B}.tprobh button:hover{filter:brightness(.96)}
 .tprobs{max-height:150px;overflow:auto;margin:0 12px 6px;border:1.5px solid #E9DFC5;border-radius:10px;background:#fff}.tprobs button{display:flex;align-items:baseline;gap:8px;width:100%;padding:4px 10px;text-align:left;font-size:13.5px}.tprobs button:hover{background:#F0E8D3}
 .tprobs em{flex:none;font-style:normal;font-weight:700;font-size:12px;color:#A5432F}.tprobs em.warning{color:#8A5F0C}.tprobs em.note{color:#75604B}.tprobs span{flex:none;color:#2A807A}.tprobs small{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#4A3827;font-size:13.5px}
-/* 작업 메모, 예약 실행 */
-.memo,.sched{padding:14px 16px 20px}.memo .ntx{min-height:260px;max-height:none}.memo .gnone,.sched .gnone{margin:0 0 10px}
+/* 예약 실행 */
+.sched{padding:14px 16px 20px}.sched .gnone{margin:0 0 10px}
 .sched h4{margin:0 0 4px;font:600 15px ui-rounded,sans-serif;color:#4A3827}
 .schf{margin:0 0 16px;padding:12px;border-radius:13px;background:#FFFDF6;border:1.5px solid #E9DFC5}.schr{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:8px}
 .schr input[type=time]{height:30px;padding:0 8px;border:1.5px solid #E3D8BC;border-radius:9px;background:#fff;font:inherit;font-size:14px;color:#4A3827}
@@ -107,23 +107,6 @@ $('pane').addEventListener('click',e=>{const t=e.target,c=pk();
  const pt=t.closest('[data-port]');if(pt){openSide('http://localhost:'+(+pt.dataset.port));return}
  if(t.closest('[data-tpo]')){const T=termOf(c);T.probOpen=!T.probOpen;termHead(c);return}
  const pq=t.closest('[data-pq]');if(pq){const x=(termOf(c).probs||[])[+pq.dataset.pq];if(x)openAt(x.p,x.l)}});
-
-/* ===== 작업 메모: 같은 작업 폴더(브랜치)를 쓰는 대화끼리 같이 쓰는 메모. 레토에게는 보내지 않음 =====
-   파일은 작업 폴더마다 하나라, 대화를 옮겨 오면 다시 읽음. 저장 대기는 대화마다 따로 둠 */
-const MEMO={},MEMOT={};
-function memoFlush(but){for(const c of Object.keys(MEMOT)){if(c===but)continue;const x=MEMOT[c];clearTimeout(x.t);delete MEMOT[c];post('memoSave',{id:x.id,t:x.v})}}
-function drawMemo(c){const o=$('pbody');
- if(c==='new'){o.innerHTML='<div class="pempty"><b>대화를 시작하면 메모를 쓸 수 있어요</b>같은 작업 폴더를 쓰는 대화끼리 메모를 같이 봐요.</div>';return}
- let m=MEMO[c];
- // 다른 대화에서 쓰던 글을 먼저 저장한 뒤 읽음(앱은 받은 차례대로 처리함).
- if(!m||(!m.wait&&!MEMOT[c]&&Date.now()-(m.at||0)>2000)){memoFlush(c);m=MEMO[c]=Object.assign(m||{},{wait:true});post('memo')}
- if(m.t==null){o.innerHTML='<div class="pempty"><b>불러오는 중</b></div>';return}
- const old=$('memot');if(old&&o.dataset.memo===c){if(!MEMOT[c]&&old.value!==m.t)old.value=m.t;old.readOnly=!!m.wait;return}
- o.dataset.memo=c;
- o.innerHTML=`<div class="memo"><p class="gnone">${esc(m.where)}. 이 맥에만 저장하고 레토에게는 보내지 않아요.</p><textarea class="ntx" id="memot" aria-label="작업 메모" placeholder="할 일, 확인할 것, 링크를 적어 두세요">${esc(m.t)}</textarea><div class="nbt"><small id="memos" role="status"></small></div></div>`;
- const x=$('memot');x.readOnly=!!m.wait;x.oninput=()=>{m.t=x.value;const p=MEMOT[c];if(p)clearTimeout(p.t);$('memos').textContent='';
-  MEMOT[c]={id:m.id,v:m.t,t:setTimeout(()=>{const q=MEMOT[c];if(!q)return;delete MEMOT[c];post('memoSave',{id:q.id,t:q.v});m.at=Date.now();const s=$('memos');if(s)s.textContent='저장했어요'},500)}}}
-function memoInfo(d){const m=MEMO[d.k]||(MEMO[d.k]={});m.wait=false;m.at=Date.now();if(MEMOT[d.k]&&m.t!=null)return;Object.assign(m,{t:d.t,where:d.where,id:d.id});if(pk()===d.k&&paneOf().on==='retto:memo'&&!$('pane').hidden)drawTool('retto:memo')}
 
 /* ===== 예약 실행: 정한 시각에 대화로 말을 보냄. 레토 앱이 켜져 있을 때만 ===== */
 let SCHED=null;
