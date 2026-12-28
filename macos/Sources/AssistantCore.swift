@@ -1296,22 +1296,38 @@ final class AssistantRunner {
     private var process: Process?
     /// stream-json 입력 통로. 허락 답을 쓰고, 답이 끝나면 닫음.
     private var input: FileHandle?
+    /// 입력 쓰기와 닫기를 한 줄로 세움. 첫 말, 허락 답, 끼워 넣은 말이 섞이거나 순서가 바뀌지 않고, 쓰는 중에 닫지 않게.
+    /// 긴 말은 파이프를 채워 막힐 수 있어 메인 스레드가 아닌 여기서 씀.
+    private let writes = DispatchQueue(label: "retto.assistant.input")
+
+    private func write(_ line: [String: Any]) -> Bool {
+        guard let input, var data = try? JSONSerialization.data(withJSONObject: line) else { return false }
+        data.append(0x0A)
+        writes.async { try? input.write(contentsOf: data) }
+        return true
+    }
 
     /// 허락 묻기에 답함. allow 면 받은 입력 그대로 실행, 아니면 message 와 함께 거절.
     func respond(_ id: String, allow: Bool, input json: String, message: String = "luxia 가 허용하지 않았어요") {
-        guard let input else { return }
+        guard input != nil else { return }
         let original = (json.data(using: .utf8)).flatMap { try? JSONSerialization.jsonObject(with: $0) } ?? [String: Any]()
         let answer: [String: Any] = allow ? ["behavior": "allow", "updatedInput": original] : ["behavior": "deny", "message": message]
-        let line: [String: Any] = ["type": "control_response", "response": ["subtype": "success", "request_id": id, "response": answer]]
-        guard var data = try? JSONSerialization.data(withJSONObject: line) else { return }
-        data.append(0x0A)
-        try? input.write(contentsOf: data)
+        _ = write(["type": "control_response", "response": ["subtype": "success", "request_id": id, "response": answer]])
+    }
+
+    /// 답하는 중에 말을 더 보냄(Claude stream-json). 답을 멈추지 않고 claude 가 이어서 반영함.
+    /// 입력이 이미 닫혔으면(답이 끝나 가는 중이거나 읽기만) false.
+    func say(_ prompt: String) -> Bool {
+        // 프로세스가 끝났는데 마무리 전(최대 1초)이면 보내지 않음. 기록에만 남고 claude 에 안 가는 일을 막음.
+        guard isRunning, !stopped, process?.isRunning == true else { return false }
+        return write(["type": "user", "message": ["role": "user", "content": prompt]])
     }
 
     /// 입력을 닫아 더 보낼 말이 없다고 알림(stream-json 은 입력이 닫혀야 끝남).
     func closeInput() {
-        try? input?.close()
+        guard let handle = input else { return }
         input = nil
+        writes.async { try? handle.close() }
     }
     private(set) var isRunning = false
     private(set) var stopped = false
@@ -1412,9 +1428,9 @@ final class AssistantRunner {
             try process.run()
             if let first = launch.input, var data = first.data(using: .utf8), let handle = inputPipe?.fileHandleForWriting {
                 data.append(0x0A)
-                // 긴 말은 파이프를 채워 막힐 수 있어 뒤에서 씀. 먼저 끝나도 앱이 꺼지지 않게 SIGPIPE 는 무시.
+                // 먼저 끝나도 앱이 꺼지지 않게 SIGPIPE 는 무시. 뒤에 오는 쓰기보다 먼저 가게 같은 줄에 세움.
                 signal(SIGPIPE, SIG_IGN)
-                DispatchQueue.global(qos: .userInitiated).async { try? handle.write(contentsOf: data) }
+                writes.async { try? handle.write(contentsOf: data) }
             }
         } catch {
             queue.sync { ended = true }

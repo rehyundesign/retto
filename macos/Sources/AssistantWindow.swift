@@ -1753,6 +1753,15 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
             case "allow": ClaudeAppNavigator.requestPermission()
             case "app": NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: "/Applications/KakaoTalk.app"), configuration: .init())
             case "seen": checkKakaoNews(seen: true)
+            case "pick":
+                let room = message["room"] as? String ?? ""
+                let panel = NSOpenPanel()
+                panel.allowsMultipleSelection = true
+                panel.canChooseDirectories = false
+                panel.prompt = "고르기"
+                panel.message = "카톡으로 보낼 사진이나 파일을 고르세요. 고른 뒤 보내기를 눌러야 보내져요."
+                panel.beginSheetModal(for: window) { [weak self] in if $0 == .OK { self?.kakao.pick(panel.urls, room: room) } }
+            case "paste": kakao.pick(kakaoPasted(), room: message["room"] as? String ?? "")
             default: kakao.receive(message)
             }
         case "webRect", "webHide", "webClose", "webGo", "webPick", "pr", "prSend", "notes", "notesSend", "cpInfo", "undoFiles", "layout", "planGo":
@@ -3132,6 +3141,22 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         }
     }
 
+    /// 카톡 입력칸에 붙여넣은 파일이나 그림. 화면 캡처처럼 파일이 아닌 그림은 임시 파일로 만들어 보냄.
+    private func kakaoPasted() -> [URL] {
+        let board = NSPasteboard.general
+        if let urls = board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty { return urls }
+        guard let image = NSImage(pasteboard: board), let tiff = image.tiffRepresentation,
+              let data = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) else { return [] }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("retto-kakao-paste", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        // 하루 지난 것은 지움. 보낸 직후에는 카톡이 아직 올리는 중일 수 있어 남겨 둠.
+        for old in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.creationDateKey])) ?? [] {
+            if let made = try? old.resourceValues(forKeys: [.creationDateKey]).creationDate, Date().timeIntervalSince(made) > 86_400 { try? FileManager.default.removeItem(at: old) }
+        }
+        let url = folder.appendingPathComponent("붙여넣은 그림 \(Int(Date().timeIntervalSince1970 * 1000)).png")
+        return (try? data.write(to: url)) == nil ? [] : [url]
+    }
+
     /// 카톡 탭. 미리보기와 자체 시험에서는 가짜 카톡을 씀.
     private lazy var kakao = KakaoDesk(source: kakaoSource) { [weak self] in self?.callPage("kakaoInfo", $0) }
     /// 새 카톡 수. 검사와 미리보기는 진짜 카톡을 보지 않음.
@@ -4335,6 +4360,38 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         queue.indices.filter { queue[$0].conversationId == conversationId }
     }
 
+    /// 답하는 중인 Claude 에 말을 바로 보냄. 기록에도 바로 남겨 대화에 보임. 못 보내면 false.
+    private func inject(_ text: String, items: [PendingAttachment], conversation: AssistantConversation, run: AssistantActiveRun) -> Bool {
+        guard conversation.engine == .claude, !run.stoppedByUser, run.runner.isRunning else { return false }
+        var attachments: [String] = []
+        for (index, item) in items.enumerated() {
+            if let file = item.file, let copy = store.storeAttachment(file, conversation: conversation) {
+                attachments.append(copy.path)
+            } else if let data = item.imageData, let copy = store.storePastedImage(data, conversation: conversation, index: index) {
+                attachments.append(copy.path)
+            }
+        }
+        let message = text.isEmpty ? "첨부한 파일을 봐 줘." : text
+        guard run.runner.say(assistantPrompt(message, attachments: attachments)) else {
+            // 다른 길(멈추고 보내기)이 다시 복사하므로 여기서 만든 사본은 지움.
+            attachments.forEach { try? FileManager.default.removeItem(atPath: $0) }
+            return false
+        }
+        // 써지던 조각은 그대로 둠. claude 가 그 말을 다 쓰면 온전한 글로 다시 오므로 여기서 남기면 두 번 남음.
+        store.append(AssistantEntry(at: Date().timeIntervalSince1970, role: .user, text: message, engine: conversation.engine,
+                                    attachments: attachments.isEmpty ? nil : attachments), to: conversation)
+        if items.count > attachments.count {
+            store.append(AssistantEntry(at: Date().timeIntervalSince1970, role: .notice,
+                                        text: "첨부 \(items.count - attachments.count)개를 복사하지 못해 빼고 보냈어요.", engine: conversation.engine),
+                         to: conversation)
+        }
+        if AssistantPrefs.on("scrollOnSend") { callPage("bottom", true) }
+        if self.current?.id == conversation.id { pushChat(); pushLive() }
+        pushSide(conversation.id)
+        updateChrome()
+        return true
+    }
+
     /// 지금 보낼 말을 맨 앞에 넣음. 멈추는 중에 또 누르면 앞서 넣은 말 뒤에 이어 붙여 한 번에 보냄.
     private func addNow(_ item: QueuedSend) {
         if let slot = queue.firstIndex(where: { $0.now && $0.conversationId == item.conversationId }) {
@@ -4410,6 +4467,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
 
     private func queueNow(_ order: Int) {
         guard let current, var item = takeQueued(order) else { return }
+        if let run = runs[current.id], inject(item.text, items: item.items, conversation: current, run: run) { updateChrome(); return }
         // 앞 답을 멈추고 보낼 때는 대기 판 대신 대화에 바로 보임.
         item.now = runs[current.id] != nil
         if item.now { addNow(item) } else { queue.insert(item, at: 0) }
@@ -5103,6 +5161,12 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         guard let current, let run = runs[current.id] else { send(); return }
         let text = input.string.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty || !pending.isEmpty else { return }
+        // Claude 는 답을 멈추지 않고 지금 답에 말을 끼워 넣음(Orca 와 같음).
+        if inject(text, items: pending, conversation: current, run: run) {
+            clearComposer()
+            return
+        }
+        // 끼워 넣지 못하면(Codex, 읽기만, 답이 끝나 가는 중) 지금 답을 멈추고 바로 보냄.
         addNow(QueuedSend(conversationId: current.id, text: text, items: pending, now: true))
         held.remove(current.id)
         clearComposer()
@@ -6260,6 +6324,8 @@ extension AssistantWindow {
         # 진짜 claude 처럼 멈춤 신호를 받으면 실패 결과를 내고 끝남.
         trap 'echo "{\\"type\\":\\"result\\",\\"subtype\\":\\"error_during_execution\\",\\"is_error\\":true,\\"session_id\\":\\"$id\\"}"; exit 0' INT
         [ -e '\(store.root.path)/slow' ] && { sleep 20 & wait; }
+        # 답하는 중에 끼워 넣은 말을 한 줄 더 읽어 적음.
+        [ -e '\(store.root.path)/listen' ] && { read -r extra; printf '%s\n' "$extra" >> '\(seen.path)'; }
         [ -e '\(store.root.path)/broken' ] && { echo '{"type":"result","subtype":"error","is_error":true,"result":"No conversation found"}'; exit 1; }
         echo '{"type":"system","subtype":"init","session_id":"'$id'","model":"claude-opus-5-6"}'
         echo '{"type":"assistant","message":{"content":[{"type":"text","text":"답 '$id'"}]},"session_id":"'$id'"}'
@@ -6511,12 +6577,32 @@ extension AssistantWindow {
         let quick = finish()
         check("추천 말을 보내도 쓰던 글", quick.contains("추천 말") && input.string == "쓰던 글")
         input.string = ""
-        // 답하는 중 ⌘엔터: 지금 답을 멈추고 입력칸 말을 바로 보냄.
+        // 답하는 중 ⌘엔터(Claude): 답을 멈추지 않고 지금 답에 말을 끼워 넣음. 기록과 대화에 바로 보임.
+        let listen = store.root.appendingPathComponent("listen")
+        FileManager.default.createFile(atPath: listen.path, contents: Data())
+        select(first); wait(0.4)
+        startTurn(conversationId: first.id, text: "듣는 질문", items: []); wait(1)
+        window.makeFirstResponder(input)
+        input.string = "끼운 질문"; inputChanged()
+        if let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: window.windowNumber,
+                                        context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36) {
+            input.keyDown(with: event)
+        }
+        let injectedNow = input.string.isEmpty && queue.isEmpty && queuePanel.isHidden && runs[first.id]?.stoppedByUser == false
+            && store.entries(first).last.map { $0.role == .user && $0.text == "끼운 질문" } == true
+            && js("[...document.querySelectorAll('.msg.me .bub')].pop().textContent") == "끼운 질문"
+        try? FileManager.default.removeItem(at: listen)
+        let heard = finish()
+        check("답하는 중 ⌘엔터는 멈추지 않고 끼워 넣음", injectedNow && heard.contains("끼운 질문")
+            && !store.entries(first).suffix(4).contains { $0.role == .error })
+
+        // 끼워 넣지 못할 때(입력이 닫힘): 지금 답을 멈추고 입력칸 말을 바로 보냄.
         let slow = store.root.appendingPathComponent("slow")
         FileManager.default.createFile(atPath: slow.path, contents: Data())
         select(first); wait(0.4)
         startTurn(conversationId: first.id, text: "느린 질문", items: []); wait(1.5)
         window.makeFirstResponder(input)
+        runs[first.id]?.runner.closeInput()
         input.string = "지금 질문"; inputChanged()
         try? FileManager.default.removeItem(at: slow)
         if let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: window.windowNumber,
@@ -6839,10 +6925,72 @@ extension AssistantWindow {
         see("카톡 방 얼굴", "[...document.querySelectorAll('.kkp')].filter(x=>x.textContent||getComputedStyle(x).backgroundImage.startsWith('url')).length", "4")
         _ = js("(document.querySelector('[data-kkr]').click(),1)")
         see("카톡 방 열기", "document.querySelectorAll('.kkb').length+','+document.querySelectorAll('.kkw').length", "5,3")
-        see("카톡 보내기 단추는 빈 글이면 꺼짐", "document.querySelector('#kkf button').disabled", "true")
+        see("카톡 보내기 단추는 빈 글이면 꺼짐", "document.querySelector('#kkf [type=submit]').disabled", "true")
         _ = js("(()=>{const t=document.getElementById('kkt');t.value='<b>안녕</b>\\n둘째 줄';t.oninput();document.getElementById('kkf').requestSubmit();return 1})()")
         see("카톡 보낸 글", "(()=>{const l=document.querySelectorAll('.kkb.me p');return l[l.length-1].textContent})()", "<b>안녕</b>\n둘째 줄")
         see("카톡 보낸 뒤 입력칸 비움", "document.getElementById('kkt').value+'.'", ".")
+        // 안 보이는 시험 창에서는 맥이 화면 타이머를 늦춰서, 새로 읽기를 직접 부름.
+        func ticks(_ seconds: TimeInterval, until done: () -> Bool) {
+            let end = Date().addingTimeInterval(seconds)
+            while !done(), Date() < end { _ = js("(R.kkTick(),1)"); wait(0.4, until: done) }
+        }
+        // 사진, 파일: 고른 것을 빼고, 파일 다음에 글이 이어서 나가고, 받은 것을 보여 줌.
+        let fake = kakaoSource as? KakaoFake
+        let photo = store.root.appendingPathComponent("시험 사진.png"), paper = store.root.appendingPathComponent("시험 문서.txt")
+        try? NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 8, pixelsHigh: 8, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)?.representation(using: .png, properties: [:])?.write(to: photo)
+        try? Data("글".utf8).write(to: paper)
+        let roomKey = "r:주말 등산 모임\n5"
+        kakao.pick([photo, paper, store.root], room: roomKey)
+        see("카톡 보낼 파일", "document.querySelectorAll('.kkc span').length+','+document.querySelector('#kkf [type=submit]').textContent", "2,2개 보내기")
+        see("카톡 폴더는 뺌", "document.querySelector('.kkn span').textContent.includes('폴더')", "true")
+        _ = js("(document.querySelectorAll('[data-kkx]')[1].click(),1)")
+        see("카톡 파일 빼기", "document.querySelectorAll('.kkc span').length", "1")
+        _ = js("(()=>{const t=document.getElementById('kkt');t.value='사진 다음 글';t.oninput();document.getElementById('kkf').requestSubmit();return 1})()")
+        see("카톡 파일 뒤에 글", "[...document.querySelectorAll('.kkb.me')].slice(-2).map(x=>x.querySelector('.kkg')?'사진':x.querySelector('p').textContent).join()", "사진,사진 다음 글")
+        check("카톡 보낸 파일", fake?.sentFiles == ["시험 사진.png"])
+        see("카톡 보낸 뒤 고른 파일 비움", "document.querySelectorAll('.kkc').length+document.getElementById('kkt').value", "0")
+        // 카톡에 넘어간 뒤 실패하면 다시 눌러도 두 번 안 가게 목록에서 빠지고, 그사이 고른 것은 남음.
+        kakao.pick([photo], room: roomKey)
+        fake?.problem = .upload
+        _ = js("(document.getElementById('kkf').requestSubmit(),1)")
+        kakao.pick([paper], room: roomKey)
+        see("카톡 올리기 실패 뒤 목록", "[...document.querySelectorAll('.kkc b')].map(x=>x.textContent).join()+!!document.querySelector('.kkn')", "시험 문서.txttrue")
+        fake?.problem = nil
+        kakao.pick([photo], room: "r:다른 방\n0"); wait(0.2)
+        see("카톡 다른 방에 고른 파일은 안 섞임", "document.querySelectorAll('.kkc span').length", "1")
+        _ = js("(document.querySelector('[data-kkx]').click(),1)")
+        ticks(12) { js("!!document.querySelector('.kkb:not(.me) [data-kkm=save]')") == "true" }
+        let inbox = store.root.appendingPathComponent("inbox")
+        try? FileManager.default.createDirectory(at: inbox, withIntermediateDirectories: true)
+        kakao.downloads = inbox
+        _ = js("(document.querySelector('.kkb:not(.me) [data-kkm=save]').click(),1)")
+        see("카톡 받는 중", "document.querySelector('.kkb:not(.me) [data-kkm=save]').textContent", "받는 중")
+        wait(2, until: { fake?.saved.isEmpty == false })
+        try? FileManager.default.copyItem(at: photo, to: inbox.appendingPathComponent("KakaoTalk_Photo_2026.png"))
+        see("카톡 받은 사진", "document.querySelector('.kkb:not(.me) .kkg img').src.startsWith('data:image/jpeg')", "true")
+        _ = js("(document.querySelector('.kkh [data-kk=app]').click(),1)")
+        wait(2, until: { fake?.shown == true })
+        check("카톡에서 열기", fake?.shown == true)
+        // 카톡에서 연 뒤에도, 한 번 끊긴 뒤에도 새 글이 저절로 보임.
+        fake?.log.append(KakaoMessage(kind: .text, who: "바다", text: "열어 둔 채 온 글", time: "오후 2:30"))
+        ticks(3) { js("document.querySelector('.kkm').textContent.includes('열어 둔 채 온 글')") == "true" }
+        see("카톡 연 뒤 새 글", "document.querySelector('.kkm').textContent.includes('열어 둔 채 온 글')", "true")
+        fake?.problem = .room
+        ticks(1.5) { false }
+        fake?.log.append(KakaoMessage(kind: .text, who: "바다", text: "끊긴 뒤 온 글", time: "오후 2:31"))
+        fake?.problem = nil
+        ticks(15) { js("document.querySelector('.kkm').textContent.includes('끊긴 뒤 온 글')") == "true" }
+        see("카톡 끊긴 뒤 새 글", "document.querySelector('.kkm').textContent.includes('끊긴 뒤 온 글')+','+!!document.querySelector('.kkn')", "true,false")
+        _ = js("(document.querySelector('[data-kk=back]').click(),1)")
+        see("카톡 넘긴 뒤 목록", "document.querySelectorAll('[data-kkr]').length", "4")
+        _ = js("(document.querySelector('[data-kkr]').click(),1)")
+        _ = js("(document.querySelector('[data-kk=back]').click(),1)")
+        see("카톡 목록 다시", "document.querySelectorAll('[data-kkr]').length", "4")
+        fake?.list[0].preview = "목록에 온 새 글"
+        ticks(10) { js("document.querySelector('.kkl').textContent.includes('목록에 온 새 글')") == "true" }
+        see("카톡 목록이 저절로 바뀜", "document.querySelector('.kkl').textContent.includes('목록에 온 새 글')", "true")
+        _ = js("(document.querySelector('[data-kkr]').click(),1)")
+        see("카톡 다시 열면 받은 사진이 남음", "!!document.querySelector('.kkb:not(.me) .kkg img')", "true")
         (kakaoSource as? KakaoFake)?.problem = .draft
         _ = js("(()=>{const t=document.getElementById('kkt');t.value='남을 글';t.oninput();document.getElementById('kkf').requestSubmit();return 1})()")
         see("카톡 못 보내면 알림", "!!document.querySelector('.kkn')", "true")
@@ -6856,11 +7004,43 @@ extension AssistantWindow {
         kakao.leave()
         wait(1, until: { (kakaoSource as? KakaoFake)?.opened == nil })
         check("카톡 방 닫힘", (kakaoSource as? KakaoFake)?.opened == nil)
-        wait(8, until: { (kakaoSource as? KakaoFake)?.opened != nil })
+        ticks(12) { (kakaoSource as? KakaoFake)?.opened != nil }
         see("카톡 방이 닫히면 다시 엶", "document.querySelectorAll('.kkb').length>5&&!document.querySelector('.kkn')", "true")
         check("카톡 가짜 방이 다시 열림", (kakaoSource as? KakaoFake)?.opened == "주말 등산 모임")
         _ = js("(document.querySelector('[data-kk=back]').click(),1)")
         see("카톡 목록으로", "document.querySelectorAll('[data-kkr]').length", "4")
+        // 목록 방향키: 찾기 칸에서 내려가고 올라오며, 목록이 바뀌어도 고르던 방을 따라감.
+        func press(_ key: String) { _ = js("(document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'\(key)',bubbles:true,cancelable:true})),1)") }
+        let picked = "document.activeElement.dataset.kkr||document.activeElement.id"
+        _ = js("(document.getElementById('kkq').focus(),1)"); press("ArrowDown")
+        see("카톡 방향키 아래", picked, "1")
+        (kakaoSource as? KakaoFake)?.list.swapAt(0, 1)
+        wait(10, until: { js("document.querySelector('[data-kkr] b').textContent.startsWith('엄마')") == "true" })
+        see("카톡 목록이 바뀌어도 고르던 방", picked, "0")
+        press("ArrowUp")
+        see("카톡 방향키 위", picked, "kkq")
+        _ = js("(document.getElementById('kkq').value='없는 방',1)"); press("Enter")
+        see("카톡 찾는 중 Enter 는 방을 안 엶", "!!document.getElementById('kkq')", "true")
+        _ = js("(document.getElementById('kkq').value='',1)"); press("Enter")
+        see("카톡 Enter 로 맨 위 방", "(document.querySelector('.kkh b')||{textContent:''}).textContent.trim()", "엄마")
+        _ = js("(document.querySelector('[data-kk=back]').click(),1)")
+        see("카톡 다시 목록", "document.querySelectorAll('[data-kkr]').length", "4")
+        // 이름이 같은 방 둘: 목록이 바뀌어도 다른 사람 방으로 옮겨가지 않고, 고르던 방이 빠지면 Enter 를 눌러도 안 열림.
+        let kakaoList = (kakaoSource as? KakaoFake)?.list ?? []
+        func twin(_ text: String) -> KakaoRoom { KakaoRoom(name: "김민수", people: 0, time: "어제", preview: text, unread: 0) }
+        func rooms(_ list: [KakaoRoom]) {
+            (kakaoSource as? KakaoFake)?.list = list
+            wait(14, until: { js("[...document.querySelectorAll('[data-kkr] span')].map(x=>x.textContent).join()") == list.map(\.preview).joined(separator: ",") })
+        }
+        rooms([twin("첫째"), kakaoList[1], twin("둘째")])
+        _ = js("(document.querySelectorAll('[data-kkr]')[2].focus(),1)")
+        rooms([kakaoList[0], twin("첫째"), kakaoList[1], twin("둘째")])
+        see("카톡 이름이 같은 방을 구분함", picked, "3")
+        rooms([kakaoList[0], twin("첫째"), kakaoList[1]])
+        see("카톡 고르던 방이 빠지면 안 고름", picked, "kkl")
+        press("Enter")
+        see("카톡 빠진 뒤 Enter 는 방을 안 엶", "!!document.getElementById('kkq')", "true")
+        rooms(kakaoList)
 
         // 예약 실행: 지금 대화에 넣고, 때가 되면 보냄.
         callPage("openSide", "retto:sched")
@@ -6975,7 +7155,7 @@ extension AssistantWindow {
         _ = js("(document.querySelector('#rail [data-tool=kakao]').click(),1)"); wait(0.2)
         kakaoIcon = 685; checkKakaoNews()
         see("닫은 뒤 새로 온 것", badge, "false 1")
-        check("카톡 단추가 맨 아래", js("document.querySelector('#rail').lastElementChild.dataset.tool") == "kakao")
+        see("카톡 단추가 터미널 바로 아래", "(()=>{const t=document.querySelector('#rail [data-tool=term]').getBoundingClientRect(),k=document.querySelector('#rail [data-tool=kakao]').getBoundingClientRect();return k.top>=t.bottom&&k.top-t.bottom<12})()", "true")
         callPage("tool", "find"); callPage("tool", "term"); wait(0.2)
         callPage("openSide", page); wait(0.3)
         check("다른 탭은 원래 폭", abs((Double(js("document.getElementById('pane').getBoundingClientRect().width")) ?? -9) - wide) < 1.5)
@@ -7155,6 +7335,30 @@ extension AssistantWindow {
             check("⌘W 는 대화 탭만", js(chats) == "1" && window.isVisible && current?.id == first)
             press("T", [.command, .shift], code: 17)
             check("⌘⇧T 대화 다시 열기", js(chats) == "2" && current?.id == second)
+            // 왼쪽 목록이 펼쳐져 있어도, 보고 있지 않던 탭이어도 두 번 누르면 그 탭 자리에서 이름을 고침.
+            if let first, let was = conversation(first)?.title {
+                let hit = "(document.querySelector('[data-ctab=\"\(first)\"]').click(),1)", field = "document.querySelector('#ctabs input')"
+                _ = js(hit); wait(0.7)
+                check("탭 한 번은 옮기기만", current?.id == first && js("!!\(field)") == "false")
+                if let second, let back = conversation(second) { select(back); wait(0.6) }
+                _ = js(hit); wait(0.15); _ = js(hit); wait(0.5)
+                check("탭 두 번 누르면 그 자리에 이름 칸", js("!!\(field)&&!document.querySelector('#list .nmin')&&document.activeElement===\(field)") == "true" && js("\(field).value") == was)
+                func enter(_ key: String, _ text: String) { _ = js("(()=>{const x=\(field);x.value='\(text)';x.dispatchEvent(new KeyboardEvent('keydown',{key:'\(key)',bubbles:true,cancelable:true}));return 1})()"); wait(0.4) }
+                enter("Escape", "버릴 이름")
+                check("Esc 는 이름 그대로", conversation(first)?.title == was && js("!!\(field)") == "false")
+                _ = js(hit); _ = js(hit); wait(0.2); enter("Enter", "새 탭 이름")
+                check("탭에서 이름 바꿈", conversation(first)?.title == "새 탭 이름" && js("document.querySelector('.ctab.on .ctn').textContent") == "새 탭 이름")
+                // 늦게 온 커서 옮기기에도 이름 칸이 남고, 고치다 다른 탭을 누르면 저장하고 옮겨감.
+                _ = js(hit); _ = js(hit); window.makeFirstResponder(input); wait(0.3)
+                check("커서를 뺏겨도 이름 칸이 남음", js("!!\(field)&&document.activeElement===\(field)") == "true")
+                wait(0.6)
+                if let second {
+                    _ = js("(()=>{\(field).value='저장할 이름';const t=document.querySelector('[data-ctab=\"\(second)\"]');t.dispatchEvent(new MouseEvent('mousedown',{bubbles:true,cancelable:true}));t.click();return 1})()"); wait(0.6)
+                    check("고치다 다른 탭을 누르면 저장하고 옮김", conversation(first)?.title == "저장할 이름" && current?.id == second)
+                }
+                applyRename(first, was)
+                if let second, let back = conversation(second) { select(back); wait(0.4) }
+            }
         }
 
         if js("!!document.getElementById('ctabs')") == "true" {

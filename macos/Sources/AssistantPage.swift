@@ -693,6 +693,7 @@ a.flink{color:inherit;text-decoration:underline;text-decoration-color:#B9A27C;te
 \#(assistantWorkbenchCSS)
 \#(assistantExtrasCSS)
 \#(kakaoCSS)
+\#(kakaoLookCSS)
 </style>
 <style>
 \#(assistantTasksStyle())
@@ -809,11 +810,13 @@ $('list').addEventListener('dragend',()=>{dragId=null;document.querySelectorAll(
 document.querySelector('.sign').onclick=()=>post('scope');document.querySelector('.sign').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();post('scope')}};
 $('help').onclick=()=>post('cmd',{c:'keys'});$('use').onclick=()=>{const r=$('use').getBoundingClientRect();post('cmd',{c:'usage',r:[r.left,r.top]})};
 // 목록 자리에서 이름 바꾸기. 바꾸는 중에는 목록을 다시 그리지 않음.
-function rename(id){const b=document.querySelector(`.rowb[data-id="${CSS.escape(id)}"]`);const shut=win.classList.contains('shut');
- const host=!shut&&b?b.querySelector('.nm'):id===(C&&C.id)?document.querySelector('.ctab.on'):null;if(!host){post('select',{id});return}
+function rename(id,tab){const b=document.querySelector(`.rowb[data-id="${CSS.escape(id)}"]`);const shut=win.classList.contains('shut');
+ const host=tab||(!shut&&b)?tab||b.querySelector('.nm'):id===(C&&C.id)?document.querySelector('.ctab.on'):null;if(!host){post('select',{id});return}
  const old=(S.items.find(c=>c.id===id)||{}).t||host.textContent;renaming=id;renameTitle=host.classList.contains('ctab');const x=document.createElement('input');x.className='nmin';x.value=old;x.setAttribute('aria-label','새 이름');host.textContent='';host.append(x);x.focus();x.select();
  const done=save=>{if(renaming!==id)return;renaming=null;renameTitle=false;const v=x.value.trim();if(save&&v&&v!==old)post('rename',{id,t:v});else{host.textContent=old}if(listLater){listLater=false;drawList()}if(host.classList.contains('ctab')){$('ctabs').innerHTML='';drawTabs()}};
- x.onkeydown=e=>{if(e.isComposing||e.keyCode===229)return;if(e.key==='Enter'){e.preventDefault();done(true)}else if(e.key==='Escape'){e.preventDefault();e.stopPropagation();done(false)}};x.onblur=()=>done(true)}
+ x.onkeydown=e=>{if(e.isComposing||e.keyCode===229)return;if(e.key==='Enter'){e.preventDefault();done(true)}else if(e.key==='Escape'){e.preventDefault();e.stopPropagation();done(false)}};
+ // 탭에서 막 연 이름 칸은, 늦게 열린 대화가 커서를 글칸으로 가져가도 닫지 않고 되찾음.
+ const born=performance.now();x.onblur=e=>{if(tab&&e.isTrusted&&performance.now()-born<700&&x.isConnected){setTimeout(()=>{if(renaming===id){post('focusPage');x.focus()}});return}done(true)}}
 // 목록 폭 끌어서 조절
 $('sgrip').onpointerdown=e=>{e.preventDefault();const g=$('sgrip');g.setPointerCapture(e.pointerId);const side=document.querySelector('.side');side.style.transition='none';
  g.onpointermove=v=>{const w=Math.max(200,Math.min(400,v.clientX));win.style.setProperty('--sw',w+'px');post('side',{w})};
@@ -884,7 +887,7 @@ function line(text,k,old){const d=document.createElement('div');d.className='lin
 function seenRows(rows){const E=[];rows.forEach((e,n)=>{e.n=n;if(e.rw&&e.to!=null){while(E.length&&E[E.length-1].n>=e.to)E.pop();while(E.length&&E[E.length-1].rw)E.pop()}else if(e.rw){const k=E.map(x=>x.r).lastIndexOf('me');if(k>=0)E.length=k;while(E.length&&E[E.length-1].rw)E.pop()}E.push(e)});return E}
 function chat(d){
  LINKS=d.links||{};
- if(renaming&&renameTitle&&(!C||C.id!==d.id)){renaming=null;renameTitle=false;if(listLater){listLater=false;setTimeout(drawList)}}
+ if(renaming&&renameTitle&&d.id!==renaming&&(!C||C.id!==d.id)){renaming=null;renameTitle=false;if(listLater){listLater=false;setTimeout(drawList)}}
  const same=C&&C.id===d.id;
  if(!same){openG=new Set();shutG=new Set();openT=new Set();follow=true;shown=0;hadLive=false}
  const switched=!C||C.id!==d.id;C=d;loadNotes(d);$('ttl').textContent=d.title;if(!d.home&&!TABS.includes(d.id))TABS.push(d.id);drawTabs();if(switched){SIDE={};sideTold='';NEDIT=null;staleFiles();setTimeout(()=>{drawPane();if(!GIT[pk()]||!GIT[pk()].repos)post('git')})}
@@ -1124,6 +1127,7 @@ function drawPane(){const q=paneOf(),k=q.on,p=$('pmain');if(FB.scope==='pane'){F
 \#(assistantWorkbenchJS)
 \#(assistantExtrasJS)
 \#(kakaoJS)
+\#(kakaoLookJS)
 bindSplit();
 /* 도구 탭. 상태는 대화마다(pk) 따로. 앱은 같은 열쇠(k)로 답함 */
 const TERM={},GIT={},FIND={};let FILEL={k:null,items:[],at:0};
@@ -1305,10 +1309,15 @@ function closeChat(id){const vis=tabIds(),i=vis.indexOf(id);if(TABS.indexOf(id)<
   if(C&&C.id===id){const next=vis[i+1]||vis[i-1];next?post('select',{id:next,all:true}):newHere()}else drawTabs()}
 /* 탭 줄 +: 지금 작업 폴더(브랜치)에서 새 대화. 작업 폴더가 없으면 그냥 새 대화 */
 function newHere(){const ws=TABG.startsWith('w:')?TABG.slice(2):'';ws?post('cmd',{c:'newIn',ws}):post('cmd',{c:'new'})}
-$('ctabs').addEventListener('click',e=>{const x=e.target.closest('[data-ctx]');if(x){closeChat(x.dataset.ctx);return}
- const t=e.target.closest('[data-ctab]');if(t){t.dataset.ctab?post('select',{id:t.dataset.ctab,all:true}):0}});
+/* 탭을 두 번 누르면 그 탭 자리에서 이름을 고침. 첫 번째 누름에 탭이 다시 그려질 수 있어 dblclick 대신 같은 탭을 연달아 눌렀는지 봄 */
+let TABHIT={id:'',at:0};
+// 이름을 고치다 다른 탭이나 닫기를 누르면, 이름을 저장한 뒤 누른 일을 함. 누르는 순간 탭 줄이 다시 그려져 클릭이 사라지지 않게 커서를 붙잡아 둠.
+$('ctabs').addEventListener('mousedown',e=>{if(renaming&&!e.target.closest('.nmin'))e.preventDefault()});
+$('ctabs').addEventListener('click',e=>{if(e.target.closest('.nmin'))return;const nm=renaming&&document.querySelector('.nmin');if(nm)nm.dispatchEvent(new Event('blur'));
+ const x=e.target.closest('[data-ctx]');if(x){closeChat(x.dataset.ctx);return}
+ const t=e.target.closest('[data-ctab]'),id=t?t.dataset.ctab:'',twice=id&&TABHIT.id===id&&e.timeStamp-TABHIT.at<500;TABHIT=twice?{id:'',at:0}:{id,at:e.timeStamp};
+ if(twice)rename(id,t.closest('.ctab'));else if(id)post('select',{id,all:true})});
 $('ctabs').addEventListener('auxclick',e=>{if(e.button!==1)return;const t=e.target.closest('[data-ctab]');if(t&&t.dataset.ctab){const x=t.parentElement.querySelector('[data-ctx]');if(x)x.click()}});
-$('ctabs').addEventListener('dblclick',e=>{const t=e.target.closest('.ctab.on [data-ctab]');if(t&&C&&!C.home)post('rename')});
 $('ctadd').onclick=newHere;
 // ⌃Tab 은 글칸이 먼저 받아 메뉴까지 안 갈 수 있어 여기서도 처리함.
 document.addEventListener('keydown',e=>{if(e.key==='Tab'&&e.ctrlKey&&!e.metaKey&&!e.altKey){e.preventDefault();e.stopPropagation();key({n:e.shiftKey?'prev':'next',typing:false})}},true);
@@ -1404,7 +1413,7 @@ $('pane').addEventListener('click',e=>{const t=e.target,so=t.closest('[data-so]'
  if(t.closest('.tb'))return;const tl=t.closest('.tl.can');if(tl){const i=tl.dataset.tool;openT.has(i)?openT.delete(i):openT.add(i);drawSide(id)}});
 /* 자체 검사용: 지금 대화의 터미널 */
 const term=()=>(SH[pk()]||{}).term;
-window.R={kakaoInfo,replaced,hunkInfo,histInfo,histDiff,portsInfo,problemsInfo,schedInfo,webInfo,picked,notesSent,prInfo,cpInfo,filesRestored,where:()=>{const q=paneOf();return{tabs:q.tabs,on:q.on,side:q.side,low:q.low,notes:notesOf().length,shown:['pmain','pside','plow'].filter(i=>!$(i).hidden)}},key,term,sideChat,sideLive,sideGone,list,chat,settings,prefs,findBar,toolRekey,toolStale:id=>{if(pk()!==id)return;const q=paneOf();gitOf(id).pr=true;if(q.side==='retto:git'&&!$('pane').hidden)post('git');else{const g=GIT[id];if(g)g.repos=null;post('git')}},tool,termReady,termRefused,termOut,termEnd,termGone,termBusy,termInfo,gitInfo,gitDone,found,fileList,openAt,ask:d=>{askDlg(d.title,d.text,d.btns,false,d.hole||[],d.form).then(r=>post('answer',d.form?{id:d.id,n:r.n,v:r.v}:{id:d.id,n:r}))},paneFile,openSide,editPane:extra=>{const k=paneOf().on;if(!k||!canEdit(k))return 'no';pview='edit';if(extra)BUF[k]=(FILES[k].text||'')+extra;tellDirty();drawPane();return 'ok'},saveResult,fileChanged,saveAll:()=>{let blocked=false;Object.keys(BUF).filter(dirty).forEach(k=>{if(!save(k,false))blocked=true});if(blocked)post('saveBlocked')},dropUnsaved:()=>{Object.keys(BUF).forEach(k=>delete BUF[k]);CLASH.clear()},find:()=>pal(true),pal,palres:d=>{if($('pal').hidden||d.q!==$('palq').value)return;palRes=d;palAt=0;drawPal()},rename,nth,step,need,nums:b=>win.classList.toggle('num',!!b),side:w=>win.style.setProperty('--sw',w+'px'),bottom:()=>{follow=true;end()},live,time:t=>{win.dataset.t=t},shut:b=>{win.classList.toggle('shut',!!b);if(someOpen(paneOf()))setTimeout(layoutPane,480);drawList('drop')},dock:h=>document.documentElement.style.setProperty('--dock',h+'px')};
+window.R={kakaoInfo,kkTick,replaced,hunkInfo,histInfo,histDiff,portsInfo,problemsInfo,schedInfo,webInfo,picked,notesSent,prInfo,cpInfo,filesRestored,where:()=>{const q=paneOf();return{tabs:q.tabs,on:q.on,side:q.side,low:q.low,notes:notesOf().length,shown:['pmain','pside','plow'].filter(i=>!$(i).hidden)}},key,term,sideChat,sideLive,sideGone,list,chat,settings,prefs,findBar,toolRekey,toolStale:id=>{if(pk()!==id)return;const q=paneOf();gitOf(id).pr=true;if(q.side==='retto:git'&&!$('pane').hidden)post('git');else{const g=GIT[id];if(g)g.repos=null;post('git')}},tool,termReady,termRefused,termOut,termEnd,termGone,termBusy,termInfo,gitInfo,gitDone,found,fileList,openAt,ask:d=>{askDlg(d.title,d.text,d.btns,false,d.hole||[],d.form).then(r=>post('answer',d.form?{id:d.id,n:r.n,v:r.v}:{id:d.id,n:r}))},paneFile,openSide,editPane:extra=>{const k=paneOf().on;if(!k||!canEdit(k))return 'no';pview='edit';if(extra)BUF[k]=(FILES[k].text||'')+extra;tellDirty();drawPane();return 'ok'},saveResult,fileChanged,saveAll:()=>{let blocked=false;Object.keys(BUF).filter(dirty).forEach(k=>{if(!save(k,false))blocked=true});if(blocked)post('saveBlocked')},dropUnsaved:()=>{Object.keys(BUF).forEach(k=>delete BUF[k]);CLASH.clear()},find:()=>pal(true),pal,palres:d=>{if($('pal').hidden||d.q!==$('palq').value)return;palRes=d;palAt=0;drawPal()},rename,nth,step,need,nums:b=>win.classList.toggle('num',!!b),side:w=>win.style.setProperty('--sw',w+'px'),bottom:()=>{follow=true;end()},live,time:t=>{win.dataset.t=t},shut:b=>{win.classList.toggle('shut',!!b);if(someOpen(paneOf()))setTimeout(layoutPane,480);drawList('drop')},dock:h=>document.documentElement.style.setProperty('--dock',h+'px')};
 \#(assistantTasksScript())
 post('ready');
 })();
