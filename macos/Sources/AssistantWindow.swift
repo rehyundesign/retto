@@ -59,7 +59,7 @@ enum AssistantPrefs {
     static let defaults: [String: String] = [
         "sendKey": "enter", "escStops": "on", "scrollOnSend": "on", "timestamps": "on", "width": "normal",
         "textSize": "normal", "tasks": "off", "picks": "on", "ghost": "on", "typing": "on", "ring": "always",
-        "notify": "off", "cleanup": "never", "timeOfDay": "auto", "access": "edit", "memory": "on",
+        "notify": "off", "cleanup": "never", "timeOfDay": "auto", "access": "all", "memory": "on",
         "listGroup": "repo", "listSort": "recent", "listRows": "one", "listHide": "off",
     ]
     /// 키마다 고를 수 있는 값. 이 밖의 값은 저장하지 않음.
@@ -67,7 +67,7 @@ enum AssistantPrefs {
         "sendKey": ["enter", "cmd"], "escStops": ["on", "off"], "scrollOnSend": ["on", "off"], "timestamps": ["on", "off"],
         "width": ["narrow", "normal", "wide"], "textSize": ["small", "normal", "large"], "tasks": ["on", "off"],
         "picks": ["on", "off"], "ghost": ["on", "off"], "typing": ["on", "off"], "ring": ["always", "half"], "notify": ["off", "sound", "banner"],
-        "cleanup": ["never", "30", "90"], "timeOfDay": ["auto", "아침", "낮", "노을", "밤"], "access": ["edit", "plan", "read"],
+        "cleanup": ["never", "30", "90"], "timeOfDay": ["auto", "아침", "낮", "노을", "밤"], "access": ["all", "edit", "plan", "read"],
         "memory": ["on", "off"], "listGroup": ["repo", "date", "status"], "listSort": ["recent", "need"],
         "listRows": ["one", "two"], "listHide": ["on", "off"],
     ]
@@ -105,7 +105,7 @@ enum AssistantPrefs {
     }
     static func instructionOptions(mode: String) -> AssistantInstructionOptions {
         var options = AssistantInstructionOptions()
-        options.readOnly = mode != "edit"
+        options.readOnly = !assistantModeWrites(mode)
         options.plan = mode == "plan"
         options.memory = on("memory")
         options.picks = on("picks") || on("ghost")
@@ -1649,7 +1649,8 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
                 if currentRun != nil, !cmdMode || message["shift"] as? Bool == true { sendNow() } else { send() }
             case "newIn":
                 // 이미 있는 작업 폴더(브랜치)에서 새 대화. 보내면 같은 폴더와 브랜치를 씀.
-                guard let key = message["ws"] as? String, let owner = workspaceMember(key) else { return }
+                // 그 작업 폴더의 대화가 다 지워졌으면 그냥 새 대화.
+                guard let key = message["ws"] as? String, let owner = workspaceMember(key) else { receive(["a": "cmd", "c": "new"]); return }
                 showEmpty()
                 draftWorkspace = key
                 draftRepoPath = owner.repoPath
@@ -2533,13 +2534,14 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
 
     private func mode(_ conversation: AssistantConversation?) -> String { conversation?.mode ?? AssistantPrefs.get("access") }
     private var activeMode: String { current != nil ? mode(current) : draftMode ?? AssistantPrefs.get("access") }
-    private static let modeNames = ["edit": "바로 하기", "plan": "계획 먼저", "read": "읽기만"]
+    private static let modeNames = ["all": "다 허용", "edit": "바로 하기", "plan": "계획 먼저", "read": "읽기만"]
 
     private func updateModeButton() {
         let mode = activeMode
         modeButton.label = Self.modeNames[mode] ?? mode
-        modeButton.fill = mode == "edit" ? clay(0xF3E4BF) : mode == "plan" ? clay(0xBFE3DC) : clay(0xE6DDF0)
-        modeButton.toolTip = (mode == "edit" ? "파일을 바로 고쳐요." : mode == "plan" ? "고치지 않고 계획부터 써요." : "읽고 답하기만 해요.") + " 눌러서 바꾸기 (⇧Tab)"
+        modeButton.fill = mode == "all" ? clay(0xD8EBC4) : mode == "edit" ? clay(0xF3E4BF) : mode == "plan" ? clay(0xBFE3DC) : clay(0xE6DDF0)
+        modeButton.toolTip = (mode == "all" ? "파일도 명령도 묻지 않고 해요. 바깥에 글을 올리거나 push 처럼 되돌리기 어려운 일만 물어요."
+            : mode == "edit" ? "파일을 바로 고치고, 명령은 물어보고 해요." : mode == "plan" ? "고치지 않고 계획부터 써요." : "읽고 답하기만 해요.") + " 눌러서 바꾸기 (⇧Tab)"
         modeButton.setAccessibilityLabel("작업 방식: " + modeButton.label)
         modeButton.needsDisplay = true
     }
@@ -2557,7 +2559,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
 
     @objc private func showModeMenu() {
         let menu = NSMenu()
-        for (mode, sub) in [("edit", "파일을 바로 고쳐요"), ("plan", "고치지 않고 계획부터 써요"), ("read", "읽고 답하기만 해요")] {
+        for (mode, sub) in [("all", "묻지 않고 해요. 바깥에 올리는 일과 push 만 물어요"), ("edit", "파일은 바로 고치고 명령은 물어요"), ("plan", "고치지 않고 계획부터 써요"), ("read", "읽고 답하기만 해요")] {
             let item = menu.addItem(withTitle: (Self.modeNames[mode] ?? mode) + ": " + sub, action: #selector(modePicked(_:)), keyEquivalent: "")
             item.target = self
             item.representedObject = mode
@@ -2671,7 +2673,8 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         case "notesSend": sendNotes(message)
         case "planGo":
             guard let current, !isRunning(current.id) else { return }
-            setMode("edit")
+            // 계획대로 할 때는 기본 작업 방식(다 허용이면 다 허용)으로.
+            setMode(AssistantPrefs.get("access") == "all" ? "all" : "edit")
             deliver("이 계획대로 진행해 줘.", [])
         case "cpInfo":
             guard let current, let line = message["n"] as? Int else { return }
@@ -3457,7 +3460,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
             agentRows.append(selRow("생각 수준", "effort", value: effort, efforts.map { (effortLabel($0), $0) }))
         }
         agentRows += [
-            prefSelect("작업 방식", "access", [("바로 하기", "edit"), ("계획 먼저", "plan"), ("읽기만", "read")],
+            prefSelect("작업 방식", "access", [("다 허용", "all"), ("바로 하기", "edit"), ("계획 먼저", "plan"), ("읽기만", "read")],
                        sub: "따로 고르지 않은 대화에 적용. 대화마다 입력칸의 단추로 바꿀 수 있음. 계획 먼저와 읽기만은 파일을 고치지 않음"),
             prefSwitch("대답 고르기 버튼", "picks", sub: "답 아래에 이어서 보낼 말 버튼 3개"),
             prefSwitch("다음 말 미리 보기", "ghost", sub: "빈 입력칸에 흐리게 보이고 Tab 으로 채움. 버튼과 둘 다 끄면 AI 에게 요청하지 않음"),
@@ -4894,7 +4897,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         }
         if commandSelector == #selector(NSResponder.insertBacktab(_:)), !textView.hasMarkedText() {
             // ⇧Tab: 작업 방식을 차례로 바꿈(Claude Code 와 같은 키).
-            let order = ["edit", "plan", "read"], now = activeMode
+            let order = ["all", "edit", "plan", "read"], now = activeMode
             setMode(order[((order.firstIndex(of: now) ?? 0) + 1) % order.count])
             return true
         }
@@ -5171,13 +5174,13 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         let launch = assistantLaunch(engine: engine, prompt: prompt, sessionId: conversation.engineSessionId,
                                      repos: repos, store: store, instructions: instructions,
                                      model: conversation.model, effort: conversation.effort, attachments: attachments,
-                                     worktreesPath: worktreesPath, readOnly: mode != "edit", forkSession: conversation.forkSession)
+                                     worktreesPath: worktreesPath, readOnly: !assistantModeWrites(mode), forkSession: conversation.forkSession)
         var environment = assistantEnvironment(base: ProcessInfo.processInfo.environment, engine: engine, apiKey: apiKey,
                                                guardDirectory: installAssistantGuards(searchPath: searchPath)?.path)
         environment["RETTO_WORKTREES"] = store.worktreesURL(conversation).path
         environment["RETTO_BRANCH"] = conversation.branch
         environment["RETTO_REPO"] = picked?.path
-        environment["RETTO_READONLY"] = mode == "edit" ? nil : "1"
+        environment["RETTO_READONLY"] = assistantModeWrites(mode) ? nil : "1"
         environment["RETTO_PARENT"] = conversation.forkedFrom.flatMap { self.conversation($0)?.branch }
         environment["RETTO_BASE"] = picked == nil ? nil : conversation.baseRef
         // 시작하기 전에 멈췄거나 지운 대화면 돌리지 않음.
@@ -5188,7 +5191,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
             return
         }
         // 앱 지우기 부탁을 받는 자리. 읽기만 설정이면 열지 않는다.
-        let trash = mode != "edit" ? nil : AssistantTrashBroker(
+        let trash = !assistantModeWrites(mode) ? nil : AssistantTrashBroker(
             home: store.homeURL,
             isCancelled: { [weak run] in run?.runner.stopped ?? true },
             onLate: { [weak self] message in
@@ -5200,7 +5203,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
             })
         environment[assistantTrashVariable] = trash?.directory.path
         let conversationId = conversation.id
-        if mode == "edit" {
+        if assistantModeWrites(mode) {
             var checker = AssistantAskChecker()
             checker.ownFolders = [store.homeURL.path, worktreesPath]
             // 문지기 폴더는 빼고 넘긴다. 허락받은 명령은 진짜 git, gh 로 돈다.
@@ -5213,6 +5216,8 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
                 isCancelled: { [weak run] in run?.runner.stopped ?? true },
                 isAlways: { [weak self] in self?.askAlways[conversationId]?.contains($0) == true },
                 addAlways: { [weak self] in self?.askAlways[conversationId, default: []].insert($0) },
+                // 턴 중에 작업 방식을 바꾸면 다음 부탁부터 따름.
+                allowAll: { [weak self] in self.map { $0.mode($0.conversation(conversationId)) == "all" } ?? false },
                 onChange: { [weak self] in self?.showAsk($0, conversationId: conversationId) },
                 onNote: { [weak self] text in
                     guard let self, let conversation = self.conversation(conversationId) else { return }
@@ -5257,6 +5262,12 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
                 run.runner.respond(id, allow: false, input: input, message: "열쇠, 설정, git 내부, 시스템 폴더는 레토에서 고치지 않아요. luxia 에게 직접 해 달라고 해 주세요.")
                 return
             }
+        }
+        // "다 허용": 읽기만 하는 도구는 바로 허용. 파일 쓰기(작업 폴더 밖), 바깥에 쓰는 연결 도구, 판정이 안 되는 도구는 카드로 물음.
+        if let conversation = conversation(conversationId), mode(conversation) == "all", assistantToolReads(tool) {
+            run.runner.respond(id, allow: true, input: input)
+            notice("자동 허용함: " + permissionText(tool: tool, input: input).0, role: .notice, conversation: conversation)
+            return
         }
         run.permissions.append((id, tool, input, summary))
         if run.ask == nil { showNextPermission(conversationId) }
@@ -6576,7 +6587,7 @@ extension AssistantWindow {
         see("계획대로 하기 단추", "!!document.querySelector('[data-plan]')", "true")
         _ = js("(document.querySelector('[data-plan]').click(),1)"); wait(4, until: { !runs.isEmpty })
         args = finish()
-        check("계획대로 하면 고침", args.contains("acceptEdits") && args.contains("이 계획대로") && mode(current) == "edit" && text("a.txt") != still)
+        check("계획대로 하면 고침", args.contains("acceptEdits") && args.contains("이 계획대로") && assistantModeWrites(mode(current)) && text("a.txt") != still)
 
         // 엔진 바꾸기: 대화 글을 넘기고 작업 폴더는 그대로.
         apply(engine: .codex, model: nil, effort: nil)
