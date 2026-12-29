@@ -540,8 +540,9 @@ final class AssistantCompletionList: NSObject, NSTableViewDataSource, NSTableVie
         ])
     }
 
-    func show(_ skills: [AssistantSkill]) {
-        let keep = selected?.name
+    /// keeping 이 false 면 맨 위 줄을 고름(글자를 더 쳐서 순서가 바뀐 때).
+    func show(_ skills: [AssistantSkill], keeping: Bool = true) {
+        let keep = keeping ? selected?.name : nil
         items = skills
         // 설명 줄이 있으면 두 줄이 들어가는 높이. 파일 이름(@)만이면 한 줄 높이.
         table.rowHeight = skills.contains { !$0.summary.isEmpty } ? az(48) : az(36)
@@ -578,8 +579,17 @@ final class AssistantCompletionList: NSObject, NSTableViewDataSource, NSTableVie
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         let skill = items[row]
         let name = NSTextField(labelWithString: skill.name)
-        name.font = .monospacedSystemFont(ofSize: 11.5, weight: .medium)
-        name.textColor = assistantInk
+        if !skill.hint.isEmpty {
+            let text = NSMutableAttributedString(string: skill.name, attributes: [.font: NSFont.monospacedSystemFont(ofSize: 11.5, weight: .medium), .foregroundColor: assistantInk])
+            text.append(NSAttributedString(string: "  " + skill.hint, attributes: [.font: roundedFont(10.5), .foregroundColor: clay(0x80624D)]))
+            name.attributedStringValue = text
+        }
+        name.lineBreakMode = .byTruncatingTail
+        name.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        if skill.hint.isEmpty {
+            name.font = .monospacedSystemFont(ofSize: 11.5, weight: .medium)
+            name.textColor = assistantInk
+        }
         let summary = NSTextField(labelWithString: skill.summary)
         summary.font = roundedFont(10.5)
         summary.textColor = clay(0x80624D)
@@ -873,6 +883,8 @@ final class AssistantActiveRun {
     var keepQueue = false
     /// Claude 가 허용 목록 밖의 일을 하기 전에 물은 것(요청 id, 도구, 입력 JSON, 설명). 앞에서부터 하나씩 카드로 보임.
     var permissions: [(id: String, tool: String, input: String, summary: String)] = []
+    /// 입력칸에 쓴 말을 지금 질문의 답으로 볼지. 질문이 하나이고, 뜰 때 쓰던 글이 없었을 때만.
+    var answersHere = false
 }
 
 // MARK: - 창
@@ -976,6 +988,14 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
     /// / 나 $ 로 스킬을 부를 때 뜨는 목록.
     private let completion = AssistantCompletionList()
     private var skillCache: [AssistantEngine: [AssistantSkill]] = [:]
+    /// 목록을 마지막으로 새로 읽은 때. 새로 만든 스킬이 레토를 다시 켜지 않아도 보이게 가끔 다시 읽음.
+    private var skillReadAt: [AssistantEngine: Date] = [:]
+    /// claude 가 알려 준 목록이 있으면 폴더 목록보다 먼저 씀.
+    private var skillLive = false, skillAsking = false
+    /// 자체 시험과 미리보기에서는 claude 를 켜지 않음.
+    private let asksSkills = !CommandLine.arguments.dropFirst().contains { $0.hasPrefix("--") }
+    private var skillRange: NSRange?
+    private var skillQuery: String?
 
     /// 발바닥 메뉴의 레토 설정(표시, 동작, Slack) 원본 항목. 설정 페이지가 그대로 그리고, 누르면 같은 동작을 부름.
     /// AppDelegate 가 채움. 메뉴에 넣지 않고 읽기와 sendAction 에만 씀.
@@ -1627,6 +1647,8 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         switch action {
         case "ready":
             pageReady = true
+            // 처음 / 를 치기 전에 목록을 미리 받아 둠.
+            if asksSkills { _ = skills(for: .claude) }
             taskDeck.reset()
             pushAll()
             checkKakaoNews()
@@ -1751,6 +1773,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
             sendQuick(text)
         case "ask":
             guard let id = message["id"] as? String, let answer = AssistantAskAnswer(rawValue: message["v"] as? String ?? "") else { return }
+            if let answers = message["ans"] as? [String: String] { answerQuestion(id, answers: answers); return }
             if id.hasPrefix("perm:") {
                 let parts = id.dropFirst(5).split(separator: ":", maxSplits: 1).map(String.init)
                 if parts.count == 2 { answerPermission(parts[1], conversationId: parts[0], allow: answer != .no) }
@@ -3680,7 +3703,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
             listRow("MCP 서버", sub: "Claude, Codex 전역 설정에 적힌 서버. 레토 대화에서도 같이 씀",
                     items: mcp.map { ["t": $0.0, "s": $0.1] }, empty: "적힌 서버 없음",
                     [("Claude 설정 파일", "mcpClaude"), ("Codex 설정 파일", "mcpCodex")]),
-            listRow("스킬 \(skillList.count)개", sub: "입력칸 맨 앞에 / (Codex 는 $) 를 치면 부를 수 있음",
+            listRow("스킬 \(skillList.count)개", sub: "입력칸에 / (Codex 는 $) 를 치면 부를 수 있음",
                     items: skillList.prefix(40).map { ["t": $0.name, "s": String($0.summary.prefix(70))] },
                     empty: "찾은 스킬 없음", [("스킬 폴더", "skillsFolder")]),
             listRow("하위 에이전트 \(agents.count)개", sub: "~/.claude/agents 의 에이전트. Claude 대화에서 씀",
@@ -3964,7 +3987,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
 
     private func updateChrome() {
         let mine = currentRun != nil
-        placeholder.stringValue = mine ? "답이 끝나면 차례로 보낼 말" : "무엇이든 물어보세요"
+        placeholder.stringValue = currentRun?.answersHere == true ? "고르거나, 여기에 답을 써도 돼요" : mine ? "답이 끝나면 차례로 보낼 말" : "무엇이든 물어보세요"
         updateSendEnabled()
         rebuildQueueBox()
         modelButton.label = pickerTitle()
@@ -4759,13 +4782,39 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
     private var currentEngine: AssistantEngine { current?.engine ?? draftEngine }
 
     private func skills(for engine: AssistantEngine) -> [AssistantSkill] {
-        if let cached = skillCache[engine] { return cached }
+        if let cached = skillCache[engine], !asksSkills || Date().timeIntervalSince(skillReadAt[engine] ?? .distantPast) < 120 { return cached }
+        skillReadAt[engine] = Date()
+        if engine == .claude { askSkills() }
+        if engine == .claude, skillLive, let cached = skillCache[engine] { return cached }
         let list = assistantSkillCatalog(engine: engine)
         skillCache[engine] = list
         return list
     }
 
-    /// 입력칸 글이 / (Codex 는 $) 로 시작하면 스킬 목록을 띄운다. 넣기만 하고 보내지는 않는다.
+    /// 터미널과 같은 목록(플러그인 스킬, 기본 명령 포함)을 claude 에게 물음. 못 받으면 쓰던 목록 그대로.
+    private func askSkills() {
+        guard asksSkills, !skillAsking, let executable = assistantExecutable(AssistantEngine.claude.executableName, searchPath: searchPath) else { return }
+        skillAsking = true
+        assistantLoadClaudeSkills(executable: executable, environment: assistantEnvironment(base: ProcessInfo.processInfo.environment, engine: .claude, apiKey: nil),
+                                  folder: store.homeURL) { [weak self] found in
+            guard let self else { return }
+            self.skillAsking = false
+            guard let found else { return }
+            self.skillLive = true
+            guard self.skillCache[.claude] != found else { return }
+            self.skillCache[.claude] = found
+            if self.completion.isVisible, self.mentionRange == nil { self.updateCompletion() }
+        }
+    }
+
+    /// 최근에 부른 스킬 이름. 목록 맨 앞에 보임.
+    private static let recentSkillsKey = "RettoRecentSkills"
+    private var recentSkills: [String] { assistantDefaults.stringArray(forKey: Self.recentSkillsKey) ?? [] }
+    private func noteSkill(_ name: String) {
+        assistantDefaults.set(Array(([name] + recentSkills.filter { $0 != name }).prefix(8)), forKey: Self.recentSkillsKey)
+    }
+
+    /// 커서 앞이 /이름 (Codex 는 $이름) 이면 스킬 목록을 띄운다. 문장 가운데와 끝에서도 됨.
     /// 입력칸 "@" 파일 넣기 상태. 목록은 이 대화 작업 폴더(없으면 내 레포) 파일을 30초 동안 씀.
     private var mentionRange: NSRange?
     private var mentionPaths: [String: String] = [:]
@@ -4796,13 +4845,18 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
             return
         }
         mentionRange = nil
+        skillRange = nil
+        let before = completion.isVisible ? skillQuery : nil
+        skillQuery = nil
         let trigger: Character = currentEngine == .claude ? "/" : "$"
-        guard !input.hasMarkedText(), let query = assistantCompletionQuery(input.string, trigger: trigger) else {
+        guard !input.hasMarkedText(), let found = assistantSkillQuery(input.string, cursor: input.selectedRange().location, trigger: trigger) else {
             completion.hide()
             return
         }
-        let matches = assistantFilterSkills(skills(for: currentEngine), query: query)
-        if matches.isEmpty { completion.hide() } else { completion.show(matches) }
+        skillRange = found.range
+        let matches = assistantFilterSkills(skills(for: currentEngine), query: found.query, recent: recentSkills, startsOnly: found.range.location > 0)
+        skillQuery = found.query
+        if matches.isEmpty { completion.hide() } else { completion.show(matches, keeping: before == found.query) }
     }
 
     private func insertSkill(_ skill: AssistantSkill) {
@@ -4821,9 +4875,16 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
             window.makeFirstResponder(input)
             return
         }
-        let trigger = currentEngine == .claude ? "/" : "$"
-        input.string = "\(trigger)\(skill.name) "
-        input.setSelectedRange(NSRange(location: (input.string as NSString).length, length: 0))
+        // 쓰던 "/글자" 만 바꾸고 나머지 글은 그대로 둠.
+        let text = (currentEngine == .claude ? "/" : "$") + skill.name + " "
+        guard let range = skillRange, NSMaxRange(range) <= (input.string as NSString).length else { completion.hide(); return }
+        if input.shouldChangeText(in: range, replacementString: text) {
+            input.replaceCharacters(in: range, with: text)
+            input.didChangeText()
+        }
+        input.setSelectedRange(NSRange(location: range.location + (text as NSString).length, length: 0))
+        noteSkill(skill.name)
+        skillRange = nil
         completion.hide()
         saveDraft()
         inputChanged()
@@ -5074,6 +5135,11 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         updateCompletion()
     }
 
+    private var typedWholeSkill: Bool {
+        guard mentionRange == nil, let range = skillRange, let skill = completion.selected, NSMaxRange(range) <= (input.string as NSString).length else { return false }
+        return (input.string as NSString).substring(with: range).dropFirst() == skill.name
+    }
+
     func textView(_ textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
         guard textView === input else { return false }
         // 스킬 목록이 떠 있으면 위아래로 고르고, 엔터나 탭은 넣기만, Esc 는 닫기.
@@ -5081,6 +5147,10 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
             switch commandSelector {
             case #selector(NSResponder.moveUp(_:)): completion.move(-1); return true
             case #selector(NSResponder.moveDown(_:)): completion.move(1); return true
+            // 이름을 끝까지 쳤으면 엔터로 바로 보냄(터미널처럼). 아래의 보내기로 이어짐.
+            case #selector(NSResponder.insertNewline(_:)) where typedWholeSkill:
+                completion.selected.map { noteSkill($0.name) }
+                completion.hide()
             case #selector(NSResponder.insertNewline(_:)), #selector(NSResponder.insertTab(_:)):
                 if let skill = completion.selected { insertSkill(skill) }
                 return true
@@ -5163,9 +5233,19 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         saveDraft()
     }
 
+    /// 스킬이 하나를 물어보는 중이면 입력칸에 쓴 말이 그 답.
+    private func answerFromComposer(_ text: String) -> Bool {
+        guard pending.isEmpty, !text.isEmpty, !assistantIsCommand(text), let current, let run = runs[current.id], run.answersHere,
+              let ask = run.ask, ask.questions.count == 1 else { return false }
+        clearComposer()
+        answerQuestion(ask.id, answers: [ask.questions[0].text: text])
+        return true
+    }
+
     private func send() {
         let text = input.string.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty || !pending.isEmpty, current.map({ !restoring.contains($0.id) }) ?? true else { return }
+        if answerFromComposer(text) { return }
         let items = pending
         clearComposer()
         deliver(text, items)
@@ -5198,6 +5278,9 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         guard let current, let run = runs[current.id] else { send(); return }
         let text = input.string.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty || !pending.isEmpty else { return }
+        if answerFromComposer(text) { return }
+        // "/스킬" 은 답 중간에 끼워 넣을 수 없음. 터미널처럼 지금 답이 끝나면 바로 돌게 줄 세움.
+        if current.engine == .claude, assistantIsCommand(text) { send(); return }
         // Claude 는 답을 멈추지 않고 지금 답에 말을 끼워 넣음(Orca 와 같음).
         if inject(text, items: pending, conversation: current, run: run) {
             clearComposer()
@@ -5338,7 +5421,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         loadContext { [weak self] in
             // AI 가 고치기 전에 파일 모습을 찍어 둠. 되감을 때 파일도 되돌리는 데 씀.
             self?.keepFiles(conversation, line: line) {
-                self?.launch(conversation: conversation, prompt: promptPrefix + message, attachments: attachments,
+                self?.launch(conversation: conversation, prompt: assistantJoin(note: promptPrefix, prompt: message, engine: engine), attachments: attachments,
                              executable: executable, apiKey: apiKey)
             }
         }
@@ -5380,7 +5463,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         let instructions = assistantInstructions(owner: owner, repos: repos, memoryPath: store.memoryURL.path,
                                                  options: AssistantPrefs.instructionOptions(mode: mode), pickedRepo: picked)
         // 이어가는 Codex 대화에는 지시문을 다시 붙이지 않으므로, 지시문이 바뀌었으면 다음 말 앞에 한 번 붙인다.
-        var prompt = carryPrefix(conversation) + prompt
+        var prompt = assistantJoin(note: carryPrefix(conversation), prompt: prompt, engine: engine)
         var toldAll = false
         if engine == .codex {
             if conversation.engineSessionId != nil, let note = assistantCodexInstructionNote(instructions: instructions, told: conversation.toldInstructions) {
@@ -5477,6 +5560,12 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
     /// Claude 가 허용 목록 밖의 일을 묻으면 카드로 보임. 금지 명령은 카드 없이 거절.
     private func askPermission(_ id: String, tool: String, input: String, summary: String, conversationId: String) {
         guard let run = runs[conversationId] else { return }
+        // 스킬이 띄우는 선택지. 허락이 아니라 답을 받아야 하므로 "다 허용"이어도 늘 물음.
+        if tool == "AskUserQuestion", !assistantQuestions(input).isEmpty {
+            run.permissions.append((id, tool, input, summary))
+            if run.ask == nil { showNextPermission(conversationId) }
+            return
+        }
         if tool == "Bash", let data = input.data(using: .utf8),
            let command = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["command"] as? String {
             let parts = command.components(separatedBy: CharacterSet(charactersIn: ";&|\n")).map { $0.trimmingCharacters(in: .whitespaces) }
@@ -5514,9 +5603,27 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
     private func showNextPermission(_ conversationId: String) {
         guard let run = runs[conversationId], let first = run.permissions.first else { return }
         let (title, command) = permissionText(tool: first.tool, input: first.input)
+        let questions = first.tool == "AskUserQuestion" ? assistantQuestions(first.input) : []
+        let draft = conversationId == current?.id ? input.string : assistantDefaults.string(forKey: draftKeyPrefix + conversationId) ?? ""
+        run.answersHere = questions.count == 1 && draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let plan = AssistantAskPlan(title: title, command: command, details: [], alwaysScope: nil,
                                     action: .process(name: first.tool, arguments: [], directory: ""))
-        showAsk(AssistantAsk(id: "perm:\(conversationId):" + first.id, why: first.summary, plan: plan), conversationId: conversationId)
+        showAsk(AssistantAsk(id: "perm:\(conversationId):" + first.id, why: first.summary, plan: plan,
+                             questions: questions), conversationId: conversationId)
+    }
+
+    /// 고르거나 쓴 답을 스킬에 넘기고 대화에 남김.
+    private func answerQuestion(_ askId: String, answers: [String: String]) {
+        let parts = askId.split(separator: ":", maxSplits: 2).map(String.init)
+        guard parts.count == 3, parts[0] == "perm", let run = runs[parts[1]], let index = run.permissions.firstIndex(where: { $0.id == parts[2] && $0.tool == "AskUserQuestion" }),
+              let input = assistantAnswered(run.permissions[index].input, answers: answers) else { return }
+        let item = run.permissions.remove(at: index)
+        run.runner.respond(item.id, allow: true, input: input)
+        if let conversation = conversation(parts[1]) {
+            let lines = assistantQuestions(item.input).map { "\($0.text) 내 답: \(answers[$0.text] ?? "")" }
+            notice(lines.joined(separator: "\n"), role: .notice, conversation: conversation)
+        }
+        showAsk(nil, conversationId: parts[1])
     }
 
     /// 카드 제목과 보일 내용. 명령은 그대로, 그 밖의 도구는 입력 전체를 보기 좋게.
@@ -5537,6 +5644,12 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
     private func answerPermission(_ id: String, conversationId: String, allow: Bool) {
         guard let run = runs[conversationId], let index = run.permissions.firstIndex(where: { $0.id == id }) else { return }
         let item = run.permissions.remove(at: index)
+        if item.tool == "AskUserQuestion" {
+            run.runner.respond(id, allow: false, input: item.input, message: "luxia 가 이 질문을 건너뛰었어요. 같은 질문을 다시 띄우지 말고, 정하지 못한 것이 있으면 답 글로 짧게 알려 주세요.")
+            if let conversation = conversation(conversationId) { notice("질문을 건너뜀", role: .notice, conversation: conversation) }
+            showAsk(nil, conversationId: conversationId)
+            return
+        }
         run.runner.respond(id, allow: allow, input: item.input)
         // 허용, 거절을 대화에 남김(retto-run 카드와 같이).
         if let conversation = conversation(conversationId) {
@@ -5552,12 +5665,14 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
             return
         }
         runs[conversationId]?.ask = next
-        setLiveState(next == nil ? "명령 실행 중" : "허락 기다리는 중", conversationId: conversationId)
+        if next?.questions.isEmpty != false { runs[conversationId]?.answersHere = false }
+        if conversationId == current?.id { updateChrome() }
+        setLiveState(next == nil ? "명령 실행 중" : next?.questions.isEmpty == false ? "답 기다리는 중" : "허락 기다리는 중", conversationId: conversationId)
         pushList()
         if conversationId == current?.id { pushChat() }
         pushSide(conversationId)
         guard next != nil, conversationId != current?.id || !window.isKeyWindow else { return }
-        notifyAway(conversationId, title: "레토가 허락을 기다려요")
+        notifyAway(conversationId, title: next?.questions.isEmpty == false ? "레토가 물어볼 게 있어요" : "레토가 허락을 기다려요")
     }
 
     /// 답이 끝났거나 허락을 기다리는데 보고 있지 않을 때. 설정에 따라 소리나 맥 알림.
@@ -5902,6 +6017,11 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
             }
         }
         // --ask: 허락 카드가 뜬 모습. --running 과 같이 쓴다.
+        // --question: 스킬이 물은 선택지 카드(답하는 중 모습).
+        if arguments.contains("--question"), let current {
+            runs[current.id] = AssistantActiveRun()
+            askPermission("q", tool: "AskUserQuestion", input: previewAssistantQuestion, summary: "", conversationId: current.id)
+        }
         if arguments.contains("--ask") {
             runs[current?.id ?? ""]?.state = "허락 기다리는 중"
             runs[current?.id ?? ""]?.ask = AssistantAsk(id: "1", why: "내려받은 회의록을 문서 폴더로 모으려고 해요.", plan: AssistantAskPlan(
@@ -7281,6 +7401,75 @@ extension AssistantWindow {
         _ = js("(R.key({n:'close'}),1)"); wait(2, until: { !tasksOpen && !browser.host.isHidden })
         check("⌘W 는 목록만 닫음", !tasksOpen && !dock.isHidden && !browser.host.isHidden && js("R.where().tabs.length") == tabCount)
         updateTasks([])
+
+        // 스킬: 문장 끝에서도 목록이 뜨고 쓰던 글은 남음. 이름을 끝까지 치면 엔터가 바로 보내기로 이어짐.
+        let was = current
+        for engine in AssistantEngine.allCases {
+            current?.engine = engine
+            let mark = engine == .claude ? "/" : "$"
+            skillCache[engine] = ["code-reviewer", "git-master", "code-review", "slack:slack-docs"].map { AssistantSkill(name: $0, summary: "설명") }
+            // 한 글자씩 침. 앞서 고른 줄이 남아 다른 스킬이 들어가지 않는지 봄.
+            func type(_ before: String, _ word: String) {
+                for end in 0...word.count {
+                    input.string = before + String(word.prefix(end))
+                    input.setSelectedRange(NSRange(location: (input.string as NSString).length, length: 0))
+                    updateCompletion()
+                }
+            }
+            check("검사하는 엔진 \(engine)", currentEngine == engine)
+            type("이거 커밋해 줘 ", mark + "git")
+            check("문장 끝에서 스킬 목록 \(engine)", completion.isVisible && completion.selected?.name == "git-master" && !typedWholeSkill)
+            if let skill = completion.selected { insertSkill(skill) }
+            check("쓰던 글을 남기고 스킬만 넣음 \(engine)", input.string == "이거 커밋해 줘 \(mark)git-master " && !completion.isVisible)
+            type("", mark + "code-review")
+            check("다 친 이름 \(engine)", completion.isVisible && typedWholeSkill && completion.selected?.name == "code-review")
+            type("문서는 ", mark + "docs")
+            check("보통 말에는 목록이 안 뜸 \(engine)", !completion.isVisible)
+            type("", "/Users/luxia")
+            check("경로에는 목록이 안 뜸 \(engine)", !completion.isVisible)
+        }
+        current = was
+        assistantDefaults.removeObject(forKey: Self.recentSkillsKey)
+        input.string = ""; inputChanged()
+
+        // 스킬이 물은 선택지: 하나만 묻고 하나만 고르면 누르는 즉시 답함. 여럿이면 다 골라야 보냄.
+        let asking = AssistantActiveRun(), asked1 = store.entries(first).count
+        runs[first.id] = asking
+        askPermission("q1", tool: "AskUserQuestion", input: #"{"questions":[{"question":"점심?","header":"메뉴","multiSelect":false,"options":[{"label":"김밥"},{"label":"라면"}]}]}"#, summary: "", conversationId: first.id)
+        wait(0.8)
+        see("질문 카드", "document.querySelectorAll('#col .qst [data-qo]').length+' '+!!document.querySelector('#col [data-ask]')", "2 false")
+        _ = js("(document.querySelectorAll('#col .qst [data-qo]')[1].click(),1)"); wait(1, until: { asking.permissions.isEmpty })
+        check("고르면 바로 답함", asking.permissions.isEmpty && asking.ask == nil && store.entries(first).last?.text == "점심? 내 답: 라면")
+        askPermission("q2", tool: "AskUserQuestion", input: previewAssistantQuestion, summary: "", conversationId: first.id)
+        wait(0.8)
+        _ = js("(document.querySelector('#col .qst [data-qo]').click(),1)")
+        see("다 고르기 전에는 못 보냄", "document.querySelector('#col [data-qsend]').disabled", "true")
+        _ = js("(()=>{const x=document.querySelectorAll('#col .qt')[1];x.value='직접 쓴 답';x.dispatchEvent(new Event('input',{bubbles:true}));return 1})()")
+        pushChat(); wait(0.2)
+        see("다시 그려도 고른 것이 남음", "document.querySelectorAll('#col .qt')[1].value+document.querySelectorAll('#col .qst [aria-pressed=true]').length+document.querySelector('#col [data-qsend]').disabled", "직접 쓴 답1false")
+        _ = js("(document.querySelector('#col [data-qsend]').click(),1)"); wait(1, until: { asking.permissions.isEmpty })
+        check("여러 질문에 답함", store.entries(first).last?.text.contains("내 답: 직접 쓴 답") == true)
+        askPermission("q3", tool: "AskUserQuestion", input: #"{"questions":[{"question":"이름?","options":[]}]}"#, summary: "", conversationId: first.id)
+        input.string = "레토"; send()
+        check("입력칸에 쓴 말이 답", asking.permissions.isEmpty && store.entries(first).last?.text == "이름? 내 답: 레토" && queue.isEmpty)
+        // 다른 말을 쓰던 중에 질문이 뜨면 그 말은 답이 아니라 이어서 보낼 말. 허락 카드에는 답이 통하지 않음.
+        input.string = "쓰던 말"
+        askPermission("q5", tool: "AskUserQuestion", input: #"{"questions":[{"question":"색?","options":[]}]}"#, summary: "", conversationId: first.id)
+        send()
+        check("쓰던 말은 답이 아님", asking.permissions.count == 1 && queue.count == 1)
+        queue.removeAll()
+        input.string = "파랑"; asking.answersHere = true; sendNow()
+        check("지금 보내기도 답", asking.permissions.isEmpty && store.entries(first).last?.text == "색? 내 답: 파랑")
+        asking.permissions = [("p1", "Write", #"{"questions":[{"question":"색?","options":[]}]}"#, "")]
+        answerQuestion("perm:\(first.id):p1", answers: ["색?": "파랑"])
+        check("다른 도구는 답으로 허용되지 않음", asking.permissions.count == 1)
+        asking.permissions = []
+        askPermission("q4", tool: "AskUserQuestion", input: previewAssistantQuestion, summary: "", conversationId: first.id)
+        wait(0.8)
+        _ = js("(document.querySelector('#col [data-qskip]').click(),1)"); wait(1, until: { asking.permissions.isEmpty })
+        check("건너뛰기", asking.permissions.isEmpty && store.entries(first).last?.text == "질문을 건너뜀" && store.entries(first).count == asked1 + 5)
+        runs[first.id] = nil
+        pushChat(); updateChrome()
 
         // 카톡은 창이 넓어도 좁게 열리고, 다른 탭으로 가면 원래 폭.
         let wide = Double(js("document.getElementById('pane').getBoundingClientRect().width")) ?? 0
