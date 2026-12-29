@@ -340,32 +340,6 @@ final class AssistantShadeView: NSView {
     override func mouseDown(with event: NSEvent) {}
 }
 
-/// luxia 가 지금 보고 있는 화면: 맨 앞 앱(레토 말고)의 맨 위 창이 있는 화면. 못 찾으면 마우스가 있는 화면.
-func assistantLookingScreen() -> NSScreen? {
-    let mine = getpid()
-    let front = NSWorkspace.shared.frontmostApplication.map(\.processIdentifier).flatMap { $0 == mine ? nil : $0 }
-    let list = (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]) ?? []
-    // 맨 앞 앱의 창을 먼저, 없으면 레토가 아닌 맨 위 보통 창.
-    // 보이지 않는 창(alpha 0)과 띠처럼 작은 창은 뺌. Orca, Slack, Chrome 은 본 창보다 앞에 이런 창이 있음.
-    let normal = list.filter {
-        guard ($0[kCGWindowLayer as String] as? Int) == 0, ($0[kCGWindowOwnerPID as String] as? pid_t) != mine,
-              (($0[kCGWindowAlpha as String] as? Double) ?? 1) > 0.05,
-              let b = $0[kCGWindowBounds as String] as? [String: CGFloat], (b["Width"] ?? 0) >= 160, (b["Height"] ?? 0) >= 120 else { return false }
-        return true
-    }
-    let pick = normal.first { ($0[kCGWindowOwnerPID as String] as? pid_t) == front } ?? normal.first
-    if let bounds = pick?[kCGWindowBounds as String] as? [String: CGFloat],
-       let x = bounds["X"], let y = bounds["Y"], let w = bounds["Width"], let h = bounds["Height"], let top = NSScreen.screens.first {
-        // CG 좌표는 기본 화면 왼쪽 위가 원점이고 아래로 늘어남. 창이 가장 많이 걸친 화면을 고름.
-        let rect = NSRect(x: x, y: top.frame.maxY - y - h, width: w, height: h)
-        let best = NSScreen.screens.map { ($0, $0.frame.intersection(rect)) }.filter { !$0.1.isNull }
-            .max { $0.1.width * $0.1.height < $1.1.width * $1.1.height }
-        if let best, best.1.width * best.1.height > 0 { return best.0 }
-    }
-    let mouse = NSEvent.mouseLocation
-    return NSScreen.screens.first { $0.frame.contains(mouse) }
-}
-
 /// 제목 막대 대신 창을 끄는 띠. 창 맨 위 28pt.
 final class AssistantDragStrip: NSView {
     /// 띠 아래에 깔린 화면의 단추와 탭 자리(창 기준). 그 자리는 클릭을 화면으로 넘김.
@@ -1209,7 +1183,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         timeTimer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in self?.refreshTimeOfDay() }
     }
 
-    /// 레토나 메뉴를 눌러 열면 누른 모니터, 단축키처럼 누르지 않고 열면 보고 있던 창의 모니터. 지금 보는 데스크탑에서 엶. 떠나는 모니터의 자리는 적어 뒀다가 다시 씀.
+    /// 대화 창은 늘 레토나 메뉴를 눌러서 엶. 누른(마우스가 있는) 모니터의 지금 보는 데스크탑에서 엶. 떠나는 모니터의 자리는 적어 뒀다가 다시 씀.
     /// 자동 저장은 마지막 자리 하나만 기억해, 다른 모니터에서 레토를 눌러도 늘 그 자리에 떴음(2026-12-29).
     private func followLastUsedScreen() {
         // 자체 시험과 미리보기 창은 화면 밖 자리를 지켜야 해서 옮기지 않음.
@@ -1220,13 +1194,8 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
             self?.window.collectionBehavior.remove(.moveToActiveSpace)
         }
-        // 마지막 이벤트가 오래된 클릭일 수 있어 방금 누른 것만 봄.
-        let clicks: Set<NSEvent.EventType> = [.leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp, .otherMouseDown, .otherMouseUp]
-        let clicked = NSApp.currentEvent.map { clicks.contains($0.type) && ProcessInfo.processInfo.systemUptime - $0.timestamp < 1 } ?? false
-        // 누르지 않고 열 때, 레토를 쓰는 중에 이미 보이는 창이면 옮기지 않음.
-        if !clicked, NSApp.isActive, window.isVisible, !window.isMiniaturized { return }
         let mouse = NSEvent.mouseLocation
-        guard let target = clicked ? NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) : assistantLookingScreen() else { return }
+        guard let target = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) else { return }
         // 숨긴 창은 window.screen 이 비어 있을 수 있어 가장 많이 겹친 화면을 직접 찾음.
         func overlap(_ screen: NSScreen) -> CGFloat {
             let shared = screen.frame.intersection(window.frame)
