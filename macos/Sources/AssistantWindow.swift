@@ -3495,6 +3495,20 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
     /// 안 보이는 동안에는 작업 상태를 받지 않아도 됨. 열 때 한 번 받음.
     var isShown: Bool { window.isVisible }
 
+    /// 작업 중인 일을 한 줄로 요약해 받음. 연결 설정의 Claude 계정이나 API 키를 그대로 씀.
+    func summarizeTask(_ prompt: String, done: @escaping (String?) -> Void) {
+        let usesKey = AssistantSettings.auth(.claude) == .apiKey
+        guard let claude = assistantExecutable("claude", searchPath: searchPath) else { DispatchQueue.main.async { done(nil) }; return }
+        DispatchQueue.global(qos: .utility).async {
+            // 키체인이 허락 창을 띄워도 화면이 멈추지 않게 뒤에서 읽음.
+            let key = usesKey ? AssistantKeychain.read(.claude) : nil
+            guard !usesKey || key != nil else { DispatchQueue.main.async { done(nil) }; return }
+            let environment = assistantEnvironment(base: ProcessInfo.processInfo.environment, engine: .claude, apiKey: key)
+            let line = assistantRunTaskLine(executable: claude, environment: environment, prompt: prompt)
+            DispatchQueue.main.async { done(line) }
+        }
+    }
+
     func updateTasks(_ next: [AssistantTask]) {
         guard next != tasks else { return }
         tasks = next

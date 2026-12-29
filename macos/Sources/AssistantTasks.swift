@@ -175,8 +175,8 @@ func previewAssistantTasks() -> [AssistantTask] {
         (.ask, "로그인 문구 고치기", "shop-web", "Claude 앱", 8, "버튼 이름은 시작하기와 계속하기 중 어느 쪽이 좋을까요?"),
         (.fail, "설치 파일 만들기", "homebrew-retto", "Orca", 12, "서명 단계에서 멈췄어요. 인증서를 찾지 못했어요."),
         (.slack, "디자인 리뷰 시간 문의", "", "Slack", 5, "내일 리뷰를 3시로 옮겨도 괜찮을까요?"),
-        (.run, "대화 창 디자인 다듬기", "retto", "Orca", 0, "버튼 간격을 맞추고 있어요."),
-        (.run, "사용법 문서 정리", "retto", "Codex", 0, "바뀐 메뉴 이름을 문서에 옮기고 있어요."),
+        (.run, "대화 창 디자인 다듬기", "retto", "Orca", 0, "버튼 간격을 4px 단위로 맞추는 중"),
+        (.run, "사용법 문서 정리", "retto", "Codex", 0, "바뀐 메뉴 이름을 문서에 옮겨 줘"),
         (.done, "README 첫 문장 다듬기", "retto", "터미널", 6, "첫 문장을 두 줄로 줄이고 커밋했어요."),
         (.idle, "주간 정리 초안", "planning", "Claude Code", 130, "이번 주에 끝낸 일 다섯 가지를 정리했어요."),
         (.idle, "가격표 문구 바꾸기", "shop-web", "Orca", 5_900, "두 가지로 써 봤어요. 어느 쪽으로 할까요?"),
@@ -217,7 +217,7 @@ func runAssistantTasksSelfTest() -> Bool {
         && assistantAssignFaces(["a", "b"], names: ["x"], previous: [:]) == ["a": "x", "b": "x"]
         && assistantAssignFaces(["a"], names: [], previous: first).isEmpty
     print("assistant tasks: order \(order), apps \(apps), same \(same), text \(text), faces \(faces)")
-    return order && apps && same && text && faces && assistantTaskShelfSelfTest()
+    return order && apps && same && text && faces && assistantTaskShelfSelfTest() && assistantTaskLineSelfTest()
 }
 
 func assistantTasksStyle() -> String {
@@ -249,7 +249,7 @@ func assistantTasksStyle() -> String {
 .song .lp{--s:58.5px}
 .song b,.song small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .song b{font-size:17.5px;line-height:24px;font-weight:650}.song small{font-size:15.5px;line-height:21.5px;color:#5E4A32}
-.song .wh{font-size:15.5px;line-height:21.5px}.song time{font-size:15.5px;color:#5E4A32;text-align:right}
+.song .lpnow{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}.song .wh{font-size:15.5px;line-height:21.5px}.song time{font-size:15.5px;color:#5E4A32;text-align:right}
 .song .lpgo{flex:none;padding:4px 16px 5.5px;font-size:15.5px;border-radius:16px;box-shadow:inset 0 0 0 2px rgba(255,255,255,.4),0 2.5px 0 #82A85B}
 .lpapp{flex:none;display:grid;place-items:center;width:24px;height:24px;border-radius:6.5px;font:650 13.5px/1 ui-rounded,sans-serif}i.lpapp{background:#4A3827;color:#fff}
 .cover{position:relative}.cover .lpapp{position:absolute;right:-10px;bottom:-4px;width:26px;height:26px;border-radius:8px;background-color:#FFFEF7;box-shadow:0 0 0 2px #FFFEF7}.cover i.lpapp{background:#4A3827}
@@ -316,7 +316,7 @@ const PINI=I('<path d="M9 4h6l-1 6 3 3v2H7v-2l3-3zM12 15v5"/>'),BOXI=I('<path d=
 const acts=j=>`<span class="lpacts">${j.x?`<button data-out="${esc(j.id)}" aria-label="${esc(j.t)} 꺼내기" title="목록으로 꺼내기">${OUTI}</button>`:`<button data-pinj="${esc(j.id)}" aria-pressed="${!!j.pin}" aria-label="${esc(j.t)} ${j.pin?'고정 풀기':'고정'}" title="${j.pin?'고정 풀기':'고정: 한 번에 정리할 때 빠져요'}">${PINI}</button>${j.k==='idle'?`<button data-box="${esc(j.id)}" aria-label="${esc(j.t)} 정리함으로" title="정리함으로">${BOXI}</button>`:''}`}</span>`;
 // 줄마다 붙는 작은 이름표: 확인해 볼 것은 상태, 쉬는 작업은 멈춤과 물음
 const mark=j=>{const [k,n]=inCheck(j)?[j.k,KIND[j.k]]:j.h?['idle','하다가 멈춤']:j.q?['idle','물음으로 끝남']:[];return n?`<i class="lptag s-${k}">${n}</i>`:''};
-const songs=js=>js.map(j=>`<div class="song${j.id===pick?' on':''}"><button class="pickjob" data-job="${esc(j.id)}" aria-pressed="${j.id===pick}"><span class="cover">${lp(j,j.id===pick)}${icon(j.app)}</span><span><b>${esc(j.t)}</b><small>${esc(j.say)}</small></span><span class="wh"><b>${esc(j.app)}</b><small>${esc(j.r)}</small></span><span class="st">${mark(j)}<time>${ago(j.at)}</time></span></button>${acts(j)}<button class="lpgo" data-go="${esc(j.id)}" aria-label="${esc(j.t)} 작업으로 가기">가기</button></div>`).join('');
+const songs=js=>js.map(j=>`<div class="song${j.id===pick?' on':''}"><button class="pickjob" data-job="${esc(j.id)}" aria-pressed="${j.id===pick}"><span class="cover">${lp(j,j.id===pick)}${icon(j.app)}</span><span><b>${esc(j.t)}</b><small${j.k==='run'||j.k==='ask'?` class="lpnow" title="${esc(j.say)}"`:''}>${esc(j.say)}</small></span><span class="wh"><b>${esc(j.app)}</b><small>${esc(j.r)}</small></span><span class="st">${mark(j)}<time>${ago(j.at)}</time></span></button>${acts(j)}<button class="lpgo" data-go="${esc(j.id)}" aria-label="${esc(j.t)} 작업으로 가기">가기</button></div>`).join('');
 const head=(k,name,n,btn)=>`<h4><span class="lptag s-${k}">${name}</span><span class="n">${n}</span>${btn||''}</h4>`;
 /* 확인해 볼 것(미니 레토 배지와 같은 작업), 작업 중, 고정, 쉬는 중 순서. 쉬는 중은 한 줄로 접고, 그 안에 종료됨(사흘 넘게 조용함)을 또 접어 둠 */
 function rooms(js){const chk=js.filter(inCheck).sort((a,b)=>CHECK.indexOf(a.k)-CHECK.indexOf(b.k)),run=js.filter(j=>j.k==='run'),idle=js.filter(j=>j.k==='idle'),pin=idle.filter(j=>j.pin),rest=idle.filter(j=>!j.pin);
