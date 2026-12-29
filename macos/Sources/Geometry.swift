@@ -424,4 +424,20 @@ func onScreenOrigin(for frame: NSRect, visibleFrames: [NSRect]) -> NSPoint? {
     return NSPoint(x: x, y: y)
 }
 
+/// 대화 창을 다른 모니터에서 열 때의 자리. 그 모니터에 뒀던 자리(saved)가 있으면 그대로,
+/// 없으면 지금 모니터에서와 같은 비율의 자리. 어느 쪽이든 창 전체가 보이는 영역 안에 들어가게 함.
+func chatFrame(_ frame: NSRect, from: NSRect?, to: NSRect, saved: NSRect?) -> NSRect {
+    let base = saved ?? frame
+    let size = NSSize(width: min(base.width, to.width), height: min(base.height, to.height))
+    func ratio(_ offset: CGFloat, _ room: CGFloat) -> CGFloat { room > 0 ? min(max(offset / room, 0), 1) : 0.5 }
+    var origin = NSPoint(x: to.minX + (to.width - size.width) / 2, y: to.minY + (to.height - size.height) / 2)
+    if let saved {
+        origin = NSPoint(x: min(max(saved.minX, to.minX), to.maxX - size.width), y: min(max(saved.minY, to.minY), to.maxY - size.height))
+    } else if let from {
+        origin = NSPoint(x: to.minX + ratio(frame.minX - from.minX, from.width - frame.width) * (to.width - size.width),
+                         y: to.minY + ratio(frame.minY - from.minY, from.height - frame.height) * (to.height - size.height))
+    }
+    return NSRect(origin: origin, size: size)
+}
+
 func allowsGazeForTask(displayed: PetState, reported: PetState?) -> Bool { gazeStates.contains(displayed) }

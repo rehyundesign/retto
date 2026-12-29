@@ -2733,10 +2733,6 @@ func runAssistantSelfTest() -> Int32 {
         && assistantToolWrites("mcp__plugin_slack_slack__slack_send_message") && assistantToolWrites("mcp__notion__notion-create-pages")
         && !assistantToolWrites("mcp__notion__notion-search") && !assistantToolWrites("mcp__notion__notion-get-draft") && !assistantToolWrites("Bash")
         && assistantModeWrites("all") && assistantModeWrites("edit") && !assistantModeWrites("plan") && !assistantModeWrites("read")
-        // 다른 화면으로 옮긴 창: 같은 비율 자리, 큰 창은 화면에 맞게 줄임.
-        && { let r = assistantPlace(NSRect(x: 100, y: 100, width: 400, height: 300), from: NSRect(x: 0, y: 0, width: 1000, height: 800), to: NSRect(x: 2000, y: 0, width: 1600, height: 1000))
-             return abs(r.minX - 2200) < 0.01 && abs(r.minY - 140) < 0.01 && r.size == NSSize(width: 400, height: 300) }()
-        && assistantPlace(NSRect(x: 0, y: 0, width: 2000, height: 1200), from: NSRect(x: 0, y: 0, width: 3000, height: 2000), to: NSRect(x: -800, y: 0, width: 800, height: 600)) == NSRect(x: -800, y: 0, width: 800, height: 600)
         && assistantAllowAllSelfTest(plainInstructions: fullText)
         && {
             // 연결 도구 쓰기 고르기, 허락 묻기 해석, 실행 인자, 이어가는 Codex 지시문 알림.
