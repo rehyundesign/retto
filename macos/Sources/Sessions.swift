@@ -68,6 +68,16 @@ func isSeen(updatedAtMs: Double?, seenAtMs: Double?) -> Bool {
     return seenAtMs >= (updatedAtMs ?? 0)
 }
 
+/// 파일이 그대로인지 보는 값. 바꿔 넣은 파일은 시각과 크기가 같아도 번호가 다름.
+struct FileStamp: Equatable {
+    let size: Int64, seconds: Int, nanoseconds: Int, inode: UInt64
+    init?(path: String) {
+        var info = stat()
+        guard stat(path, &info) == 0 else { return nil }
+        size = Int64(info.st_size); seconds = info.st_mtimespec.tv_sec; nanoseconds = info.st_mtimespec.tv_nsec; inode = UInt64(info.st_ino)
+    }
+}
+
 /// 트랜스크립트가 마지막으로 자란 시각. 파일을 열지 않으므로 흔적을 남기지 않는다.
 func transcriptModifiedAtMs(path: String?) -> Double? {
     guard let path, !path.isEmpty else { return nil }
@@ -957,6 +967,9 @@ final class CodexRolloutDiscovery {
     }
     private var parsed: [String: ParsedRollout] = [:]
     private var listed: (paths: [String], at: Date)?
+    /// 하루 넘게 조용한 파일은 목록을 새로 만들 때만 다시 봄. 기록 2,800개를 화면 갱신마다(초당 몇 번) 확인했음(2026-12-28).
+    /// 오래된 작업을 다시 시작하면 예전보다 최대 2초 늦게 보임.
+    private var quiet: Set<String> = []
 
     /// 폴더 목록은 2초 동안 다시 씀. 화면을 갱신할 때마다(초당 몇 번) 지난 기록 폴더까지 전부 훑어 메인 스레드를 썼음.
     /// 이미 아는 파일의 새 내용은 파일 시각으로 매번 확인하므로 늦어지지 않음.
@@ -964,6 +977,7 @@ final class CodexRolloutDiscovery {
         if let listed, (0..<2).contains(now.timeIntervalSince(listed.at)) { return listed.paths }
         let paths = try FileManager.default.subpathsOfDirectory(atPath: sessionsURL.path).filter { $0.hasSuffix(".jsonl") }
         listed = (paths, now)
+        quiet.removeAll(keepingCapacity: true)
         return paths
     }
 
@@ -981,15 +995,15 @@ final class CodexRolloutDiscovery {
         connectionIssue = nil
         diagnostic = "\(sessionsURL.path): \(paths.count) entries"
         var visited: Set<String> = []
-        for relative in paths where relative.hasSuffix(".jsonl") {
+        for relative in paths where !quiet.contains(relative) {
             let url = sessionsURL.appendingPathComponent(relative)
             // attributesOfItem 은 확장 속성까지 읽어 폴링마다 수백 개 파일에 쓰기엔 무겁다. 같은 값을 lstat 으로 읽는다.
             var info = stat()
             guard lstat(url.path, &info) == 0 else { continue }
             let modified = Date(timeIntervalSince1970: TimeInterval(info.st_mtimespec.tv_sec)
                 + TimeInterval(info.st_mtimespec.tv_nsec) / 1_000_000_000)
-            guard now.timeIntervalSince(modified) <= recentWindow,
-                  !isCodexSubagentTranscript(path: url.path) else { continue }
+            guard now.timeIntervalSince(modified) <= recentWindow else { quiet.insert(relative); continue }
+            guard !isCodexSubagentTranscript(path: url.path) else { continue }
             visited.insert(url.path)
             let size = UInt64(info.st_size)
             guard let task = task(at: url, modifiedAt: modified, size: size, titles: knownTitles) else { continue }

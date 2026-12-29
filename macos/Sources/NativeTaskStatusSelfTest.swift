@@ -104,6 +104,18 @@ func checkNativeTaskStatus(_ check: (Bool, String) -> Void) {
     reader.refresh(now: Date(timeIntervalSince1970: 3))
     check(reader.statuses["desktop"] == nil, "removed native records do not leave cached waiting")
     check(!ClaudeNativeStatusReader.sameProcess(getpid(), "invalid-process-start"), "real process check rejects a mismatched creation time")
+    var own = proc_bsdinfo()
+    _ = proc_pidinfo(getpid(), PROC_PIDTBSDINFO, 0, &own, Int32(MemoryLayout<proc_bsdinfo>.size))
+    let startText = DateFormatter()
+    startText.locale = Locale(identifier: "en_US_POSIX"); startText.dateFormat = "EEE MMM d HH:mm:ss yyyy"
+    let started = Date(timeIntervalSince1970: Double(own.pbi_start_tvsec))
+    for zone in [TimeZone.current, TimeZone(secondsFromGMT: 0)!] {
+        startText.timeZone = zone
+        let text = startText.string(from: started), late = startText.string(from: started.addingTimeInterval(5))
+        // 두 번째는 기억해 둔 시각으로 답함.
+        check((1...2).allSatisfy { _ in ClaudeNativeStatusReader.sameProcess(getpid(), text) && !ClaudeNativeStatusReader.sameProcess(getpid(), late) },
+              "process start is matched in \(zone.identifier) with and without the remembered time")
+    }
     let unknown = applyClaudeNativeStatus(nil, to: payload("waiting"))
     check(taskConnectionNotice(for: unknown, unreadablePaths: [], slackNotice: nil) != nil,
           "unconfirmed input state has an explicit connection notice")

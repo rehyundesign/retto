@@ -564,9 +564,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         slackMenuItem?.title = "Slack 설정" + suffix + "…"
     }
 
+    private static let assistantRoot = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent("Library/Application Support/Retto/assistant").path
+
     /// 레토 대화 창에서 돌린 AI 세션인지: 실행 폴더가 레토 비서 폴더 안.
     private func isAssistantSession(_ payload: StatePayload) -> Bool {
-        let root = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Retto/assistant").path
+        let root = Self.assistantRoot
         guard let cwd = payload.cwd, !cwd.isEmpty else { return false }
         return cwd == root || cwd.hasPrefix(root + "/")
     }

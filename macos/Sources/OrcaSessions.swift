@@ -657,12 +657,15 @@ final class OrcaCodexThreadIndex {
         }
         guard next != stamp else { return }
         // 못 읽으면 다음 변경 때 다시 읽는다. 지난 목록은 그대로 둔다 — 제목은 잠깐 못 읽어도 바뀌지 않는다.
-        guard let read = Self.read(url) else { return }
+        guard let read = read(url) else { return }
         stamp = next
         threads = read
     }
 
-    private static func read(_ url: URL) -> [String: OrcaCodexThread]? {
+    /// 채팅마다 마지막으로 해석한 기록. Orca 가 일하는 동안 DB 는 계속 바뀌지만 채팅 기록은 대부분 그대로임.
+    private var parsed: [String: (json: String, found: (threadId: String, thread: OrcaCodexThread)?)] = [:]
+
+    private func read(_ url: URL) -> [String: OrcaCodexThread]? {
         var db: OpaquePointer?
         guard sqlite3_open_v2(url.path, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK, let db else {
             sqlite3_close(db)
@@ -676,16 +679,21 @@ final class OrcaCodexThreadIndex {
         defer { sqlite3_finalize(statement) }
         var result: [String: OrcaCodexThread] = [:]
         var owners: [String: Int] = [:]
+        var next: [String: (json: String, found: (threadId: String, thread: OrcaCodexThread)?)] = [:]
         while true {
             let step = sqlite3_step(statement)
             if step == SQLITE_DONE { break }
             guard step == SQLITE_ROW else { return nil }
             guard let idText = sqlite3_column_text(statement, 0), let jsonText = sqlite3_column_text(statement, 1) else { continue }
             let sessionId = String(cString: idText)
-            guard let found = orcaCodexThread(fromRecord: String(cString: jsonText), sessionId: sessionId) else { continue }
+            let json = String(cString: jsonText)
+            let known = parsed[sessionId].flatMap { $0.json == json ? $0 : nil } ?? (json: json, found: orcaCodexThread(fromRecord: json, sessionId: sessionId))
+            next[sessionId] = known
+            guard let found = known.found else { continue }
             owners[found.threadId, default: 0] += 1
             result[found.threadId] = found.thread
         }
+        parsed = next
         // 한 스레드를 두 채팅이 가리키면 어느 탭인지 모른다. 제목은 남기고 탭 ID 만 비운다.
         for (thread, count) in owners where count > 1 {
             result[thread] = OrcaCodexThread(orcaSessionId: "", title: result[thread]?.title)

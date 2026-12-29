@@ -1,6 +1,35 @@
 import Foundation
 
+/// 세션 파일은 바뀌었을 때만 읽고, 바뀐 것은 놓치지 않음.
+private func checkStateMonitor(_ check: (Bool, String) -> Void) {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("retto-monitor-\(UUID().uuidString)")
+    try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let registry = folder.appendingPathComponent("sessions.json")
+    func write(_ state: String) {
+        try? Data("{\"version\":1,\"sessions\":{\"a\":{\"state\":\"\(state)\",\"sessionId\":\"a\"}}}".utf8).write(to: registry, options: .atomic)
+    }
+    var seen: [String] = []
+    let monitor = StateMonitor(registryURL: registry, fallbackStateURL: folder.appendingPathComponent("state.json")) { seen.append($0.first?.state ?? "-") }
+    write("running")
+    for _ in 0..<5 { monitor.poll() }
+    check(seen == ["running"] && monitor.readCount == 1, "an unchanged registry is read once")
+    // 크기와 고친 시각이 같아도 바꿔 넣은 파일은 새로 읽음.
+    var before = stat(); _ = stat(registry.path, &before)
+    write("waiting")
+    var times = [before.st_atimespec, before.st_mtimespec]; _ = utimensat(AT_FDCWD, registry.path, &times, 0)
+    monitor.poll(); monitor.poll()
+    check(seen == ["running", "waiting"], "a replaced registry with the same size and time is read again")
+    try? Data("{".utf8).write(to: registry, options: .atomic)
+    monitor.poll(); write("failed"); monitor.poll()
+    check(seen.last == "failed", "a broken registry does not hide the next one")
+    try? FileManager.default.removeItem(at: registry)
+    monitor.poll()
+    check(seen.last == "-", "a removed registry clears the list")
+}
+
 func checkStatusReliability(_ check: (Bool, String) -> Void) {
+    checkStateMonitor(check)
     func snapshot(_ owner: String, _ revision: Int, _ state: String = "active",
                   flags: [String] = [], id: String = "fixture") -> [String: Any] {
         ["type": "broadcast", "method": "thread-stream-state-changed", "version": 11,

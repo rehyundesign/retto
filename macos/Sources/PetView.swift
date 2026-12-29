@@ -1355,7 +1355,7 @@ final class RettoView: NSView {
         get { super.needsDisplay }
         set { super.needsDisplay = newValue; if newValue { ribbonLayer = nil } }
     }
-    private struct RibbonLayer { let image: CGImage; let size: NSSize; let scale: CGFloat; let drawnAt: TimeInterval }
+    private struct RibbonLayer { let image: CGImage; let size: NSSize; let scale: CGFloat; let detail: String; var checkedAt: TimeInterval }
     private var ribbonLayer: RibbonLayer?
     /// 시험용. nil 이면 창에 있을 때만 보관한 그림을 씀.
     var ribbonCaching: Bool?
@@ -1365,7 +1365,7 @@ final class RettoView: NSView {
 
     /// 말풍선, 이름표, 배지를 그림으로 보관했다가 다시 씀.
     /// 캐릭터가 한 장 바뀔 때마다(초당 10~20번) 글자 배치와 흐린 그림자를 새로 계산해 남은 CPU 의 절반을 넘게 썼음(2026-12-24).
-    /// 브랜치 이름처럼 알림 없이 바뀌는 값도 있어 1초가 지나면 새로 그림.
+    /// 알림 없이 바뀌는 값은 이름표의 브랜치뿐이라 1초마다 그 값만 확인하고, 달라졌을 때만 새로 그림.
     private func drawRibbonLayer(_ animation: Animation, layout: PetLayout) {
         guard ribbonCaching ?? (window != nil), let cg = NSGraphicsContext.current?.cgContext else {
             drawStatusRibbon(animation, layout: layout)
@@ -1373,9 +1373,13 @@ final class RettoView: NSView {
         }
         let t = cg.userSpaceToDeviceSpaceTransform
         let scale = abs(t.a)
-        if let kept = ribbonLayer, kept.size == bounds.size, kept.scale == scale, (0..<1).contains(nowUptime - kept.drawnAt) {
-            blitRibbon(kept.image, in: cg)
-            return
+        if let kept = ribbonLayer, kept.size == bounds.size, kept.scale == scale {
+            let fresh = (0..<1).contains(nowUptime - kept.checkedAt)
+            if fresh || kept.detail == ribbonDetail() {
+                if !fresh { ribbonLayer?.checkedAt = nowUptime }
+                blitRibbon(kept.image, in: cg)
+                return
+            }
         }
         let width = Int((bounds.width * scale).rounded(.up)), height = Int((bounds.height * scale).rounded(.up))
         guard abs(t.b) < 0.0001, abs(t.c) < 0.0001, abs(scale - abs(t.d)) < 0.0001, scale > 0,
@@ -1386,6 +1390,8 @@ final class RettoView: NSView {
             drawStatusRibbon(animation, layout: layout)
             return
         }
+        // 그리기 전에 구함. 그린 뒤에 구하면 그 사이 바뀐 이름이 옛 그림에 붙어 다시 그리지 않음.
+        let detail = ribbonDetail()
         bitmap.scaleBy(x: scale, y: scale)
         bitmap.translateBy(x: -bounds.minX, y: -bounds.minY)
         NSGraphicsContext.saveGraphicsState()
@@ -1396,9 +1402,11 @@ final class RettoView: NSView {
         NSGraphicsContext.restoreGraphicsState()
         ribbonDrawCount += 1
         guard let image = bitmap.makeImage() else { drawStatusRibbon(animation, layout: layout); return }
-        ribbonLayer = RibbonLayer(image: image, size: bounds.size, scale: scale, drawnAt: nowUptime)
+        ribbonLayer = RibbonLayer(image: image, size: bounds.size, scale: scale, detail: detail, checkedAt: nowUptime)
         blitRibbon(image, in: cg)
     }
+
+    private func ribbonDetail() -> String { petTagLabel(payload) { [weak self] cwd in self?.cachedBranch(cwd) }.detail }
 
     private func blitRibbon(_ image: CGImage, in cg: CGContext) {
         let scale = abs(cg.userSpaceToDeviceSpaceTransform.a)
@@ -1921,6 +1929,10 @@ final class StateMonitor {
     private let fallbackStateURL: URL
     private var timer: Timer?
     private var lastData: Data?
+    /// 마지막으로 읽은 파일의 크기, 시각, 번호. 훅은 새 파일을 만들어 바꿔 넣으므로 내용이 바뀌면 이 값도 바뀜.
+    /// 예전에는 0.25초마다 파일 전체(700KB 안팎)를 읽어 비교했음(2026-12-28).
+    private var lastStamp: FileStamp?
+    private(set) var readCount = 0
     private var lastSessions: [StatePayload] = []
     private var lastTranscriptStamps: [String: Double] = [:]
     private var lastCodexIndexStamp: Double?
@@ -1949,7 +1961,15 @@ final class StateMonitor {
         timer = nil
     }
 
-    private func poll() {
+    func poll() {
+        // 읽기 전에 잰 값을 남김. 읽는 사이 파일이 바뀌면 다음 차례에 값이 달라 다시 읽음.
+        let stamp = FileStamp(path: registryURL.path)
+        if let stamp, stamp == lastStamp, lastData != nil {
+            refreshIfNeeded()
+            return
+        }
+        lastStamp = nil
+        readCount += 1
         let data: Data
         let isRegistry: Bool
         if let registryData = try? Data(contentsOf: registryURL) {
@@ -1975,14 +1995,8 @@ final class StateMonitor {
             return
         }
         if data == lastData {
-            let stamps = transcriptStamps(in: lastSessions)
-            let codexIndexStamp = codexThreadIndexStamp()
-            let needsCodexRefresh = Date().timeIntervalSince(lastCodexRolloutRefresh) >= 3
-            guard stamps != lastTranscriptStamps || codexIndexStamp != lastCodexIndexStamp || needsCodexRefresh else { return }
-            lastTranscriptStamps = stamps
-            lastCodexIndexStamp = codexIndexStamp
-            lastCodexRolloutRefresh = Date()
-            onChange(lastSessions)
+            if isRegistry { lastStamp = stamp }
+            refreshIfNeeded()
             return
         }
 
@@ -1990,6 +2004,7 @@ final class StateMonitor {
         // 내용을 기억해 두지는 않는다 — 기억하면 같은 내용이 다시 와도 건너뛰어 굳는다.
         if isRegistry, let registry = try? JSONDecoder().decode(SessionRegistry.self, from: data) {
             lastData = data
+            lastStamp = stamp
             lastSessions = Array(registry.sessions.values)
             lastTranscriptStamps = transcriptStamps(in: lastSessions)
             lastCodexIndexStamp = codexThreadIndexStamp()
@@ -2003,6 +2018,18 @@ final class StateMonitor {
             lastCodexRolloutRefresh = Date()
             onChange(lastSessions)
         }
+    }
+
+    /// 세션 파일은 그대로일 때: 대화 기록이 자랐거나 Codex 목록을 다시 볼 때가 됐으면 알림.
+    private func refreshIfNeeded() {
+        let stamps = transcriptStamps(in: lastSessions)
+        let codexIndexStamp = codexThreadIndexStamp()
+        let needsCodexRefresh = Date().timeIntervalSince(lastCodexRolloutRefresh) >= 3
+        guard stamps != lastTranscriptStamps || codexIndexStamp != lastCodexIndexStamp || needsCodexRefresh else { return }
+        lastTranscriptStamps = stamps
+        lastCodexIndexStamp = codexIndexStamp
+        lastCodexRolloutRefresh = Date()
+        onChange(lastSessions)
     }
 
     private func transcriptStamps(in sessions: [StatePayload]) -> [String: Double] {
