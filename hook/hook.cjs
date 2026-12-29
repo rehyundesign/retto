@@ -55,7 +55,8 @@ function readJSON(filePath, fallback) {
 
 function writeJSONAtomic(filePath, value) {
   const tempPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
-  fs.writeFileSync(tempPath, `${JSON.stringify(value, null, 2)}\n`, 'utf8');
+  // 도구를 부를 때마다 통째로 쓰고 앱이 다시 읽으므로 들여쓰기 없이 씀.
+  fs.writeFileSync(tempPath, `${JSON.stringify(value)}\n`, 'utf8');
   // Windows 는 다른 프로세스(레토 앱)가 파일을 읽는 그 순간에 덮어쓰기를 EPERM·EBUSY 로
   // 거절한다. 레토는 0.25초마다 읽으므로 잠깐 기다렸다 다시 하면 된다. 끝내 못 하면 임시 파일을 지운다.
   for (let attempt = 0; ; attempt += 1) {
@@ -548,6 +549,8 @@ function updateRegistry(input, fallbackState) {
   for (const [id, candidate] of Object.entries(registry.sessions)) {
     if (isGhost(candidate)) { delete registry.sessions[id]; continue; }
     const seenAt = candidate.updatedAtMs || 0;
+    // 늦게 도착한 도구 소식을 거르는 데만 쓰는 목록. 한 시간 넘게 조용한 세션은 마지막 16개면 충분함. 이 목록이 파일의 절반을 넘게 차지했음(2026-12-28).
+    if (candidate.completedToolUseIds?.length > 16 && nowMs - Math.max(seenAt, candidate.receivedAtMs || 0) > 60 * 60 * 1000) candidate.completedToolUseIds = candidate.completedToolUseIds.slice(-16);
     const limit = candidate.closed ? closedCutoff : cutoff;
     if (seenAt < limit) delete registry.sessions[id];
   }

@@ -825,3 +825,25 @@ test('counts only running background tasks and keeps the count through later sub
   await send('SessionEnd');
   assert.equal(count().backgroundTaskCount, 0);
 });
+
+// 끝난 도구 목록은 늦게 온 소식을 거르는 데만 씀. 조용한 세션 것까지 다 들고 있으면 앱이 자주 읽는 파일이 커짐.
+test('keeps only the latest finished tools for sessions that have been quiet for an hour', async () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'retto-hook-finished-'));
+  const hookPath = path.join(directory, 'hook.cjs');
+  const registryPath = path.join(directory, 'sessions.json');
+  fs.copyFileSync(path.join(__dirname, '..', 'hook.cjs'), hookPath);
+  const read = () => JSON.parse(fs.readFileSync(registryPath, 'utf8'));
+  const tools = Array.from({ length: 40 }, (_, index) => `tool-${index}`);
+  for (const id of ['quiet', 'busy']) await invoke(hookPath, { hook_event_name: 'UserPromptSubmit', session_id: id, prompt: '긴 작업을 부탁해' }, 'running');
+  const registry = read();
+  for (const id of ['quiet', 'busy']) registry.sessions[id].completedToolUseIds = [...tools];
+  registry.sessions.quiet.updatedAtMs -= 2 * 60 * 60 * 1000;
+  registry.sessions.quiet.receivedAtMs -= 2 * 60 * 60 * 1000;
+  fs.writeFileSync(registryPath, JSON.stringify(registry));
+  await invoke(hookPath, { hook_event_name: 'UserPromptSubmit', session_id: 'other', prompt: '다른 작업을 부탁해' }, 'running');
+  assert.deepEqual(read().sessions.quiet.completedToolUseIds, tools.slice(-16));
+  assert.equal(read().sessions.busy.completedToolUseIds.length, 40);
+  // 방금 끝난 도구의 늦은 승인 요청은 한참 뒤에 와도 입력 대기로 바꾸지 않음.
+  await invoke(hookPath, { hook_event_name: 'PermissionRequest', session_id: 'quiet', tool_use_id: 'tool-39', tool_name: 'Bash' }, 'waiting');
+  assert.equal(read().sessions.quiet.state, 'running');
+});
