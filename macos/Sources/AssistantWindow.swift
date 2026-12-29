@@ -340,20 +340,27 @@ final class AssistantShadeView: NSView {
     override func mouseDown(with event: NSEvent) {}
 }
 
-/// 제목 막대 대신 창을 끄는 띠. 창 맨 위 28pt.
 /// luxia 가 지금 보고 있는 화면: 맨 앞 앱(레토 말고)의 맨 위 창이 있는 화면. 못 찾으면 마우스가 있는 화면.
 func assistantLookingScreen() -> NSScreen? {
     let mine = getpid()
     let front = NSWorkspace.shared.frontmostApplication.map(\.processIdentifier).flatMap { $0 == mine ? nil : $0 }
     let list = (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]) ?? []
     // 맨 앞 앱의 창을 먼저, 없으면 레토가 아닌 맨 위 보통 창.
-    let normal = list.filter { ($0[kCGWindowLayer as String] as? Int) == 0 && ($0[kCGWindowOwnerPID as String] as? pid_t) != mine }
+    // 보이지 않는 창(alpha 0)과 띠처럼 작은 창은 뺌. Orca, Slack, Chrome 은 본 창보다 앞에 이런 창이 있음.
+    let normal = list.filter {
+        guard ($0[kCGWindowLayer as String] as? Int) == 0, ($0[kCGWindowOwnerPID as String] as? pid_t) != mine,
+              (($0[kCGWindowAlpha as String] as? Double) ?? 1) > 0.05,
+              let b = $0[kCGWindowBounds as String] as? [String: CGFloat], (b["Width"] ?? 0) >= 160, (b["Height"] ?? 0) >= 120 else { return false }
+        return true
+    }
     let pick = normal.first { ($0[kCGWindowOwnerPID as String] as? pid_t) == front } ?? normal.first
     if let bounds = pick?[kCGWindowBounds as String] as? [String: CGFloat],
        let x = bounds["X"], let y = bounds["Y"], let w = bounds["Width"], let h = bounds["Height"], let top = NSScreen.screens.first {
-        // CG 좌표는 기본 화면 왼쪽 위가 원점이고 아래로 늘어남.
-        let center = NSPoint(x: x + w / 2, y: top.frame.maxY - (y + h / 2))
-        if let hit = NSScreen.screens.first(where: { $0.frame.contains(center) }) { return hit }
+        // CG 좌표는 기본 화면 왼쪽 위가 원점이고 아래로 늘어남. 창이 가장 많이 걸친 화면을 고름.
+        let rect = NSRect(x: x, y: top.frame.maxY - y - h, width: w, height: h)
+        let best = NSScreen.screens.map { ($0, $0.frame.intersection(rect)) }.filter { !$0.1.isNull }
+            .max { $0.1.width * $0.1.height < $1.1.width * $1.1.height }
+        if let best, best.1.width * best.1.height > 0 { return best.0 }
     }
     let mouse = NSEvent.mouseLocation
     return NSScreen.screens.first { $0.frame.contains(mouse) }
@@ -368,6 +375,7 @@ func assistantPlace(_ frame: NSRect, from: NSRect, to: NSRect) -> NSRect {
     return NSRect(x: x, y: y, width: w, height: h)
 }
 
+/// 제목 막대 대신 창을 끄는 띠. 창 맨 위 28pt.
 final class AssistantDragStrip: NSView {
     /// 띠 아래에 깔린 화면의 단추와 탭 자리(창 기준). 그 자리는 클릭을 화면으로 넘김.
     var isHole: (NSPoint) -> Bool = { _ in false }
@@ -1197,8 +1205,11 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         }
         installEditMenuIfNeeded()
         // 지금 보고 있는 창이 있는 화면과 데스크톱으로 가져와 그 창 위에 띄움.
-        window.collectionBehavior.insert(.moveToActiveSpace)
-        if let target = assistantLookingScreen(), let now = window.screen ?? NSScreen.screens.first, now != target {
+        if !window.styleMask.contains(.fullScreen) { window.collectionBehavior.insert(.moveToActiveSpace) }
+        // 레토를 쓰는 중에 이미 보이는 창이면 옮기지 않음. 전체 화면이면 그대로 둠.
+        let using = NSApp.isActive && window.isVisible && !window.isMiniaturized
+        if !using, !window.styleMask.contains(.fullScreen),
+           let target = assistantLookingScreen(), let now = window.screen ?? NSScreen.screens.first, now != target {
             window.setFrame(assistantPlace(window.frame, from: now.visibleFrame, to: target.visibleFrame), display: false)
         }
         NSApp.activate(ignoringOtherApps: true)
