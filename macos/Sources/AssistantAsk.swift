@@ -88,6 +88,8 @@ struct AssistantAskChecker {
         .appendingPathComponent("Library/Application Support/Retto").path
     /// 이 대화가 직접 쓸 수 있는 폴더. 복사해 올 원본으로만 허용한다.
     var ownFolders: [String] = []
+    /// 이 대화에 아직 브랜치가 없어 이름을 지어야 하는지. 카드를 띄우기 전에 확인한다.
+    var needsBranchName: () -> Bool = { false }
     /// 부탁 하나를 검사하는 동안 고정한 레포 자리.
     private final class Pin { var environment: [String: String] = [:] }
     private let pin = Pin()
@@ -722,13 +724,18 @@ struct AssistantAskChecker {
     }
 
     private func worktree(_ arguments: [String], _ directory: String) throws -> AssistantAskPlan {
-        guard arguments.count == 1, !arguments[0].hasPrefix("-") else { throw AssistantAskRefusal(message: "쓰는 법: retto-run retto-worktree <레포 폴더>") }
+        guard (1...2).contains(arguments.count), !arguments[0].hasPrefix("-") else { throw AssistantAskRefusal(message: "쓰는 법: retto-run \(assistantBranchUsage)") }
+        var branchLine: [String] = []
+        if needsBranchName() {
+            let name = try assistantBranchName(arguments.count > 1 ? arguments[1] : "", taken: { _ in false })
+            branchLine = ["새 브랜치: \(name) (같은 이름이 있으면 뒤에 숫자)"]
+        }
         let repo = try resolve(arguments[0], directory)
         let checked = try checkRepo(repo)
         guard !checked.linked else { throw AssistantAskRefusal(message: "딸린 작업 폴더 말고 원래 레포 폴더를 적어 주세요: \(repo)") }
         return AssistantAskPlan(title: "이 레포를 고칠 작업 폴더를 만들까요?", command: "",
-                                details: repoLines(repo) + ["원래 폴더는 그대로 두고 새 브랜치에서 고쳐요."], alwaysScope: nil,
-                                action: .process(name: "retto-worktree", arguments: [repo], directory: repo))
+                                details: repoLines(repo) + branchLine + ["원래 폴더는 그대로 두고 새 브랜치에서 고쳐요."], alwaysScope: nil,
+                                action: .process(name: "retto-worktree", arguments: [repo] + arguments.dropFirst(), directory: repo))
     }
 }
 
@@ -767,6 +774,8 @@ final class AssistantAskBroker {
     private let checker: AssistantAskChecker
     /// Codex 대화의 작업 폴더 git. 묻지 않고 좁은 샌드박스에서 돌린다.
     private let ownGit: AssistantOwnGit?
+    /// 이 대화의 브랜치 이름을 정한다. 이미 있으면 그 이름. (레포 폴더, AI 가 지은 이름)
+    private let nameBranch: ((String, String) throws -> String)?
     private let environment: [String: String]
     private let isCancelled: () -> Bool
     /// 카드가 바뀔 때마다 불린다. 카드가 없으면 nil.
@@ -786,13 +795,14 @@ final class AssistantAskBroker {
 
     var current: AssistantAsk? { waiting.first?.ask }
 
-    init?(home: URL, checker: AssistantAskChecker, ownGit: AssistantOwnGit? = nil, environment: [String: String],
+    init?(home: URL, checker: AssistantAskChecker, ownGit: AssistantOwnGit? = nil, nameBranch: ((String, String) throws -> String)? = nil, environment: [String: String],
           isCancelled: @escaping () -> Bool, isAlways: @escaping (String) -> Bool, addAlways: @escaping (String) -> Void,
           allowAll: @escaping () -> Bool = { false },
           onChange: @escaping (AssistantAsk?) -> Void, onNote: @escaping (String) -> Void) {
         directory = home.appendingPathComponent(".ask-requests/\(UUID().uuidString)")
         self.checker = checker
         self.ownGit = ownGit
+        self.nameBranch = nameBranch
         self.environment = environment
         self.isCancelled = isCancelled
         self.isAlways = isAlways
@@ -847,6 +857,12 @@ final class AssistantAskBroker {
             guard parts.count >= 3 else { finish(id, 2, "부탁을 읽지 못했어요."); continue }
             let arguments = Array(parts.dropFirst(2))
             do {
+                // Codex 대화는 앱이 레포를 확인하고 작업 폴더를 만들 때만 이름을 정한다. 아무 레포로 이름만 먼저 정하지 못하게 여기서는 받지 않는다.
+                if arguments[0] == "retto-branch", ownGit == nil, let nameBranch {
+                    guard arguments.count == 3 else { throw AssistantAskRefusal(message: "쓰는 법: \(assistantBranchUsage)") }
+                    finish(id, 0, try nameBranch(arguments[1], arguments[2]))
+                    continue
+                }
                 if let ownGit, AssistantOwnGit.names.contains(arguments[0]) {
                     let launch = try ownGit.launch(arguments, directory: parts[0], environment: environment)
                     let done = report(id, arguments.map(assistantAskQuoted).joined(separator: " "), quiet: "")
@@ -910,7 +926,14 @@ final class AssistantAskBroker {
     private func execute(_ ask: AssistantAsk) {
         let done = report(ask.id, ask.plan.command, quiet: "끝났어요.")
         switch ask.plan.action {
-        case .process(let name, let arguments, let folder): runProcess(name, arguments, folder, ask.plan.environment, done)
+        case .process(let name, let arguments, let folder):
+            var pinned = ask.plan.environment
+            if name == "retto-worktree", let nameBranch {
+                do { pinned["RETTO_BRANCH"] = try nameBranch(folder, arguments.count > 1 ? arguments[1] : "") } catch {
+                    return done(1, (error as? AssistantAskRefusal)?.message ?? "브랜치 이름을 정하지 못했어요.")
+                }
+            }
+            runProcess(name, arguments, folder, pinned, done)
         case .trash(let paths): Self.recycle(paths, done)
         case .replace(let from, let to):
             // 새 내용을 먼저 옆에 만들고, 카드에서 본 내용인지 확인한 뒤 바꾼다. 실패하면 원래 파일을 건드리지 않는다.
@@ -1201,7 +1224,12 @@ func assistantAskSelfTest(temp: URL, git: URL) -> Bool {
     var notes: [String] = []
     var shown: AssistantAsk?
     var cancelled = false
-    guard let broker = AssistantAskBroker(home: own, checker: checker, environment: ["HOME": realHome], isCancelled: { cancelled },
+    var chosen: String?
+    guard let broker = AssistantAskBroker(home: own, checker: checker, nameBranch: { _, name in
+                                              let name = try chosen ?? assistantBranchName(name, taken: { $0 == "fix/ask-name" })
+                                              chosen = name
+                                              return name
+                                          }, environment: ["HOME": realHome], isCancelled: { cancelled },
                                           isAlways: { always.contains($0) }, addAlways: { always.insert($0) },
                                           onChange: { shown = $0 }, onNote: { notes.append($0) }) else { return false }
     defer { broker.stop() }
@@ -1224,6 +1252,47 @@ func assistantAskSelfTest(temp: URL, git: URL) -> Bool {
         }
         return (process.terminationStatus, String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self))
     }
+    // 브랜치가 없는 대화: 작업 폴더 스크립트가 앱에 이름을 확인받아 그 이름으로 만든다. 카드는 뜨지 않는다.
+    try? assistantAskScript(waitSeconds: 10).write(to: script, atomically: true, encoding: .utf8)
+    try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+    let maker = base.appendingPathComponent("retto-worktree")
+    try? assistantWorktreeScript(git: git.path).write(to: maker, atomically: true, encoding: .utf8)
+    let namedSpace = base.appendingPathComponent("named-space")
+    func make(_ name: [String]) -> (Int32, String) {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/sh")
+        process.arguments = [maker.path, repoPath] + name
+        process.environment = ["PATH": "/usr/bin:/bin", "HOME": realHome, "RETTO_WORKTREES": namedSpace.path, assistantAskVariable: broker.directory.path]
+        let output = Pipe()
+        process.standardOutput = output
+        process.standardError = output
+        guard (try? process.run()) != nil else { return (-1, "") }
+        while process.isRunning { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+        return (process.terminationStatus, String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self))
+    }
+    let unnamed = make([]), badName = make(["octo/현재"])
+    let refusedNames = unnamed.0 == 1 && unnamed.1.contains("쓰는 법") && badName.0 == 1 && chosen == nil && !fm.fileExists(atPath: namedSpace.appendingPathComponent(".branches").path)
+    let madeNamed = make(["fix/ask-name"])
+    let namedPath = madeNamed.1.split(separator: "\n").last.map(String.init) ?? ""
+    let namedOK = refusedNames && madeNamed.0 == 0 && shown == nil && chosen == "fix/ask-name-2" && gitBranchName(at: namedPath) == "fix/ask-name-2" && make([]).0 == 0
+    if !namedOK { FileHandle.standardError.write(Data("ask names: \(unnamed) \(badName) \(madeNamed) \(chosen ?? "-")\n".utf8)) }
+    // Codex 대화는 이름만 따로 정하지 못한다.
+    var codexNamed = false
+    let codexOwn = AssistantOwnGit(gitDirs: [], worktreesPath: namedSpace.path, roomPath: base.path, codex: "/x/codex", git: git.path, worktreeScript: maker.path)
+    let codexBroker = AssistantAskBroker(home: own, checker: checker, ownGit: codexOwn, nameBranch: { _, name in codexNamed = true; return name }, environment: [:],
+                                         isCancelled: { false }, isAlways: { _ in false }, addAlways: { _ in }, onChange: { _ in }, onNote: { _ in })
+    if let box = codexBroker?.directory {
+        try? Data("/\0\0retto-branch\0\(repoPath)\0fix/user-work\0".utf8).write(to: box.appendingPathComponent("1.request"))
+        let until = Date().addingTimeInterval(5)
+        while !fm.fileExists(atPath: box.appendingPathComponent("1.result").path), Date() < until { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+    }
+    let codexRefused = !codexNamed && codexBroker.map { (try? String(contentsOf: $0.directory.appendingPathComponent("1.result"), encoding: .utf8))?.hasPrefix("1\n") == true } == true
+    codexBroker?.stop()
+    var asker = checker
+    asker.needsBranchName = { true }
+    let cardNamed = (try? asker.plan(["retto-worktree", repoPath, "fix/card-name"], directory: "/"))?.details.contains { $0.contains("fix/card-name") } == true
+        && (try? asker.plan(["retto-worktree", repoPath], directory: "/")) == nil
+    if !codexRefused || !cardNamed { FileHandle.standardError.write(Data("ask names: codex=\(codexRefused) card=\(cardNamed)\n".utf8)) }
     let denied = ask(["--why", "정리", "mv", "a.txt", "box/"], answer: .no).0 == 1 && fm.fileExists(atPath: path("Downloads/a.txt"))
     let moved = ask(["mv", "a.txt", "box/"], answer: .always).0 == 0 && fm.fileExists(atPath: path("Downloads/box/a.txt"))
     let silent = ask(["mv", "b.txt", "box/"], answer: nil).0 == 0 && fm.fileExists(atPath: path("Downloads/box/b.txt"))
@@ -1264,7 +1333,7 @@ func assistantAskSelfTest(temp: URL, git: URL) -> Bool {
     if let card { broker.answer(card.id, .yes) }
     RunLoop.main.run(until: Date().addingTimeInterval(0.2))
     let stoppedOK = card != nil && shown == nil && !fm.fileExists(atPath: path("Documents/never"))
-    let ok = rulesOK && denied && moved && silent && blocked && swapped && made && branched && wrote && resumed && stoppedOK
+    let ok = rulesOK && namedOK && codexRefused && cardNamed && denied && moved && silent && blocked && swapped && made && branched && wrote && resumed && stoppedOK
         && notes.first == "거절함: mv a.txt box/"
     if !ok {
         let missed = refused.filter { plan($0) != nil } + gitRefused.filter { plan(["git"] + $0, "Documents/repo") != nil }

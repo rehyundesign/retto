@@ -3736,7 +3736,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
             listRow("추가한 레포", items: AssistantPrefs.addedRepos.enumerated().map { ["t": $0.element.replacingOccurrences(of: home, with: "~"), "s": "직접 추가함", "x": "addedRemove:\($0.offset)"] },
                     empty: "개인 레포가 아니어도 여기서 추가하면 레토가 고칠 수 있어요", [("레포 추가…", "addRepo")]),
             ["k": "text", "label": "브랜치 이름", "sub": "대화마다 따로 만듦. push 와 합치기는 직접",
-             "text": owner.isEmpty ? "retto/<대화 제목>-<ID 4자>" : "\(owner)/<대화 제목>"],
+             "text": "<종류>/<작업 이름>, 예: fix/bubble-badge-width"],
             btnRow("작업 폴더 위치", text: store.root.appendingPathComponent("worktrees").path.replacingOccurrences(of: home, with: "~"),
                    [("열기", "worktrees")]),
         ]])
@@ -5496,18 +5496,54 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         }
     }
 
+    /// 고칠 수 있는 레포. 같은 레포의 작업 폴더가 여럿이어도 한 번만.
+    private var repoPlaces: [String] {
+        Array(Dictionary(repos.map { ($0.gitDir ?? $0.path, $0.path) }) { first, _ in first }.values)
+    }
+
+    /// 이 대화가 쓰는 브랜치. 같은 작업 폴더를 쓰는 다른 대화가 정했으면 그것. 아직 없으면 nil.
+    private func settledBranch(_ conversation: AssistantConversation) -> String? {
+        let made = (try? String(contentsOf: store.worktreesURL(conversation).appendingPathComponent(".branches"), encoding: .utf8)) ?? ""
+        let hasFolder = !store.worktrees(conversation).isEmpty
+        func real(_ name: String) -> Bool {
+            if hasFolder || assistantBranchFollowsRule(name) { return true }
+            // retto/ 이름은 만든 기록을 남기지 않아 레포에서 찾는다. 레포 목록을 못 읽었으면 버리지 않는다.
+            if name.hasPrefix("retto/") {
+                return contextFailed || repos.isEmpty || repoPlaces.contains { !toolbox.runGit(URL(fileURLWithPath: $0), assistantBranchLookup(name)).1.isEmpty }
+            }
+            return made.split(separator: "\n").contains { $0.hasPrefix(name + "\t") }
+        }
+        if let own = conversation.branch, real(own) { return own }
+        return store.list().first { $0.workspaceKey == conversation.workspaceKey && $0.branch.map(real) == true }?.branch
+    }
+
+    /// AI 가 지은 이름을 확인해 이 대화(같은 작업 폴더를 쓰는 대화 모두)의 브랜치로 적음. 이미 정해졌으면 그 이름.
+    private func nameBranch(_ id: String, repo: String, proposed: String) throws -> String {
+        guard let conversation = conversation(id) else { throw AssistantAskRefusal(message: "대화를 찾지 못했어요.") }
+        let name: String
+        if let settled = settledBranch(conversation) { name = settled } else {
+            let used = Set(store.list().compactMap { $0.branch?.lowercased() })
+            name = try assistantClaimBranch(proposed, repo: repo, places: repoPlaces, used: used) { folder, arguments in
+                let found = toolbox.runGit(URL(fileURLWithPath: folder), arguments)
+                return (found.0, found.1)
+            }
+        }
+        for item in store.list() where item.workspaceKey == conversation.workspaceKey && item.branch != name {
+            guard var member = self.conversation(item.id) else { continue }
+            member.branch = name
+            update(member)
+        }
+        updateFooter()
+        return name
+    }
+
     private func launch(conversation original: AssistantConversation, prompt: String, attachments: [String],
                         executable: URL, apiKey: String?) {
         var conversation = self.conversation(original.id) ?? original
-        // 브랜치는 첫 실행 때 제목으로 정하고, 제목이 바뀌어도 그대로 둔다.
-        if conversation.branch == nil {
-            // luxia 의 브랜치나 다른 대화의 브랜치와 겹치지 않는 이름. 여기서 모르는 레포는 retto-worktree 가 한 번 더 막음.
-            let used = Set(store.list().compactMap { $0.branch?.lowercased() })
-            // 같은 레포의 작업 폴더가 여럿이어도 레포마다 한 번만 봄.
-            let places = conversation.repoPath.map { [$0] } ?? Array(Dictionary(self.repos.map { ($0.gitDir ?? $0.path, $0.path) }) { first, _ in first }.values)
-            conversation.branch = assistantBranchName(title: conversation.title, id: conversation.id, owner: owner) { name in
-                used.contains(name.lowercased()) || places.contains { !toolbox.runGit(URL(fileURLWithPath: $0), assistantBranchLookup(name)).1.isEmpty }
-            }
+        // 브랜치 이름은 AI 가 작업 폴더를 만들 때 지음(nameBranch). 예전에 제목으로 정해만 두고 만들지 않은 이름은 버림.
+        let settled = settledBranch(conversation)
+        if conversation.branch != settled {
+            conversation.branch = settled
             update(conversation)
         }
         let engine = conversation.engine
@@ -5590,12 +5626,21 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         if assistantModeWrites(mode) {
             var checker = AssistantAskChecker()
             checker.ownFolders = [store.homeURL.path, worktreesPath]
+            checker.needsBranchName = { [weak self] in self.map { me in me.conversation(conversationId).flatMap(me.settledBranch) == nil } ?? true }
+            let naming: (String, String) throws -> String = { [weak self] repo, name in
+                guard let self else { throw AssistantAskRefusal(message: "대화 창이 닫혔어요.") }
+                return try self.nameBranch(conversationId, repo: repo, proposed: name)
+            }
+            var ownGit = engine == .codex ? assistantOwnGit(codex: executable, repos: repos, store: store, worktreesPath: worktreesPath, searchPath: searchPath, branch: conversation.branch) : nil
+            ownGit?.currentBranch = { [weak self] in self?.conversation(conversationId)?.branch }
+            ownGit?.nameBranch = naming
             // 문지기 폴더는 빼고 넘긴다. 허락받은 명령은 진짜 git, gh 로 돈다.
             let open = assistantEnvironment(base: ProcessInfo.processInfo.environment, engine: engine, apiKey: nil)
                 .merging(environment.filter { ["RETTO_WORKTREES", "RETTO_BRANCH", "RETTO_REPO", "RETTO_BASE", "RETTO_PARENT"].contains($0.key) }) { $1 }
             run.broker = AssistantAskBroker(
                 home: store.homeURL, checker: checker,
-                ownGit: engine == .codex ? assistantOwnGit(codex: executable, repos: repos, store: store, worktreesPath: worktreesPath, searchPath: searchPath, branch: conversation.branch) : nil,
+                ownGit: ownGit,
+                nameBranch: naming,
                 environment: open,
                 isCancelled: { [weak run] in run?.runner.stopped ?? true },
                 isAlways: { [weak self] in self?.askAlways[conversationId]?.contains($0) == true },
