@@ -11,6 +11,7 @@ import plistlib
 import shutil
 import subprocess
 import tempfile
+import time
 
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = '0.12.3'
@@ -45,6 +46,76 @@ def dev_version():
     return f'{VERSION}-dev'
 
 
+def install_destination(bundle_id, user_apps, system_apps=Path('/Applications')):
+    default = user_apps / 'Retto.app'
+    installed = []
+    for candidate in (default, system_apps / 'Retto.app'):
+        if candidate.is_symlink():
+            raise RuntimeError(f'Retto installation is a symbolic link: {candidate}')
+        if not candidate.exists():
+            continue
+        try:
+            current = plistlib.loads((candidate / 'Contents/Info.plist').read_bytes())
+        except (OSError, ValueError) as error:
+            raise RuntimeError(f'Could not verify the app at {candidate}') from error
+        if not isinstance(current, dict) or current.get('CFBundleIdentifier') != bundle_id:
+            raise RuntimeError(f'The app at {candidate} has a different bundle identifier')
+        installed.append(candidate)
+    if len(installed) > 1:
+        raise RuntimeError('Retto is already installed at both paths: ' + ', '.join(map(str, installed)))
+    return installed[0] if installed else default
+
+
+def own_processes():
+    for line in run(['ps', '-axo', 'uid=,pid=,comm=']).splitlines():
+        parts = line.strip().split(None, 2)
+        if len(parts) == 3 and parts[0] == str(os.getuid()):
+            yield parts[1], parts[2]
+
+
+def is_diagnostic(pid):
+    """--self-test 처럼 옵션을 붙여 띄운 레토. 다른 작업 폴더의 검사가 도는 중이어도 설치를 막지 않게 함."""
+    result = subprocess.run(['ps', '-p', pid, '-o', 'args='], capture_output=True, text=True)
+    return result.returncode != 0 or '/Contents/MacOS/Retto --' in result.stdout
+
+
+def check_other_retto_processes(bundle_id, executables):
+    for pid, path in own_processes():
+        if path in executables or not path.endswith('.app/Contents/MacOS/Retto') or is_diagnostic(pid):
+            continue
+        bundle = Path(path).parents[2]
+        try:
+            info = plistlib.loads((bundle / 'Contents/Info.plist').read_bytes())
+        except (OSError, ValueError):
+            continue
+        if isinstance(info, dict) and info.get('CFBundleIdentifier') == bundle_id:
+            raise RuntimeError(f'Quit the other running Retto before installing: {bundle}')
+
+
+def running_install_processes(executables):
+    return [pid for pid, path in own_processes() if path in executables]
+
+
+def stop_install_processes(executables):
+    for pid in running_install_processes(executables):
+        run(['kill', '-TERM', pid])
+    deadline = time.monotonic() + 5
+    while running_install_processes(executables):
+        if time.monotonic() >= deadline:
+            raise RuntimeError('Retto did not exit before installation')
+        time.sleep(0.05)
+
+
+def launch_installed(destination, executables, wait=5):
+    """켜고 나서 정말 떠 있는지 봄. 막 꺼진 레토를 켜져 있다고 보고 바로 꺼졌으면 한 번 더 켬."""
+    for _ in range(2):
+        run(['open', '-a', destination])
+        time.sleep(wait)
+        if running_install_processes(executables):
+            return
+    raise RuntimeError(f'Retto was installed but is not running: {destination}')
+
+
 def sign_local(app, bundle_id):
     # 기본 ad hoc 서명은 빌드마다 신원이 바뀌어 macOS 폴더 접근 허용이 풀림. 이 맥에서만 쓰는 앱은 번들 ID로 고정함.
     run(['codesign', '--force', '--deep', '--sign', '-',
@@ -57,6 +128,13 @@ def main():
     parser.add_argument('--keep-build', action='store_true', help='Keep the full build directory after --install.')
     parser.add_argument('--install', action='store_true')
     args = parser.parse_args()
+    info = plistlib.loads((ROOT / 'macos/Info.plist').read_bytes())
+    user_apps = Path.home() / 'Applications'
+    destination = install_destination(info['CFBundleIdentifier'], user_apps) if args.install else None
+    if destination is not None:
+        executables = {str(destination / 'Contents/MacOS/Retto'),
+                       str(ROOT / 'macos/build/Retto.app/Contents/MacOS/Retto')}
+        check_other_retto_processes(info['CFBundleIdentifier'], executables)
     work = Path(tempfile.mkdtemp(prefix='retto-public-')).resolve()
     app = work / 'Retto.app'
     contents = app / 'Contents'
@@ -85,7 +163,6 @@ def main():
     shutil.copytree(ROOT / 'hook/lib', hook / 'lib')
     (hook / 'hook.sh').chmod(0o755)
     revision = run(['git', '-C', ROOT, 'rev-parse', 'HEAD']).strip()
-    info = plistlib.loads((ROOT / 'macos/Info.plist').read_bytes())
     version = dev_version() if args.app_only else VERSION
     info.update(CFBundleShortVersionString=version,
                 CFBundleVersion=run(['git', '-C', ROOT, 'rev-list', '--count', 'HEAD']).strip(),
@@ -136,8 +213,12 @@ def main():
         report['sha256'] = hashlib.sha256(dmg.read_bytes()).hexdigest()
         print(f'DMG: {dmg}\nSHA256: {report["sha256"]}', flush=True)
     (work / 'verification.json').write_text(json.dumps(report, indent=2) + '\n')
-    if args.install:
-        destination = Path.home() / 'Applications/Retto.app'
+    if destination is not None:
+        if install_destination(info['CFBundleIdentifier'], user_apps) != destination:
+            raise RuntimeError('The Retto installation path changed during the build')
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        if not os.access(destination.parent, os.W_OK | os.X_OK):
+            raise PermissionError(f'Cannot install Retto in {destination.parent}')
         backup = work / 'Retto-before.app'
         # Retain private art on the creator’s Mac; public artifacts stay unchanged.
         local = work / 'Retto-local.app'
@@ -150,24 +231,23 @@ def main():
                 shutil.copy2(old, local / 'Contents/Resources' / name)
         sign_local(local, info['CFBundleIdentifier'])
         run(['codesign', '--verify', '--deep', '--strict', local])
-        known = {str(destination / 'Contents/MacOS/Retto'),
-                 str(ROOT / 'macos/build/Retto.app/Contents/MacOS/Retto')}
-        for line in run(['ps', '-axo', 'pid=,comm=']).splitlines():
-            parts = line.strip().split(None, 1)
-            if len(parts) == 2 and parts[1] in known:
-                run(['kill', '-TERM', parts[0]])
-        if destination.exists():
-            os.replace(destination, backup)
+        check_other_retto_processes(info['CFBundleIdentifier'], executables)
         try:
+            stop_install_processes(executables)
+            if destination.exists():
+                os.replace(destination, backup)
             shutil.move(local, destination)
             run(['codesign', '--verify', '--deep', '--strict', destination])
         except Exception:
-            if destination.exists():
-                os.replace(destination, work / 'Retto-failed.app')
             if backup.exists():
+                if destination.exists():
+                    os.replace(destination, work / 'Retto-failed.app')
                 os.replace(backup, destination)
+            # 옛 레토를 끈 뒤에 실패하면 꺼진 채 두지 않고 다시 켬.
+            if destination.exists() and not running_install_processes(executables):
+                run(['open', '-a', destination])
             raise
-        run(['open', '-a', destination])
+        launch_installed(destination, executables)
         if not args.keep_build:
             # 임시 폴더의 앱도 macOS 앱 목록에 올라가 레토가 여러 개로 보임. 직전 설치본만 앱이 아닌 이름으로 남김.
             shutil.rmtree(app)

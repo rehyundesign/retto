@@ -14,6 +14,9 @@ if [[ -n "$build_dir" && "$build_dir" == */retto-public-* && -d "$build_dir" ]];
   rm -rf -- "$build_dir"
 fi
 
+print -- "› 설치 자리"
+python3 -B "$APP_ROOT/scripts/test-install.py"
+
 print -- "› 자체 검사 항목이 다 보이는가"
 for candidate in /opt/homebrew/bin/node /usr/local/bin/node /usr/bin/node; do
   [[ -x "$candidate" ]] && NODE_BIN="$candidate" && break

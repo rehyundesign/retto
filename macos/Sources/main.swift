@@ -2,6 +2,7 @@
 // 실행 진입점. 진단 플래그를 먼저 처리한다.
 
 import AppKit
+import Darwin
 if let i = CommandLine.arguments.firstIndex(of: "--render-classic-gaze-preview"), i + 1 < CommandLine.arguments.count { exit(renderClassicGazePreview(to: CommandLine.arguments[i+1])) }
 if CommandLine.arguments.contains("--transcript-stream-self-test") { exit(runTranscriptStreamSelfTest()) }
 if let i = CommandLine.arguments.firstIndex(of: "--benchmark-transcript-scan"), i + 1 < CommandLine.arguments.count {
@@ -288,6 +289,42 @@ if let index = CommandLine.arguments.firstIndex(of: "--render-skin-preview"),
 }
 
 
+
+private func lockRettoLaunch() -> Int32? {
+    guard let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
+        return nil
+    }
+    let folder = support.appendingPathComponent("Retto", isDirectory: true)
+    do {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    } catch {
+        return nil
+    }
+    let lock = folder.appendingPathComponent("running.lock")
+    let descriptor = open(lock.path, O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, S_IRUSR | S_IWUSR)
+    guard descriptor >= 0 else { return nil }
+    if flock(descriptor, LOCK_EX | LOCK_NB) == 0 { return descriptor }
+    let anotherLaunch = errno == EWOULDBLOCK
+    close(descriptor)
+    if anotherLaunch { exit(0) }
+    return nil
+}
+
+// 응용 프로그램 폴더에 설치된 것끼리만 하나로 제한함. 같은 번들 ID 로 도는 시험용 빌드(임시 폴더)까지 세면 설치된 레토가 켜지지 않음.
+let installedFolders = ["/Applications/", NSHomeDirectory() + "/Applications/"]
+let instanceLock = installedFolders.contains(where: Bundle.main.bundlePath.hasPrefix) ? lockRettoLaunch() : nil
+defer {
+    if let instanceLock { close(instanceLock) }
+}
+
+// 기존 버전은 위 잠금 없이 실행될 수 있음.
+if let identifier = Bundle.main.bundleIdentifier,
+   NSRunningApplication.runningApplications(withBundleIdentifier: identifier).contains(where: {
+       $0.isFinishedLaunching && !$0.isTerminated && !$0.isEqual(NSRunningApplication.current)
+           && installedFolders.contains(where: ($0.bundleURL?.path ?? "").hasPrefix)
+   }) {
+    exit(0)
+}
 
 let app = NSApplication.shared
 let delegate = AppDelegate()
