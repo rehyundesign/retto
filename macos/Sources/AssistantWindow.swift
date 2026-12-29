@@ -4127,6 +4127,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
                 code?.enumerateMatches(in: entry.text, range: NSRange(location: 0, length: text.length)) { match, _, _ in
                     if let range = match?.range(at: 1) { tokens.insert(text.substring(with: range)) }
                 }
+                if entry.role == .assistant { tokens.formUnion(assistantLinkTokens(entry.text)) }
             case .tool:
                 if let colon = entry.text.firstIndex(of: ":") {
                     entry.text[entry.text.index(after: colon)...].split(separator: ",").forEach { tokens.insert($0.trimmingCharacters(in: .whitespaces)) }
@@ -6270,6 +6271,12 @@ func renderAssistantPreview(to path: String) -> Int32 {
         entries.append(AssistantEntry(at: now - 30, role: .user, text: "다음엔 product-manager 레포 회의록도 같이 봐 줘", engine: .claude))
         entries.append(AssistantEntry(at: now - 28, role: .tool, text: "명령 실행: gh repo view rehyundesign/product-manager", engine: .claude, toolId: "t3"))
     }
+    // --md <파일>: 마지막 답을 그 파일의 글로 바꿈(표, 인용처럼 답 서식을 볼 때).
+    if let index = CommandLine.arguments.firstIndex(of: "--md"), index + 1 < CommandLine.arguments.count,
+       let text = try? String(contentsOfFile: CommandLine.arguments[index + 1], encoding: .utf8) {
+        entries.append(AssistantEntry(at: now - 20, role: .user, text: "둘을 비교해 줘", engine: .claude))
+        entries.append(AssistantEntry(at: now - 10, role: .assistant, text: text, engine: .claude))
+    }
     for entry in entries { store.append(entry, to: conversation) }
     conversation.confirmedModel = "claude-opus-5-6"
     store.save(conversation)
@@ -6862,6 +6869,7 @@ extension AssistantWindow {
         window.setContentSize(NSSize(width: 1280, height: 760))
         window.orderFront(nil)
         wait(15, until: { pageReady }); wait(0.3)
+        for (name, code, value) in assistantMarkdownChecks { see("답 서식: " + name, code, value, 0.5) }
         func finish() -> String {
             wait(15, until: { runs.isEmpty }); wait(0.3)
             return (try? String(contentsOf: seen, encoding: .utf8)) ?? ""
