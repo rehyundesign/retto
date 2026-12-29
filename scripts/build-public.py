@@ -232,16 +232,19 @@ def main():
         sign_local(local, info['CFBundleIdentifier'])
         run(['codesign', '--verify', '--deep', '--strict', local])
         check_other_retto_processes(info['CFBundleIdentifier'], executables)
+        cleared = False
         try:
             stop_install_processes(executables)
             if destination.exists():
                 os.replace(destination, backup)
+            cleared = True
             shutil.move(local, destination)
             run(['codesign', '--verify', '--deep', '--strict', destination])
         except Exception:
+            # 옛 앱을 치운 뒤에 있는 것은 덜 옮겨졌거나 서명이 틀린 새 앱임.
+            if cleared and destination.exists():
+                os.replace(destination, work / 'Retto-failed.app')
             if backup.exists():
-                if destination.exists():
-                    os.replace(destination, work / 'Retto-failed.app')
                 os.replace(backup, destination)
             # 옛 레토를 끈 뒤에 실패하면 꺼진 채 두지 않고 다시 켬.
             if destination.exists() and not running_install_processes(executables):

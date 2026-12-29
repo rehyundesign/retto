@@ -311,6 +311,7 @@ private func lockRettoLaunch() -> Int32? {
 }
 
 // 응용 프로그램 폴더에 설치된 것끼리만 하나로 제한함. 같은 번들 ID 로 도는 시험용 빌드(임시 폴더)까지 세면 설치된 레토가 켜지지 않음.
+// 반대로 설치된 레토가 켜져 있으면 옵션 없이 연 시험용 빌드는 아래 확인에서 꺼짐.
 let installedFolders = ["/Applications/", NSHomeDirectory() + "/Applications/"]
 let instanceLock = installedFolders.contains(where: Bundle.main.bundlePath.hasPrefix) ? lockRettoLaunch() : nil
 defer {
