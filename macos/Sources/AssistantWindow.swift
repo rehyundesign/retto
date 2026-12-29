@@ -1052,6 +1052,10 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
             conversation.repoPath = member.repoPath
             conversation.baseRef = member.baseRef
         }
+        // 새 대화 화면에서 열어 둔 터미널과 탭을 이 대화의 작업 폴더 것으로 옮김. 이미 있는 브랜치에서 열었으면 열쇠가 같아 그대로. 메모는 대화 것.
+        let old = draftWorkspace ?? "new", key = conversation.workspaceKey
+        if old != key { toolbox.rekey(from: old, to: key) }
+        callPage("toolRekey", ["from": old, "to": key, "id": conversation.id])
         draftRepoPath = nil
         draftBaseRef = nil
         draftWorkspace = nil
@@ -1790,8 +1794,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
                 // 이미 있는 작업 폴더(브랜치)에서 새 대화. 보내면 같은 폴더와 브랜치를 씀.
                 // 그 작업 폴더의 대화가 다 지워졌으면 그냥 새 대화.
                 guard let key = message["ws"] as? String, let owner = workspaceMember(key) else { receive(["a": "cmd", "c": "new"]); return }
-                showEmpty()
-                draftWorkspace = key
+                showEmpty(in: key)
                 draftRepoPath = owner.repoPath
                 draftBaseRef = owner.baseRef
                 updateChrome()
@@ -2072,7 +2075,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         guard let conversation = current else {
             suggestion = nil
             updatePlaceholder()
-            callPage("chat", ["id": "new", "title": "새 대화", "home": true, "entries": [], "running": false, "picks": [], "recent": recentWork()])
+            callPage("chat", ["id": "new", "wk": toolKey, "title": "새 대화", "home": true, "entries": [], "running": false, "picks": [], "recent": recentWork()])
             return
         }
         let entries = store.entries(conversation)
@@ -2084,7 +2087,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         suggestion = AssistantPrefs.on("ghost") && !isRunning(conversation.id) ? picks.first : nil
         updatePlaceholder()
         if !AssistantPrefs.on("picks") { picks = [] }
-        var payload: [String: Any] = ["id": conversation.id, "title": conversation.title, "home": false,
+        var payload: [String: Any] = ["id": conversation.id, "wk": conversation.workspaceKey, "title": conversation.title, "home": false,
                                       "links": pageLinks(entries, conversation),
                                       "entries": pageEntries(entries), "nowMe": nowEntries(conversation), "running": isRunning(conversation.id),
                                       "picks": picks, "notes": store.notes(conversation.id)]
@@ -2127,7 +2130,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         let old = oldConversations(days: days)
         guard !old.isEmpty else { return }
         for item in old {
-            toolbox.end(item.id)
+            endTools(item)
             store.delete(item)
             unread.remove(item.id)
         }
@@ -2162,10 +2165,12 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         updateChrome()
     }
 
-    private func showEmpty() {
+    /// 새 대화 화면. key 가 있으면 그 작업 폴더(브랜치)에서 시작해, 거기 열어 둔 파일과 터미널이 그대로 보임.
+    private func showEmpty(in key: String? = nil) {
         closeSettings()
         saveDraft()
         current = nil
+        draftWorkspace = key
         toolbox.forget("new")
         restoreDraft()
         pushList()
@@ -2174,7 +2179,6 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
     }
 
     @objc private func newConversation() {
-        draftWorkspace = nil
         showEmpty()
         window.makeFirstResponder(input)
     }
@@ -2312,7 +2316,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         }
         if !AssistantPrefs.addedRepos.contains(url.path) { AssistantPrefs.addedRepos.append(url.path) }
         // 새 대화에서 추가했으면 그 레포를 바로 고름.
-        if current == nil { draftRepoPath = url.path; draftWorkspace = nil }
+        if current == nil { draftRepoPath = url.path; draftWorkspace = nil; pushChat() }
         loadContext(force: true) { [weak self] in
             self?.updateChrome()
             self?.pushList()
@@ -2806,7 +2810,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
                 return
             }
             self.rowInfo[id] = nil
-            self.callPage("filesRestored", id)
+            self.callPage("filesRestored", conversation.workspaceKey)
             self.browser.reloadFiles()
             then(undo, changed)
             // 되돌리는 동안 줄 선 말을 보냄.
@@ -2838,7 +2842,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
             if let raw = message["f"] as? String {
                 // html 파일: 읽어도 되는 곳의 파일만. 그림과 스타일은 그 파일이 든 작업 폴더나 레포 안에서만 읽음.
                 guard let file = readableFile(raw) else { return }
-                let room = readableRoots(current).first { isInside(file, [$0]) } ?? file.deletingLastPathComponent()
+                let room = readableRoots(toolOwner).first { isInside(file, [$0]) } ?? file.deletingLastPathComponent()
                 browser.show(id, url: nil, file: file.resolvingSymlinksInPath(), readRoot: room, frame: frame)
             } else if let raw = message["u"] as? String, let url = URL(string: raw) {
                 browser.show(id, url: url, file: nil, readRoot: nil, frame: frame)
@@ -2928,7 +2932,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
     }
 
     private func sendNotes(_ message: [String: Any]) {
-        guard let raw = message["v"] as? [[String: Any]], !raw.isEmpty, message["k"] as? String == toolKey, !restoring.contains(toolKey) else { return }
+        guard let raw = message["v"] as? [[String: Any]], !raw.isEmpty, message["k"] as? String == noteKey, !restoring.contains(noteKey) else { return }
         let notes = raw.prefix(100).compactMap(AssistantNote.init)
         guard notes.count == raw.count else { tell("메모를 보내지 못했어요", "비어 있는 메모가 있어요. 확인해 주세요."); return }
         let space = current.map { store.worktreesURL($0).resolvingSymlinksInPath().path + "/" }
@@ -2944,7 +2948,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
             items.append(PendingAttachment(file: url, imageData: nil, name: file.name))
         }
         items += notes.compactMap { store.clip($0.image) }.map { PendingAttachment(file: $0, imageData: nil, name: $0.lastPathComponent) }
-        let key = toolKey
+        let key = noteKey
         callPage("notesSent", ["k": key, "ids": raw.compactMap { $0["id"] as? String }])
         deliver(made.text, items)
     }
@@ -3078,7 +3082,18 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
 
     // MARK: 도구 탭(터미널, 변경, 찾기)
 
-    private var toolKey: String { current?.id ?? "new" }
+    /// 옆 보기와 터미널의 열쇠: 작업 폴더(브랜치)마다 하나. 같은 폴더를 쓰는 대화끼리 함께 씀.
+    private var toolKey: String { current?.workspaceKey ?? draftWorkspace ?? "new" }
+    /// 메모의 열쇠: 보낼 대화마다 하나.
+    private var noteKey: String { current?.id ?? "new" }
+    /// 도구가 볼 작업 폴더의 대화. 새 대화 화면이면 고른 브랜치의 대화.
+    private var toolOwner: AssistantConversation? { current ?? draftWorkspace.flatMap { workspaceMember($0) } }
+
+    /// 대화를 지울 때 터미널을 끝냄. 같은 작업 폴더를 쓰는 다른 대화가 남아 있으면 그대로 둠.
+    private func endTools(_ target: AssistantConversation) {
+        guard !store.list().contains(where: { $0.id != target.id && $0.workspaceKey == target.workspaceKey }) else { return }
+        toolbox.end(target.workspaceKey)
+    }
 
     // MARK: 나란히 보기
 
@@ -3094,9 +3109,9 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         guard sideFresh.remove(id) != nil else { return }
         assistantDefaults.set(Array(sideFresh), forKey: sideFreshKey)
         guard let target = conversation(id), id != current?.id, target.title == "새 대화", target.pinned != true,
-              !isRunning(id), queueIndices(id).isEmpty, !toolbox.isRunning(id),
+              !isRunning(id), queueIndices(id).isEmpty, !toolbox.isRunning(target.workspaceKey),
               (assistantDefaults.string(forKey: draftKeyPrefix + id) ?? "").isEmpty, store.entries(target).isEmpty else { return }
-        toolbox.end(id)
+        endTools(target)
         store.delete(target)
         reloadConversations()
     }
@@ -3191,9 +3206,9 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         callPage("sideChat", sidePayload(target, open: true))
     }
     /// 터미널이 처음 서는 곳: 이 대화의 첫 작업 폴더, 없으면 레토 home.
-    private var toolStart: URL { current.flatMap { store.worktrees($0).first } ?? store.homeURL }
+    private var toolStart: URL { toolOwner.flatMap { store.worktrees($0).first } ?? store.homeURL }
     /// 고치고 커밋해도 되는 곳: 이 대화의 작업 폴더.
-    private var toolWorktrees: [URL] { current.map { store.worktrees($0) } ?? [] }
+    private var toolWorktrees: [URL] { toolOwner.map { store.worktrees($0) } ?? [] }
     /// 파일 찾기 범위: 작업 폴더가 있으면 그곳, 없으면 내 레포 전체.
     private var toolSearchRoots: [URL] { toolWorktrees.isEmpty ? repos.map { URL(fileURLWithPath: $0.path) } : toolWorktrees }
 
@@ -3985,7 +4000,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         guard !isRunning(id) else { NSSound.beep(); return }
         queue.removeAll { $0.conversationId == id }
         assistantDefaults.removeObject(forKey: draftKeyPrefix + id)
-        toolbox.end(target.id)
+        endTools(target)
         toolbox.pruneCheckpoints(id: id, roots: store.worktrees(target), keep: [])
         store.dropCheckpoints(id)
         store.saveNotes(id, [])
@@ -4144,7 +4159,9 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
     private func readableRoots(_ conversation: AssistantConversation?) -> [URL] {
         var roots = repos.map { URL(fileURLWithPath: $0.path) } + [store.homeURL]
         if let conversation {
-            roots = store.worktrees(conversation) + roots + [store.attachmentsURL.appendingPathComponent(conversation.id)]
+            // 옆 보기 탭을 함께 쓰므로 같은 작업 폴더를 쓰는 대화의 첨부도 읽음.
+            let mates = conversations.filter { $0.id != conversation.id && $0.workspaceKey == conversation.workspaceKey }.map(\.id)
+            roots = store.worktrees(conversation) + roots + ([conversation.id] + mates).map { store.attachmentsURL.appendingPathComponent($0) }
         }
         // 나란히 열어 둔 대화의 파일도 옆 보기에서 읽음(고치기는 왼쪽 대화의 작업 폴더만).
         for id in sideOpen {
@@ -4216,7 +4233,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         let url = URL(fileURLWithPath: raw).standardizedFileURL
         var isDir: ObjCBool = false
         guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), !isDir.boolValue,
-              isInside(url, readableRoots(current)) else { return nil }
+              isInside(url, readableRoots(toolOwner)) else { return nil }
         return url
     }
 
@@ -4260,14 +4277,14 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
 
     /// 고칠 수 있는 파일: 이 대화의 작업 폴더 안(링크를 푼 실제 경로로 확인). 읽기만 설정이면 안 됨.
     private func editable(_ url: URL) -> Bool {
-        guard let current, mode(current) != "read" else { return false }
-        let worktrees = store.worktrees(current).map { $0.resolvingSymlinksInPath().standardizedFileURL }
+        guard let owner = toolOwner, activeMode != "read" else { return false }
+        let worktrees = store.worktrees(owner).map { $0.resolvingSymlinksInPath().standardizedFileURL }
         return !worktrees.isEmpty && isInside(url, worktrees)
     }
 
     /// 작업 폴더 파일의 바뀐 점: 기본 브랜치에서 갈라진 곳부터 지금 파일까지.
     private func fileDiff(_ url: URL) -> String? {
-        guard let current, let folder = store.worktrees(current).first(where: { isInside(url, [$0.resolvingSymlinksInPath().standardizedFileURL]) }),
+        guard let owner = toolOwner, let folder = store.worktrees(owner).first(where: { isInside(url, [$0.resolvingSymlinksInPath().standardizedFileURL]) }),
               let git = assistantExecutable("git", searchPath: searchPath) else { return nil }
         func run(_ arguments: [String]) -> (Int32, String) {
             let process = Process()
@@ -4387,9 +4404,9 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         }
     }
 
-    /// 레토가 파일을 고쳤으면 옆 보기에 새 글을 보냄. 웹은 열려 있는 파일만 받아 씀.
+    /// 레토가 파일을 고쳤으면 옆 보기에 새 글을 보냄. 같은 브랜치의 다른 대화가 고친 것도 보냄(탭을 함께 씀). 웹은 열려 있는 파일만 받아 씀.
     private func notifyFileChanges(_ label: String, _ conversation: AssistantConversation) {
-        guard conversation.id == current?.id, label.hasPrefix("파일 고치기:") || label.hasPrefix("파일 쓰기:"),
+        guard conversation.workspaceKey == toolKey, label.hasPrefix("파일 고치기:") || label.hasPrefix("파일 쓰기:"),
               let colon = label.firstIndex(of: ":") else { return }
         for token in label[label.index(after: colon)...].split(separator: ",") {
             if let url = resolveLink(token.trimmingCharacters(in: .whitespaces), conversation) {
@@ -5458,11 +5475,6 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         if conversation.title == "새 대화" { conversation.title = assistantTitle(from: message) }
         conversation.updatedAt = Date().timeIntervalSince1970
         store.save(conversation)
-        if conversationId == nil {
-            // 새 대화 화면에서 돌리던 터미널을 이 대화 것으로 옮김.
-            toolbox.rekey(from: "new", to: conversation.id)
-            callPage("toolRekey", ["from": "new", "to": conversation.id])
-        }
         if conversationId == nil || conversation.id == current?.id { current = conversation }
         defer { pushSide(conversation.id) }
         conversations = sortedConversations()
@@ -5854,7 +5866,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         // 열려 있는 변경 탭은 다시 불러옴(AI 가 파일을 고쳤을 수 있음).
         // 같은 작업 폴더를 쓰는 대화의 변경 탭도 다시 불러옴.
         let key = conversations.first { $0.id == conversationId }?.workspaceKey ?? conversationId
-        for id in Set([conversationId] + conversations.filter { $0.workspaceKey == key }.map(\.id)) { callPage("toolStale", id) }
+        callPage("toolStale", key)
         if let fresh = store.list().first(where: { $0.id == conversationId }), wasCurrent { current = fresh }
         let run = runs.removeValue(forKey: conversationId)
         let stoppedByUser = run?.stoppedByUser ?? false, keepQueue = run?.keepQueue ?? false
@@ -6630,6 +6642,31 @@ extension AssistantWindow {
             check("파이프로 이은 명령도 끝남", left.terminationStatus == 1)
             select(here); wait(0.4)
         } else { failed.append("둘째 대화 없음") }
+        // 같은 작업 폴더(브랜치)를 쓰는 대화는 터미널과 옆 보기를 함께 씀. 다른 대화는 따로.
+        if let here = current, let apart = store.list().first(where: { $0.workspaceKey != here.workspaceKey }) {
+            var twin = store.create(engine: .claude)
+            twin.title = "같은 브랜치"; twin.workspace = here.workspaceKey; twin.branch = here.branch
+            store.save(twin); reloadConversations()
+            let shell = toolbox.shellPid(toolKey), tabs = "R.where().tabs.join()", file = work.appendingPathComponent("Makefile").path
+            _ = js("(R.openSide('\(file)'),R.openSide('retto:chat:\(twin.id)'),1)"); wait(0.4)
+            select(twin); wait(0.6)
+            check("같은 브랜치면 같은 터미널", shell != nil && toolbox.shellPid(toolKey) == shell && js("R.where().low") == "true" && see("남은것0"))
+            check("파일 탭이 남고 나란히 보던 대화는 자리를 바꿈", js(tabs) == "\(file),retto:chat:\(here.id)")
+            let note = "(R.where().notes)"
+            check("메모는 대화마다", js(note) == "0" && noteKey == twin.id)
+            select(apart); wait(0.4)
+            check("다른 브랜치는 따로", toolKey != here.workspaceKey && !js(tabs).contains(file))
+            receive(["a": "cmd", "c": "newIn", "ws": here.workspaceKey]); wait(0.6)
+            check("같은 브랜치의 새 대화도 같은 터미널", current == nil && toolbox.shellPid(toolKey) == shell && js("R.where().low") == "true" && js(tabs).contains(file))
+            let made = createDraftConversation()
+            store.save(made); reloadConversations(); select(made); wait(0.4)
+            check("새 대화를 만들어도 그대로", made.workspaceKey == here.workspaceKey && toolbox.shellPid(toolKey) == shell && js(tabs).contains(file))
+            receive(["a": "cmd", "c": "new"]); wait(0.4)
+            check("그냥 새 대화는 따로", toolKey == "new" && !js(tabs).contains(file))
+            select(here); wait(0.4)
+            removeFromList(twin); removeFromList(made); wait(0.3)
+            check("대화 하나를 지워도 터미널이 남음", toolbox.shellPid(toolKey) == shell)
+        } else { failed.append("브랜치가 다른 대화 없음") }
         // 새 대화가 id 를 받으면 터미널이 따라감.
         let old = toolKey
         toolbox.rekey(from: old, to: "moved"); toolbox.write("moved", "exit 3\r"); wait(0.8)
@@ -6904,6 +6941,25 @@ extension AssistantWindow {
             select(target); wait(0.8)
             check("저장이 막힌 글이 남음", js("(\(editor)||{}).value") == "내가 고친 글" && js("document.getElementById('pban').hidden") == "false"
                 && (try? String(contentsOf: file, encoding: .utf8)) == "디스크에서 바뀐 글")
+            // 같은 브랜치의 "읽기만" 대화를 보는 사이 앞 대화가 파일을 거듭 고쳐도 쓰던 글이 남고, 안 쓰던 파일은 새 글로 바뀜.
+            var mate = store.create(engine: .claude)
+            mate.title = "읽기만 짝"; mate.workspace = target.workspaceKey; mate.mode = "read"
+            store.save(mate); reloadConversations(); select(mate); wait(0.8)
+            func rewrite(_ text: String) {
+                try? text.write(to: file, atomically: true, encoding: .utf8)
+                notifyFileChanges("파일 고치기: \(file.path)", target); wait(0.4)
+            }
+            let kept = { js("(\(editor)||{}).value") == "내가 고친 글" && js("document.getElementById('pban').hidden") == "false" && self.hasUnsavedFiles }
+            rewrite("레토 글 하나"); rewrite("레토 글 둘")
+            check("읽기만 대화로 옮겨도 쓰던 글이 남음", kept())
+            _ = js("(R.saveAll(),1)"); wait(0.5)
+            check("막힌 저장은 직접 고르라고 알림", js("!document.getElementById('dlg').hidden") == "true")
+            _ = js("(document.querySelector('#dlg button').click(),1)"); wait(0.3)
+            check("막힌 저장 뒤에도 남음", kept() && (try? String(contentsOf: file, encoding: .utf8)) == "레토 글 둘")
+            _ = js("(\(editor).value='레토 글 둘',\(editor).dispatchEvent(new Event('input')),1)"); wait(0.1)
+            rewrite("디스크에서 바뀐 글")
+            check("같은 브랜치의 다른 대화가 고친 글이 보임", js(body).contains("디스크에서 바뀐 글"))
+            select(target); wait(0.8); removeFromList(mate)
             // 고치던 글이 남아 있으면 탭을 닫을 때 묻는 창이 떠서 디스크 글과 맞춤.
             _ = js("(\(editor).value='디스크에서 바뀐 글',\(editor).dispatchEvent(new Event('input')),1)"); wait(0.1)
             select(first); wait(0.5)
