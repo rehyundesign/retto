@@ -623,17 +623,36 @@ struct AssistantRepo: Equatable {
 
 /// 이 맥에서 owner 가 주인인 GitHub 레포 폴더를 찾는다. 자주 쓰는 폴더 두 단계까지만 본다.
 /// 레포를 찾는 기본 폴더(홈 기준). 설정의 "레포 찾는 폴더"에서 더할 수 있음.
-let assistantDefaultRepoRoots = ["Documents", "Developer", "Projects", "code", "src", "orca/workspaces", "GitHub"]
+let assistantDefaultRepoRoots = ["Developer", "Projects", "code", "src", "orca/workspaces", "GitHub"]
 
 func discoverPersonalRepos(owner: String, home: URL = FileManager.default.homeDirectoryForCurrentUser,
                            extraRoots: [String] = []) -> [AssistantRepo] {
     guard !owner.isEmpty else { return [] }
     let fm = FileManager.default
-    let roots = assistantDefaultRepoRoots.map { home.appendingPathComponent($0) }
-        + extraRoots.map { URL(fileURLWithPath: $0) }
+    // 자동 탐색에서 macOS 파일 접근 요청이 뜨지 않도록 보호 폴더를 먼저 거름.
+    let protectedNames = ["Desktop", "Documents", "Downloads", "Library/Mobile Documents", "Library/CloudStorage"]
+    let protectedPaths = [home.standardizedFileURL, home.resolvingSymlinksInPath()].flatMap { root in
+        protectedNames.map { root.appendingPathComponent($0).path.lowercased() }
+    } + ["/volumes"]
+    func isProtected(_ url: URL) -> Bool {
+        let path = url.standardizedFileURL.path.lowercased()
+        return protectedPaths.contains { path == $0 || path.hasPrefix($0 + "/") }
+    }
+    // 설정에서 직접 더한 폴더 안은 허락받은 자리로 봄. 원본 레포가 거기 있는 작업 폴더도 찾음.
+    let chosenPaths = extraRoots.map { URL(fileURLWithPath: $0) }.flatMap { [$0.standardizedFileURL, $0.resolvingSymlinksInPath()] }
+        .map { $0.path.lowercased() }
+    func canScanAutomatically(_ url: URL) -> Bool {
+        [url, url.resolvingSymlinksInPath()].allSatisfy { place in
+            let path = place.standardizedFileURL.path.lowercased()
+            return !isProtected(place) || chosenPaths.contains { path == $0 || path.hasPrefix($0 + "/") }
+        }
+    }
+
     var found: [String: AssistantRepo] = [:]
-    func visit(_ directory: URL, depth: Int) {
-        if let config = gitConfigURL(for: directory),
+    func visit(_ directory: URL, depth: Int, automatic: Bool) {
+        if !automatic || canScanAutomatically(directory.appendingPathComponent(".git")),
+           let config = gitConfigURL(for: directory),
+           !automatic || canScanAutomatically(config),
            let text = try? String(contentsOf: config, encoding: .utf8),
            let slug = githubRepoSlug(fromGitConfig: text) {
             if slug.split(separator: "/").first?.lowercased() == owner.lowercased() {
@@ -645,11 +664,19 @@ func discoverPersonalRepos(owner: String, home: URL = FileManager.default.homeDi
         guard depth > 0,
               let children = try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.isDirectoryKey],
                                                          options: [.skipsHiddenFiles]) else { return }
-        for child in children where (try? child.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true {
-            visit(child, depth: depth - 1)
+        for child in children {
+            guard (!automatic || canScanAutomatically(child)),
+                  (try? child.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else { continue }
+            visit(child, depth: depth - 1, automatic: automatic)
         }
     }
-    for root in roots { visit(root, depth: 2) }
+    for name in assistantDefaultRepoRoots {
+        let root = home.appendingPathComponent(name)
+        if canScanAutomatically(root) { visit(root, depth: 2, automatic: true) }
+    }
+    for path in extraRoots {
+        visit(URL(fileURLWithPath: path), depth: 2, automatic: false)
+    }
     return found.values.sorted { $0.path < $1.path }
 }
 
@@ -2279,17 +2306,26 @@ func runAssistantSelfTest() -> Int32 {
         try? fm.createDirectory(at: git, withIntermediateDirectories: true)
         try? "[remote \"origin\"]\n\turl = \(url)\n".write(to: git.appendingPathComponent("config"), atomically: true, encoding: .utf8)
     }
-    makeRepo("Documents/mine", url: "git@github.com:Octo/mine.git")
-    makeRepo("Documents/work", url: "git@github.com:company/work.git")
+    makeRepo("Developer/mine", url: "git@github.com:Octo/mine.git")
+    makeRepo("Developer/work", url: "git@github.com:company/work.git")
+    makeRepo("Documents/notes", url: "git@github.com:Octo/notes.git")
     let worktree = temp.appendingPathComponent("orca/workspaces/mine/feature")
     try? fm.createDirectory(at: worktree, withIntermediateDirectories: true)
-    let mainGit = temp.appendingPathComponent("Documents/mine/.git/worktrees/feature")
+    let mainGit = temp.appendingPathComponent("Developer/mine/.git/worktrees/feature")
     try? fm.createDirectory(at: mainGit, withIntermediateDirectories: true)
     try? "gitdir: \(mainGit.path)\n".write(to: worktree.appendingPathComponent(".git"), atomically: true, encoding: .utf8)
+    let protectedWorktree = temp.appendingPathComponent("orca/workspaces/mine/notes-worktree")
+    try? fm.createDirectory(at: protectedWorktree, withIntermediateDirectories: true)
+    let protectedGit = temp.appendingPathComponent("Documents/notes/.git/worktrees/notes-worktree")
+    try? "gitdir: \(protectedGit.path)\n".write(to: protectedWorktree.appendingPathComponent(".git"), atomically: true, encoding: .utf8)
     let repos = discoverPersonalRepos(owner: "octo", home: temp)
+    let selectedRepos = discoverPersonalRepos(owner: "octo", home: temp,
+                                              extraRoots: [temp.appendingPathComponent("Documents").path])
     let discoveryOK = Set(repos.map { URL(fileURLWithPath: $0.path).lastPathComponent }) == ["mine", "feature"]
         && repos.allSatisfy { $0.slug == "Octo/mine" }
-        && Set(repos.compactMap(\.gitDir)) == [temp.appendingPathComponent("Documents/mine/.git").standardizedFileURL.path]
+        && Set(repos.compactMap(\.gitDir)) == [temp.appendingPathComponent("Developer/mine/.git").standardizedFileURL.path]
+        && Set(selectedRepos.map(\.slug)) == ["Octo/mine", "Octo/notes"]
+        && Set(selectedRepos.map { URL(fileURLWithPath: $0.path).lastPathComponent }) == ["mine", "feature", "notes", "notes-worktree"]
 
     let environment = assistantEnvironment(
         base: ["PATH": "/usr/bin", "ANTHROPIC_API_KEY": "old", "ORCA_AGENT_SESSION_ID": "x", "HOME": "/Users/a",
