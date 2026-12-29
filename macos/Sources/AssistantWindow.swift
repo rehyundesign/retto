@@ -340,6 +340,41 @@ final class AssistantShadeView: NSView {
     override func mouseDown(with event: NSEvent) {}
 }
 
+/// luxia 가 지금 보고 있는 화면: 맨 앞 앱(레토 말고)의 맨 위 창이 있는 화면. 못 찾으면 마우스가 있는 화면.
+func assistantLookingScreen() -> NSScreen? {
+    let mine = getpid()
+    let front = NSWorkspace.shared.frontmostApplication.map(\.processIdentifier).flatMap { $0 == mine ? nil : $0 }
+    let list = (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]) ?? []
+    // 맨 앞 앱의 창을 먼저, 없으면 레토가 아닌 맨 위 보통 창.
+    // 보이지 않는 창(alpha 0)과 띠처럼 작은 창은 뺌. Orca, Slack, Chrome 은 본 창보다 앞에 이런 창이 있음.
+    let normal = list.filter {
+        guard ($0[kCGWindowLayer as String] as? Int) == 0, ($0[kCGWindowOwnerPID as String] as? pid_t) != mine,
+              (($0[kCGWindowAlpha as String] as? Double) ?? 1) > 0.05,
+              let b = $0[kCGWindowBounds as String] as? [String: CGFloat], (b["Width"] ?? 0) >= 160, (b["Height"] ?? 0) >= 120 else { return false }
+        return true
+    }
+    let pick = normal.first { ($0[kCGWindowOwnerPID as String] as? pid_t) == front } ?? normal.first
+    if let bounds = pick?[kCGWindowBounds as String] as? [String: CGFloat],
+       let x = bounds["X"], let y = bounds["Y"], let w = bounds["Width"], let h = bounds["Height"], let top = NSScreen.screens.first {
+        // CG 좌표는 기본 화면 왼쪽 위가 원점이고 아래로 늘어남. 창이 가장 많이 걸친 화면을 고름.
+        let rect = NSRect(x: x, y: top.frame.maxY - y - h, width: w, height: h)
+        let best = NSScreen.screens.map { ($0, $0.frame.intersection(rect)) }.filter { !$0.1.isNull }
+            .max { $0.1.width * $0.1.height < $1.1.width * $1.1.height }
+        if let best, best.1.width * best.1.height > 0 { return best.0 }
+    }
+    let mouse = NSEvent.mouseLocation
+    return NSScreen.screens.first { $0.frame.contains(mouse) }
+}
+
+/// 다른 화면으로 옮길 때 창 자리. 크기는 그대로(화면보다 크면 줄임), 화면 안 같은 비율 자리, 넘치면 안으로 넣음.
+func assistantPlace(_ frame: NSRect, from: NSRect, to: NSRect) -> NSRect {
+    let w = min(frame.width, to.width), h = min(frame.height, to.height)
+    let rx = from.width > frame.width ? (frame.minX - from.minX) / (from.width - frame.width) : 0.5
+    let ry = from.height > frame.height ? (frame.minY - from.minY) / (from.height - frame.height) : 0.5
+    let x = to.minX + (to.width - w) * min(1, max(0, rx)), y = to.minY + (to.height - h) * min(1, max(0, ry))
+    return NSRect(x: x, y: y, width: w, height: h)
+}
+
 /// 제목 막대 대신 창을 끄는 띠. 창 맨 위 28pt.
 final class AssistantDragStrip: NSView {
     /// 띠 아래에 깔린 화면의 단추와 탭 자리(창 기준). 그 자리는 클릭을 화면으로 넘김.
@@ -1169,8 +1204,17 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
             }
         }
         installEditMenuIfNeeded()
+        // 지금 보고 있는 창이 있는 화면과 데스크톱으로 가져와 그 창 위에 띄움.
+        if !window.styleMask.contains(.fullScreen) { window.collectionBehavior.insert(.moveToActiveSpace) }
+        // 레토를 쓰는 중에 이미 보이는 창이면 옮기지 않음. 전체 화면이면 그대로 둠.
+        let using = NSApp.isActive && window.isVisible && !window.isMiniaturized
+        if !using, !window.styleMask.contains(.fullScreen),
+           let target = assistantLookingScreen(), let now = window.screen ?? NSScreen.screens.first, now != target {
+            window.setFrame(assistantPlace(window.frame, from: now.visibleFrame, to: target.visibleFrame), display: false)
+        }
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
+        window.orderFrontRegardless()
         // 설정이 열려 있으면 숨은 입력칸에 글이 들어가지 않게 입력칸에 포커스를 주지 않음.
         if !settingsOpen && !tasksOpen { window.makeFirstResponder(input) }
         loadContext()
@@ -7532,6 +7576,8 @@ extension AssistantWindow {
         see("좁은 창에서 겹쳐 보임", "document.getElementById('pgrid').classList.contains('over')+','+R.where().shown.join()", "true,pmain,pside")
         _ = js("(document.getElementById('pmain').dispatchEvent(new MouseEvent('mousedown',{bubbles:true})),1)")
         see("문서를 누르면 도구가 닫힘", "R.where().shown.join()", "pmain")
+        // 목록을 접는 움직임이 끝난 뒤에 잼. 맥이 바쁘면 움직임이 늦어 중간 폭을 재던 것(2026-12-28).
+        wait(3, until: { abs(self.dock.frame.minX - self.dockLeading.constant) < 1 })
         let edges = [modeButton, modelButton, sendButton].map { $0.convert($0.bounds, to: card) }
         check("좁은 창에서 입력칸이 안 잘림", edges.allSatisfy { $0.minX >= 0 && $0.maxX <= card.bounds.width } && card.frame.minX >= 0)
         window.orderOut(nil)
