@@ -341,6 +341,33 @@ final class AssistantShadeView: NSView {
 }
 
 /// 제목 막대 대신 창을 끄는 띠. 창 맨 위 28pt.
+/// luxia 가 지금 보고 있는 화면: 맨 앞 앱(레토 말고)의 맨 위 창이 있는 화면. 못 찾으면 마우스가 있는 화면.
+func assistantLookingScreen() -> NSScreen? {
+    let mine = getpid()
+    let front = NSWorkspace.shared.frontmostApplication.map(\.processIdentifier).flatMap { $0 == mine ? nil : $0 }
+    let list = (CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]) ?? []
+    // 맨 앞 앱의 창을 먼저, 없으면 레토가 아닌 맨 위 보통 창.
+    let normal = list.filter { ($0[kCGWindowLayer as String] as? Int) == 0 && ($0[kCGWindowOwnerPID as String] as? pid_t) != mine }
+    let pick = normal.first { ($0[kCGWindowOwnerPID as String] as? pid_t) == front } ?? normal.first
+    if let bounds = pick?[kCGWindowBounds as String] as? [String: CGFloat],
+       let x = bounds["X"], let y = bounds["Y"], let w = bounds["Width"], let h = bounds["Height"], let top = NSScreen.screens.first {
+        // CG 좌표는 기본 화면 왼쪽 위가 원점이고 아래로 늘어남.
+        let center = NSPoint(x: x + w / 2, y: top.frame.maxY - (y + h / 2))
+        if let hit = NSScreen.screens.first(where: { $0.frame.contains(center) }) { return hit }
+    }
+    let mouse = NSEvent.mouseLocation
+    return NSScreen.screens.first { $0.frame.contains(mouse) }
+}
+
+/// 다른 화면으로 옮길 때 창 자리. 크기는 그대로(화면보다 크면 줄임), 화면 안 같은 비율 자리, 넘치면 안으로 넣음.
+func assistantPlace(_ frame: NSRect, from: NSRect, to: NSRect) -> NSRect {
+    let w = min(frame.width, to.width), h = min(frame.height, to.height)
+    let rx = from.width > frame.width ? (frame.minX - from.minX) / (from.width - frame.width) : 0.5
+    let ry = from.height > frame.height ? (frame.minY - from.minY) / (from.height - frame.height) : 0.5
+    let x = to.minX + (to.width - w) * min(1, max(0, rx)), y = to.minY + (to.height - h) * min(1, max(0, ry))
+    return NSRect(x: x, y: y, width: w, height: h)
+}
+
 final class AssistantDragStrip: NSView {
     /// 띠 아래에 깔린 화면의 단추와 탭 자리(창 기준). 그 자리는 클릭을 화면으로 넘김.
     var isHole: (NSPoint) -> Bool = { _ in false }
@@ -1169,8 +1196,14 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
             }
         }
         installEditMenuIfNeeded()
+        // 지금 보고 있는 창이 있는 화면과 데스크톱으로 가져와 그 창 위에 띄움.
+        window.collectionBehavior.insert(.moveToActiveSpace)
+        if let target = assistantLookingScreen(), let now = window.screen ?? NSScreen.screens.first, now != target {
+            window.setFrame(assistantPlace(window.frame, from: now.visibleFrame, to: target.visibleFrame), display: false)
+        }
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
+        window.orderFrontRegardless()
         // 설정이 열려 있으면 숨은 입력칸에 글이 들어가지 않게 입력칸에 포커스를 주지 않음.
         if !settingsOpen && !tasksOpen { window.makeFirstResponder(input) }
         loadContext()
@@ -7508,6 +7541,8 @@ extension AssistantWindow {
         see("좁은 창에서 겹쳐 보임", "document.getElementById('pgrid').classList.contains('over')+','+R.where().shown.join()", "true,pmain,pside")
         _ = js("(document.getElementById('pmain').dispatchEvent(new MouseEvent('mousedown',{bubbles:true})),1)")
         see("문서를 누르면 도구가 닫힘", "R.where().shown.join()", "pmain")
+        // 목록을 접는 움직임이 끝난 뒤에 잼. 맥이 바쁘면 움직임이 늦어 중간 폭을 재던 것(2026-12-28).
+        wait(3, until: { abs(self.dock.frame.minX - self.dockLeading.constant) < 1 })
         let edges = [modeButton, modelButton, sendButton].map { $0.convert($0.bounds, to: card) }
         check("좁은 창에서 입력칸이 안 잘림", edges.allSatisfy { $0.minX >= 0 && $0.maxX <= card.bounds.width } && card.frame.minX >= 0)
         window.orderOut(nil)
