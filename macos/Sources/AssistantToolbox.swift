@@ -16,7 +16,7 @@ final class AssistantToolbox {
     /// GitHub 읽기는 느려서 git 과 따로 세움.
     let prQueue = DispatchQueue(label: "retto.toolbox.pr", qos: .utility)
     private let gh: URL?
-    /// 대화마다 터미널 하나. 옆 보기나 창을 닫아도 돌고, 레토를 끄면 끝남.
+    /// 작업 폴더(브랜치)마다 터미널 하나. 옆 보기나 창을 닫아도 돌고, 레토를 끄면 끝남.
     private var shells: [String: AssistantShell] = [:]
     private var ending: [AssistantShell] = []
     /// 새 대화에서 연 터미널이 대화 id 를 받은 뒤에도 그 id 로 알리도록 옛 열쇠를 새 열쇠로 이음.

@@ -1,6 +1,7 @@
 import AppKit
 import ApplicationServices
 import CryptoKit
+import os
 import UniformTypeIdentifiers
 // 이 맥에 켜진 카카오톡 앱을 손쉬운 사용으로 읽고, 직접 쓴 글을 대신 넣어 보냄.
 // 카톡을 앞으로 가져오지 않음. 읽은 글은 화면에만 보내고 파일, 기록, AI 에는 넘기지 않음. 받은 사진은 자리(경로)와 크기만 설정에 적음.
@@ -41,7 +42,7 @@ struct KakaoPiece {
 }
 
 enum KakaoProblem: String, Error {
-    case permission, off, list, room, twins, opened, draft, leftDraft, focus, send, unsure, long, gone, elsewhere, noMedia, noMenu, expired, noFile, already, folder, sheet, busySave, upload
+    case permission, off, list, room, twins, opened, draft, leftDraft, stuck, focus, send, unsure, long, gone, elsewhere, noMedia, noMenu, expired, noFile, already, folder, sheet, busySave, upload
     var message: String {
         switch self {
         case .permission: return "레토가 카톡 창을 읽으려면 손쉬운 사용 권한이 필요해요."
@@ -63,6 +64,7 @@ enum KakaoProblem: String, Error {
         case .busySave: return "앞에 누른 것을 받는 중이에요. 끝난 뒤 다시 눌러 주세요."
         case .gone: return "방을 다시 여는 중이에요."
         case .draft: return "카톡에서 방금 이 방에 글을 치고 있어서 보내지 않았어요. 카톡에서 마저 보내거나 지운 뒤 다시 해 주세요."
+        case .stuck: return "카톡 입력칸에 남은 글을 치우지 못해서 보내지 않았어요. 그 글은 레토에도 따로 보여 둘게요. 카톡 입력칸을 비운 뒤 다시 해 주세요."
         case .leftDraft: return "카톡 입력칸에 멘션(@)이나 이모티콘이 든 글이 남아 있어서 보내지 않았어요. 치우면 멘션과 그림이 사라져요. 카톡에서 그 글을 보내거나 지운 뒤 다시 해 주세요."
         case .focus: return "카톡에서 다른 칸을 쓰는 중이라 멈췄어요. 잠시 뒤 다시 해 주세요."
         case .send: return "보내지 못했어요. 쓴 글은 그대로 남겨 뒀어요."
@@ -129,6 +131,11 @@ private let kakaoClock = try! NSRegularExpression(pattern: "(오전|오후) \\d{
 private let kakaoUnread = try! NSRegularExpression(pattern: "^(?:(?:오전|오후) \\d{1,2}:\\d{2}, )?\\S{2,4} (\\d+)$")
 
 /// 대화 한 줄. who 는 앞 줄의 보낸 사람(이름은 이어진 말의 첫 줄에만 있음).
+/// 상대가 글을 치는 동안 카톡이 대화 끝에 잠깐 두는 줄. 사진이 아님.
+func kakaoTypingRow(_ cell: [KakaoPiece]) -> Bool {
+    cell.contains { $0.role == "AXImage" && $0.label.lowercased().hasPrefix("chatmsg bg typing") }
+}
+
 func kakaoMessage(_ cell: [KakaoPiece], who: inout String) -> KakaoMessage? {
     let body = cell.filter { ["AXTextArea", "AXImage", "AXGroup"].contains($0.role) }
     var time = "", unread = 0, names: [String] = []
@@ -145,6 +152,11 @@ func kakaoMessage(_ cell: [KakaoPiece], who: inout String) -> KakaoMessage? {
         if label.range(of: "^\\d{4}년 ", options: .regularExpression) != nil { who = ""; return KakaoMessage(kind: .day, text: label) }
         let text = names.joined(separator: " ")
         return text.isEmpty ? nil : KakaoMessage(kind: .notice, text: text)
+    }
+    // 줄에 이름이 없으면 누구인지 모르므로 앞에 말한 사람 이름을 쓰지 않음.
+    if kakaoTypingRow(cell) {
+        let name = names.first { !$0.isEmpty } ?? ""
+        return KakaoMessage(kind: .notice, text: name.isEmpty ? "입력 중" : "\(name) 입력 중")
     }
     // 상대 말풍선은 프로필 사진 자리 바로 옆(55에서 61)에서, 내 말풍선은 80 넘어서 시작함.
     let mine = first.left > 70
@@ -300,29 +312,59 @@ struct KakaoShelf {
 }
 
 /// 모든 함수는 한 줄로 된 뒤쪽 큐에서만 부름.
-/// 카톡에 실제로 키를 친 때. 카톡이 맨 앞인 동안 레토 밖에서 누른 키만 셈.
-/// 카톡이 스스로 앞으로 나와 입력칸에 초점이 가 있는 것만으로 "쓰는 중"으로 보지 않게 함(2026-12-28 luxia 가 카톡을 안 건드렸는데 막힘).
+/// 카톡이 맨 앞일 때 친 키를 직접 쓰는 것으로 볼지. 방을 열거나 보내는 사이 카톡이 스스로 앞으로 나오면,
+/// 레토에 치던 글자가 카톡으로 들어가 "쓰는 중"으로 잘못 막혔음(2026-12-29).
+/// 앞으로 나오기 직전에 누른 손짓(클릭, ⌘, ⌃, ⌥, Enter)이 있거나, 나온 뒤 카톡을 눌렀거나, 돌려놓기(KakaoFocusGuard)가 끝나고도 계속 앞에 있으면 직접 쓰는 것임.
+func kakaoByHand(came: Date, hand: Date, now: Date) -> Bool {
+    hand.timeIntervalSince(came) > -KakaoFocusGuard.recent || now.timeIntervalSince(came) > KakaoFocusGuard.limit + 1
+}
+
+/// 카톡에 직접 키를 친 때. 카톡이 맨 앞인 동안 레토 밖에서 누른 키만 셈.
 final class KakaoTyping {
     static let shared = KakaoTyping()
     private let lock = NSLock()
     private var last = Date.distantPast
-    private var monitor: Any?
+    // 아래 값은 모두 메인에서만 씀.
+    private var came = Date.distantPast, hand = Date.distantPast
+    private var monitors: [Any] = []
+    private var watcher: NSObjectProtocol?
     private init() {
         DispatchQueue.main.async {
-            self.monitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] _ in
-                guard NSWorkspace.shared.frontmostApplication?.bundleIdentifier == KakaoApp.bundle else { return }
-                self?.lock.lock(); self?.last = Date(); self?.lock.unlock()
+            self.watcher = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] note in
+                guard (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleIdentifier == KakaoApp.bundle else { return }
+                self?.came = Date()
             }
+            if let away = NSEvent.addGlobalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .flagsChanged], handler: { [weak self] in self?.saw($0) }) { self.monitors.append(away) }
+            // 레토를 쓰다가 ⌘Tab 이나 단축키(⌃, ⌥)로 옮겨 가는 것. 트랙패드로 데스크톱을 넘긴 것은 몰라서, 그때는 5초 뒤부터 셈.
+            if let here = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged, handler: { [weak self] in self?.saw($0); return $0 }) { self.monitors.append(here) }
         }
     }
-    /// 최근 몇 초 안에 카톡에 키를 쳤는지.
-    func recently(_ seconds: TimeInterval = 8) -> Bool { lock.lock(); defer { lock.unlock() }; return Date().timeIntervalSince(last) < seconds }
+    private func saw(_ event: NSEvent) {
+        let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier == KakaoApp.bundle
+        switch event.type {
+        case .leftMouseDown: hand = Date()
+        case .flagsChanged: if [54, 55, 58, 59, 61, 62].contains(event.keyCode) { hand = Date() }
+        case .keyDown:
+            // 실행기에서 Enter 로 카톡을 고른 것. 카톡 안의 Enter 는 옮겨 간 손짓이 아님.
+            if !front { if [36, 76].contains(event.keyCode) { hand = Date() }; return }
+            guard kakaoByHand(came: came, hand: hand, now: Date()) else { return }
+            lock.lock(); last = Date(); lock.unlock()
+        default: break
+        }
+    }
+    /// 마지막으로 직접 친 뒤 지난 시간.
+    var since: TimeInterval { lock.lock(); defer { lock.unlock() }; return Date().timeIntervalSince(last) }
+    /// 최근 몇 초 안에 카톡에 직접 키를 쳤는지.
+    func recently(_ seconds: TimeInterval = 8) -> Bool { since < seconds }
 }
 
 final class KakaoApp: KakaoSource {
     static let bundle = "com.kakao.KakaoTalkMac"
     var inUse: Bool { NSWorkspace.shared.frontmostApplication?.bundleIdentifier == Self.bundle }
     private let typing = KakaoTyping.shared
+    /// 못 보낸 까닭을 찾는 기록. 방 이름과 글은 남기지 않고 길이와 상태만 적음.
+    /// 보는 법: log show --last 1d --predicate 'subsystem == "com.luxia.retto" AND category == "kakao"'
+    private let log = Logger(subsystem: "com.luxia.retto", category: "kakao")
     /// 레토가 카톡 입력칸에 넣고 아직 보낸 것을 확인 못 한 글의 지문(방 이름과 글의 해시). 원문은 남기지 않음.
     /// 입력칸에 남으면 다음 보내기 때 쓰던 글로 오해하지 않고 비움. 보낸 것이 확인되면 지움. 레토를 다시 켜도 알아보게 저장, 최근 5개만.
     private var wrote: [String] {
@@ -584,14 +626,23 @@ final class KakaoApp: KakaoSource {
         guard let draft = typed(box) else { throw KakaoProblem.send }
         if draft.isEmpty { return "" }
         // 쓰는 중: 카톡이 맨 앞이고 초점이 이 칸이며, 방금 카톡에 실제로 키를 쳤을 때만. 레토가 남긴 글을 고치는 중이어도 건드리지 않음.
-        if inUse, typing.recently(), let focus = element(root, "AXFocusedUIElement"), CFEqual(focus, box) { throw KakaoProblem.draft }
+        let front = inUse, since = typing.since, focused = element(root, "AXFocusedUIElement").map { CFEqual($0, box) } ?? false
+        func note(_ why: String) {
+            log.notice("\(why, privacy: .public): 남은 글 \(draft.count, privacy: .public)자, 지금 \(self.typed(box)?.count ?? -1, privacy: .public)자, 카톡이 앞 \(front, privacy: .public), 초점 \(focused, privacy: .public), 직접 친 지 \(Int(min(since, 9999)), privacy: .public)초")
+        }
+        if front, focused, typing.recently() { note("쓰는 중이라 막음"); throw KakaoProblem.draft }
         // 레토가 전에 이 방에 넣고 남은 글이면 쓰던 글이 아님. 비우고 돌려놓지 않음.
         let mine = kakaoWroteBefore(draft, room: roomName, wrote)
-        guard mine || kakaoCanSetAside(draft) else { throw KakaoProblem.leftDraft }
+        guard mine || kakaoCanSetAside(draft) else { note("멘션이나 이모티콘이라 막음"); throw KakaoProblem.leftDraft }
+        // 카톡이 바빠 한 번에 안 비워질 때가 있어 한 번 더 함. 그사이 글이 달라졌으면 누가 쓰는 것이라 건드리지 않음.
         write(box, "")
-        guard waitFor(1, { typed(box)?.isEmpty == true }) else {
-            if typed(box) != draft { write(box, draft) }
-            throw KakaoProblem.draft
+        var empty = waitFor(1) { typed(box)?.isEmpty == true }
+        if !empty, typed(box) == draft { write(box, ""); empty = waitFor(1.5) { typed(box)?.isEmpty == true } }
+        guard empty else {
+            note("남은 글을 못 치움")
+            // 카톡이 뒤늦게 비울 수도 있어, 지금 그대로 보여도 레토가 보여 주게 남겨 둠.
+            if !mine, !kakaoSame(draft, "") { leftover = draft }
+            throw KakaoProblem.stuck
         }
         // 빈칸이나 줄바꿈만 있던 것과 레토가 남긴 글은 돌려놓지 않음.
         return mine || kakaoSame(draft, "") ? "" : draft
@@ -888,14 +939,21 @@ final class KakaoApp: KakaoSource {
         let window = try currentRoom(), root = try root()
         guard let box = input(window), let button = children(window).first(where: { text($0, "AXRole") == "AXButton" && text($0, "AXTitle") == "전송" }) else { throw KakaoProblem.send }
         guard let table = child(window, where: { text($0, "AXRole") == "AXTable" }) else { throw KakaoProblem.send }
+        // 카톡이 스스로 앞에 나와 있으면 치던 글자가 섞일 수 있어, 쓰던 앱으로 돌아갈 때까지 잠깐 기다림.
+        if inUse, !typing.recently() { _ = waitFor(2) { !inUse } }
         let draft = try setAside(box, root)
         defer { putBack(draft, box) }
-        let before = children(table).count
+        // 상대의 "입력 중" 줄은 보내는 사이 생기거나 없어져서 빼고 셈.
+        func count() -> Int {
+            let rows = children(table)
+            return rows.count - rows.suffix(4).filter { kakaoTypingRow(cell($0)) }.count
+        }
+        let before = count()
         // 대화 끝 쪽에 새 줄로 생긴 내 글만 보낸 것으로 봄.
         func landed() -> Bool {
             // 넣은 글이 입력칸에 남아 있으면, 대화에 같은 옛 글이 있어도 보낸 것이 아님.
             guard let now = typed(box), !kakaoSame(now, message) else { return false }
-            return children(table).count > before && ((try? messages(limit: 8)) ?? []).contains { $0.mine && kakaoSent($0.text, message) }
+            return count() > before && ((try? messages(limit: 8)) ?? []).contains { $0.mine && kakaoSent($0.text, message) }
         }
         // 레토가 넣은 글일 때만 비움. 그사이 카톡에 직접 쓴 글은 지우지 않음.
         func clear() { if let now = typed(box), kakaoSame(now, message) { AXUIElementSetAttributeValue(box, "AXValue" as CFString, "" as CFString) } }
@@ -1501,6 +1559,15 @@ func kakaoSelfTest() -> Bool {
     let preview = KakaoPiece(role: "AXScrollArea", children: [area("곧 가요", 0)])
     let row = kakaoRoom([word("모임 3", 73), word("12명", 175, id: "Count Label"), word("오후 10:11, 새 메시지", 245), preview, word("안읽음 128", 270)])
     let plain = kakaoRoom([word("하늘", 73), word("어제", 245), preview])
+    // 카톡이 스스로 나온 직후에 들어간 글자는 쓰는 중이 아님. 누르고 갔거나, 나온 뒤 눌렀거나, 오래 앞에 있으면 쓰는 중.
+    let came = Date()
+    guard !kakaoByHand(came: came, hand: came.addingTimeInterval(-5), now: came.addingTimeInterval(1)),
+          kakaoByHand(came: came, hand: came.addingTimeInterval(-0.3), now: came.addingTimeInterval(1)),
+          kakaoByHand(came: came, hand: came.addingTimeInterval(2), now: came.addingTimeInterval(3)),
+          kakaoByHand(came: came, hand: .distantPast, now: came.addingTimeInterval(20)) else { return false }
+    var typist = "하늘"
+    guard kakaoMessage([KakaoPiece(role: "AXImage", label: "chatmsg bg typing white", left: 52), KakaoPiece(role: "AXImage", left: 62)], who: &typist)
+            == KakaoMessage(kind: .notice, text: "입력 중"), typist == "하늘" else { return false }
     guard kakaoCanSetAside("쓰던 글\n"), !kakaoCanSetAside("이모티콘 \u{FFFC}"), !kakaoCanSetAside("@하늘 안녕") else { return false }
     let marks = [kakaoWroteMark("하늘", "저녁에 도서관 앞에서 봐요"), kakaoWroteMark("하늘", "@하늘 내일 봐요"), kakaoWroteMark("하늘", "네")]
     guard kakaoWroteBefore("저녁에 도서관\n앞에서 봐요", room: "하늘", marks), kakaoWroteBefore("@하늘 내일 봐요", room: "하늘", marks),

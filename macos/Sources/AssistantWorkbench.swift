@@ -105,10 +105,10 @@ const WEB={};let webTold='',webRaf=0,widN=0,PICK=null;
 const wid=(q,k)=>{q.w=q.w||{};return q.w[k]||(q.w[k]='w'+(++widN))};
 const isPage=k=>!isWeb(k)&&/\.html?$/i.test(k)&&FILES[k]&&FILES[k].text!=null&&!dirty(k);
 function syncWeb(){if(webRaf)return;webRaf=requestAnimationFrame(()=>{webRaf=0;syncWebNow()});setTimeout(()=>{if(webRaf){cancelAnimationFrame(webRaf);webRaf=0;syncWebNow()}},60)}
-function syncWebNow(){const h=$('whole'),q=paneOf(),k=q.on,cover=['dlg','pal','setp','hov'].some(i=>!$(i).hidden)||R.tasksOpen();
+function syncWebNow(){const h=$('whole'),q=paneOf(),k=q.on,cover=['dlg','pal','setp','hov','rpick'].some(i=>!$(i).hidden)||rhovOver(h)||R.tasksOpen();
  if(!h||!k||$('pane').hidden||$('pmain').hidden||cover){if(webTold!=='-'){webTold='-';post('webHide')}return}
  const r=h.getBoundingClientRect().toJSON();if($('pgrid').classList.contains('over'))r.width=$('pside').getBoundingClientRect().left-r.left;const d={w:wid(q,k),r:[r.left,r.top,r.width,r.height]};if(isWeb(k))d.u=k;else d.f=k;const m=JSON.stringify(d);if(m===webTold)return;webTold=m;post('webRect',d)}
-['dlg','pal','setp','hov'].forEach(i=>new MutationObserver(syncWeb).observe($(i),{attributes:true,attributeFilter:['hidden']}));
+['dlg','pal','setp','hov','rpick','rhov'].forEach(i=>new MutationObserver(syncWeb).observe($(i),{attributes:true,attributeFilter:['hidden']}));
 const holeSee=new ResizeObserver(syncWeb);
 function webDrop(q,k){if(q.w&&q.w[k]){post('webClose',{w:q.w[k]});delete WEB[q.w[k]];delete q.w[k]}if(PICK&&PICK.k===k)PICK=null}
 const WI={back:'<path d="M14 6l-6 6 6 6"/>',next:'<path d="M10 6l6 6-6 6"/>',reload:'<path d="M19 12a7 7 0 1 1-2.200-5.100M19 4v4.500h-4.500"/>',stop:'<path d="M7 7l10 10M17 7L7 17"/>',pick:'<path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M4 15v4a1 1 0 0 0 1 1h4"/><path d="M12 11l8 3.200-3.500 1.300L15.200 19z"/>'};
@@ -127,7 +127,7 @@ function picked(d){const q=paneOf();if(!q.on||!q.w||q.w[q.on]!==d.w)return;PICK=
 function drawPick(){const el=$('npick');if(!el)return;const d=PICK&&PICK.k===paneOf().on?PICK:null;el.hidden=!d;if(!d){el.innerHTML='';syncWeb();return}
  el.innerHTML=`${d.th?`<img src="${esc(d.th)}" alt="찍은 화면">`:''}<div><p><code>${esc(d.tag)}</code> ${esc(d.label||'')}</p><textarea class="ntx" id="npt" aria-label="이 요소를 어떻게 바꿀지" placeholder="어떻게 바꿀까요?">${esc(d.t)}</textarea><div class="nbt"><small>Enter 는 담기, ⌘Enter 는 바로 보내기</small><button data-np="no">취소</button><button data-np="add">메모에 담기</button><button class="on" data-np="send">바로 보내기</button></div></div>`;
  const x=$('npt');x.oninput=()=>{PICK.t=x.value};noteKeys(x,()=>pickDone('add'),()=>pickDone('send'),()=>pickDone('no'));syncWeb()}
-function pickDone(w){const d=PICK;if(!d)return;if(w==='no'){PICK=null;drawPick();return}const t=d.t.trim();if(!t){$('npt').focus();return}const n={id:nid(),kind:'element',url:d.url,sel:d.sel,tag:d.tag,label:d.label||'',detail:d.detail,img:d.img||'',th:d.th||'',t};PICK=null;drawPick();if(w==='send')post('notesSend',{k:pk(),v:[n]});else addNote(n)}
+function pickDone(w){const d=PICK;if(!d)return;if(w==='no'){PICK=null;drawPick();return}const t=d.t.trim();if(!t){$('npt').focus();return}const n={id:nid(),kind:'element',url:d.url,sel:d.sel,tag:d.tag,label:d.label||'',detail:d.detail,img:d.img||'',th:d.th||'',t};PICK=null;drawPick();if(w==='send')post('notesSend',{k:ck(),v:[n]});else addNote(n)}
 function noteKeys(x,add,send,no){x.onkeydown=e=>{if(e.isComposing||e.keyCode===229)return;if(e.key==='Enter'&&e.metaKey){e.preventDefault();e.stopPropagation();send()}else if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();add()}else if(e.key==='Escape'){e.preventDefault();e.stopPropagation();no()}}}
 $('pane').addEventListener('click',e=>{const t=e.target,k=paneOf().on;const np=t.closest('[data-np]');if(np){pickDone(np.dataset.np);return}
  const b=t.closest('[data-wb]');if(!b||!k)return;const w=wid(paneOf(),k),v=b.dataset.wb;if(v==='pick'){const on=!(WEB[w]||{}).p;if(on)PICK=null,drawPick();post('webPick',{on})}else if(v==='out'){(WEB[w]||{}).u?post('webGo',{w,v}):post('link',{url:k})}else post('webGo',{w,v:v==='reload'&&b.dataset.stop?'stop':v})});
@@ -135,12 +135,12 @@ $('pane').addEventListener('click',e=>{const t=e.target,k=paneOf().on;const np=t
 /* ===== 메모: 대화마다 모아 두고 한 번에 보냄 ===== */
 const NOTES={};let NEDIT=null,trayOpen=false,noteN=0;
 const nid=()=>'n'+Date.now().toString(36)+(++noteN);
-const notesOf=()=>NOTES[pk()]||(NOTES[pk()]=[]);
+const notesOf=()=>NOTES[ck()]||(NOTES[ck()]=[]);
 function loadNotes(d){if(!d.home&&!NOTES[d.id]&&d.notes)NOTES[d.id]=d.notes;drawTray()}
-function keepNotes(){const k=pk();if(k!=='new')post('notes',{k,v:NOTES[k]||[]});drawTray()}
+function keepNotes(){const k=ck();if(k!=='new')post('notes',{k,v:NOTES[k]||[]});drawTray()}
 function addNote(n){notesOf().push(n);keepNotes()}
-function dropNote(id){NOTES[pk()]=notesOf().filter(n=>n.id!==id);keepNotes();if(pview==='diff')redrawDiff()}
-function sendAllNotes(){const v=notesOf();if(v.length)post('notesSend',{k:pk(),v})}
+function dropNote(id){NOTES[ck()]=notesOf().filter(n=>n.id!==id);keepNotes();if(pview==='diff')redrawDiff()}
+function sendAllNotes(){const v=notesOf();if(v.length)post('notesSend',{k:ck(),v})}
 function notesSent(d){if(!NOTES[d.k])return;NOTES[d.k]=NOTES[d.k].filter(n=>!d.ids.includes(n.id));if(d.k==='new')NOTES.new=[];else post('notes',{k:d.k,v:NOTES[d.k]});trayOpen=false;drawTray();redrawDiff()}
 function drawTray(){const el=$('ntray'),v=notesOf();el.hidden=!v.length||!someOpen(paneOf());if(!v.length){el.innerHTML='';return}
  el.innerHTML=(trayOpen?'<ol>'+v.map(n=>`<li><button class="go" data-ng="${n.id}" title="${esc(n.t)}"><small>${esc(n.kind==='line'?baseName(n.p)+' '+n.from+'줄':n.tag)}</small>${esc(n.t)}</button><button class="pb" data-nd="${n.id}" aria-label="메모 지우기" title="메모 지우기">${PIC.x}</button></li>`).join('')+'</ol>':'')+`<header><b>AI에게 보낼 메모 ${v.length}개</b><button class="nb" data-nt="list" aria-expanded="${trayOpen}">${trayOpen?'접기':'보기'}</button><button class="nb on" data-nt="send">모두 보내기</button></header>`;syncWeb()}
@@ -191,7 +191,7 @@ $('pside').addEventListener('click',e=>{const h=e.target.closest('.prb [data-hre
  if(v==='again'){b.closest('.prb').innerHTML=prHtml(null);post('pr',{root,force:true})}else{post('prSend',{root,v});b.disabled=true;setTimeout(()=>{b.disabled=false},1500)}});
 
 /* ===== 되감을 때 파일도 ===== */
-function cpInfo(d){if(d.k!==pk())return;const m=document.querySelector(`.msg.editing[data-n="${d.n}"]`),b=m&&m.querySelector('.bub');if(!b||b.querySelector('.cpf')||!d.ok||!d.files.length)return;const n=d.files.length;
+function cpInfo(d){if(d.k!==ck())return;const m=document.querySelector(`.msg.editing[data-n="${d.n}"]`),b=m&&m.querySelector('.bub');if(!b||b.querySelector('.cpf')||!d.ok||!d.files.length)return;const n=d.files.length;
  b.querySelector('.redob').insertAdjacentHTML('beforebegin',`<label class="cpf"><input type="checkbox" data-cpf checked>파일 ${n}개도 이 말을 보낼 때로 되돌리기</label><div class="cpl">${esc(d.files.slice(0,6).join(', '))}${n>6?` 외 ${n-6}개`:''}. 커밋은 지우지 않고, 다시 살릴 수 있어요.</div>`);
  const s=b.querySelector('.redon'),old=s.textContent,cut=old.replace(' 이미 고친 파일은 그대로 남아요.',''),x=b.querySelector('[data-cpf]');const say=()=>{s.textContent=x.checked?cut:old};x.onchange=say;say()}
 function resend(m){const x=m&&m.querySelector('textarea.redo');if(!x||!x.value.trim())return;const c=m.querySelector('[data-cpf]');m.querySelectorAll('button').forEach(b=>{if(b.dataset.resend!==undefined)b.disabled=true});setTimeout(()=>m.querySelectorAll('[data-resend]').forEach(b=>{b.disabled=false}),1500);post('redo',{text:x.value,n:+m.dataset.n,files:!!(c&&c.checked)})}
