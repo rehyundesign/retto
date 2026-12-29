@@ -207,10 +207,15 @@ enum ScaledFrameCache {
             }
         }
         guard maxX >= minX, maxRow >= minRow else { return Frame(image: nil, x: 0, y: 0, width: 0, height: 0) }
-        guard let full = bitmap.makeImage() else { return nil }
         // 비트맵 메모리의 첫 줄이 그림의 맨 위. 그리는 좌표는 아래에서 위로 올라감.
         let cropWidth = maxX - minX + 1, cropHeight = maxRow - minRow + 1
-        guard let cropped = full.cropping(to: CGRect(x: minX, y: minRow, width: cropWidth, height: cropHeight)) else { return nil }
+        // 남길 부분만 새 메모리로 옮김. `cropping(to:)` 은 원본 비트맵 전체를 계속 붙잡아, 한도 계산보다 메모리를 더 썼음(2026-12-28).
+        guard let full = bitmap.makeImage()?.cropping(to: CGRect(x: minX, y: minRow, width: cropWidth, height: cropHeight)),
+              let tight = CGContext(data: nil, width: cropWidth, height: cropHeight, bitsPerComponent: 8, bytesPerRow: cropWidth * 4,
+                                    space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        tight.interpolationQuality = .none
+        tight.draw(full, in: CGRect(x: 0, y: 0, width: cropWidth, height: cropHeight))
+        guard let cropped = tight.makeImage() else { return nil }
         return Frame(image: NSImage(cgImage: cropped, size: NSSize(width: cropWidth, height: cropHeight)),
                      x: minX, y: height - maxRow - 1, width: cropWidth, height: cropHeight)
     }

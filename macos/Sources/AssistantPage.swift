@@ -224,7 +224,8 @@ body{font-size:16px;line-height:1.42}
  .new{height:32px;--r:16px;font-size:15px}.day{font-size:13.4px;margin:9px 6px 4px}
  .rowb{display:flex;align-items:center;gap:6px;padding:5px 8px 6px 6px;margin-bottom:3px;border-radius:10px;min-height:32px}.rowb .nm{display:block;font-size:15px;line-height:21px}.rowb .tx{flex:1;min-width:0}.rowb .tx small{display:block;font-size:13.6px;line-height:18px;color:#6B5233;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
  .rowb time{flex:none;font-size:13.6px;line-height:18px;color:#6B5233}.rowb .stx{flex:none;display:grid;place-items:center;width:16px;height:16px}.stx svg{width:16px;height:16px;display:block}.rowb.un .nm{font-weight:750}.rowb .qn{flex:none;min-width:18px;padding:0 5px;border-radius:9px;background:#CFE0B4;color:#2F4A1C;font:600 13.4px/18px ui-rounded,sans-serif;text-align:center}
- .stx .spin{transform-origin:8px 8px;animation:lspin 1.1s linear infinite}
+ /* 고리의 일부가 아니라 그림째 돌림(바탕 원은 대칭이라 똑같아 보임). SVG 안쪽 움직임은 화면을 초당 60~120번 새로 그리게 해서, 이것 하나로 CPU 10% 안팎을 썼음(2026-12-28) */
+ .stx svg:has(.spin){animation:lspin 1.1s linear infinite}
  .new{margin-bottom:0}.lhd{display:flex;align-items:center;gap:2px;height:30px;margin:5px 0 0;padding-left:6px;font-size:13.6px;color:#6B5233}.lhd>span{flex:1}.lhd button,.lft button{display:grid;place-items:center;height:26px;min-width:26px;border-radius:8px;color:#5A4129}.lhd button:hover,.lft button:hover{background:#F0E5CA}.lhd svg,.lft svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2.1;stroke-linecap:round;stroke-linejoin:round}
  .lhd .need{margin-right:auto;margin-left:-5px;padding:0 9px;background:#FBE3B8;color:#7A4708;font-weight:650;border-radius:13px}.lhd .need[aria-pressed=true]{background:#E39C3B;color:#2E1B02}
  .gh{display:flex;align-items:center;gap:4px;width:calc(100% - 12px);text-align:left}.gh svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:3;transition:transform .15s}.gh[aria-expanded=false] svg{transform:rotate(-90deg)}.gh em{margin-left:auto;font-style:normal;font-weight:400}
@@ -1447,6 +1448,16 @@ $('pane').addEventListener('click',e=>{const t=e.target,so=t.closest('[data-so]'
  if(t.closest('.tb'))return;const tl=t.closest('.tl.can');if(tl){const i=tl.dataset.tool;openT.has(i)?openT.delete(i):openT.add(i);drawSide(id)}});
 /* 자체 검사용: 지금 대화의 터미널 */
 const term=()=>(SH[pk()]||{}).term;
+/* 고양이 섬: SVG 안쪽 움직임이라 매번 화면을 새로 그림. 느린 흔들림이라 초당 15번만 그림. 첫 화면이 아니면 1초에 한 번 확인만 함 */
+let isleKey='',isleMoves=[],isleAt=0,isleN=0;
+function isleTick(){const els=win.classList.contains('home')&&!document.hidden?[...win.querySelectorAll('.cat-island')]:[],now=performance.now();
+ if(!els.length){isleMoves=[];setTimeout(isleTick,1000);return}
+ // 섬이 새로 그려지거나 다시 움직이기 시작하면 그 자리에서 이어받음.
+ const key=els.map(e=>e.dataset.isle||(e.dataset.isle=++isleN)).join();
+ if(key!==isleKey||!isleMoves.length||isleMoves.some(a=>a.playState!=='paused')){isleKey=key;isleMoves=els.flatMap(e=>e.getAnimations({subtree:true})).filter(a=>a.animationName&&a.effect.getTiming().iterations===Infinity);isleMoves.forEach(a=>{const t=a.currentTime;a.pause();a.currentTime=t})}
+ else{const d=now-isleAt;isleMoves.forEach(a=>{a.currentTime=(a.currentTime||0)+d})}
+ isleAt=now;setTimeout(isleTick,isleMoves.length?66:1000)}
+isleTick();
 window.R={kakaoInfo,kkTick,kkLook:()=>({KK,kkAsk,kkRows}),replaced,hunkInfo,histInfo,histDiff,portsInfo,problemsInfo,schedInfo,webInfo,picked,notesSent,prInfo,cpInfo,filesRestored,where:()=>{const q=paneOf();return{tabs:q.tabs,on:q.on,side:q.side,low:q.low,notes:notesOf().length,shown:['pmain','pside','plow'].filter(i=>!$(i).hidden)}},key,term,sideChat,sideLive,sideGone,list,chat,settings,prefs,findBar,toolRekey,toolStale:id=>{if(pk()!==id)return;const q=paneOf();gitOf(id).pr=true;if(q.side==='retto:git'&&!$('pane').hidden)post('git');else{const g=GIT[id];if(g)g.repos=null;post('git')}},tool,termReady,termRefused,termOut,termEnd,termGone,termBusy,termInfo,gitInfo,gitDone,found,fileList,openAt,ask:d=>{askDlg(d.title,d.text,d.btns,false,d.hole||[],d.form).then(r=>post('answer',d.form?{id:d.id,n:r.n,v:r.v}:{id:d.id,n:r}))},paneFile,openSide,editPane:extra=>{const k=paneOf().on;if(!k||!canEdit(k))return 'no';pview='edit';if(extra)BUF[k]=(FILES[k].text||'')+extra;tellDirty();drawPane();return 'ok'},saveResult,fileChanged,saveAll:()=>{let blocked=false;Object.keys(BUF).filter(dirty).forEach(k=>{if(!save(k,false))blocked=true});if(blocked)post('saveBlocked')},dropUnsaved:()=>{Object.keys(BUF).forEach(k=>delete BUF[k]);CLASH.clear()},find:()=>pal(true),pal,palres:d=>{if($('pal').hidden||d.q!==$('palq').value)return;palRes=d;palAt=0;drawPal()},rename,nth,step,need,nums:b=>win.classList.toggle('num',!!b),side:w=>win.style.setProperty('--sw',w+'px'),bottom:()=>{follow=true;end()},live,time:t=>{win.dataset.t=t},shut:b=>{win.classList.toggle('shut',!!b);if(someOpen(paneOf()))setTimeout(layoutPane,480);drawList('drop')},dock:h=>document.documentElement.style.setProperty('--dock',h+'px')};
 \#(assistantTasksScript())
 post('ready');

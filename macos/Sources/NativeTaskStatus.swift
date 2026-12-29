@@ -151,16 +151,29 @@ final class ClaudeNativeStatusReader {
         var info = proc_bsdinfo()
         guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, Int32(MemoryLayout<proc_bsdinfo>.size)) == MemoryLayout<proc_bsdinfo>.size,
               info.pbi_uid == getuid() else { return false }
+        return processStarts(expected).contains { abs($0 - Double(info.pbi_start_tvsec)) < 1 }
+    }
+
+    private static let startFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "EEE MMM d HH:mm:ss yyyy"
+        return formatter
+    }()
+    /// 같은 글자의 시작 시각은 다시 해석하지 않음. 0.5초마다 파일마다 DateFormatter 를 새로 만들어 이 확인의 대부분을 썼음(2026-12-28).
+    /// 메인 스레드에서만 부름. 시간대가 바뀌면 다시 해석함.
+    private static var startCache: [String: [Double]] = [:]
+    private static func processStarts(_ text: String) -> [Double] {
+        let key = TimeZone.current.identifier + "|" + String(TimeZone.current.secondsFromGMT()) + "|" + text
+        if let known = startCache[key] { return known }
         // Claude의 프로세스 메타데이터는 실행 환경의 TZ를 사용한다.
-        for zone in [TimeZone.current, TimeZone(secondsFromGMT: 0)!] {
-            formatter.timeZone = zone
-            if let start = formatter.date(from: expected),
-               abs(start.timeIntervalSince1970 - Double(info.pbi_start_tvsec)) < 1 { return true }
+        let starts = [TimeZone.current, TimeZone(secondsFromGMT: 0)!].compactMap { zone -> Double? in
+            startFormatter.timeZone = zone
+            return startFormatter.date(from: text)?.timeIntervalSince1970
         }
-        return false
+        if startCache.count >= 256 { startCache.removeAll() }
+        startCache[key] = starts
+        return starts
     }
 }
 

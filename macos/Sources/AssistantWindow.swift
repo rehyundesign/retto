@@ -2126,10 +2126,12 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         callPage("shut", sideShut)
         let width = sideShut ? assistantSideShutWidth : assistantSideWidth
         NSAnimationContext.runAnimationGroup { context in
-            context.duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.45
+            // 화면이 꺼졌거나 창이 가려져 있으면 움직임이 끝나지 않아 입력칸이 잘린 채 남음(2026-12-28). 그때는 바로 옮김.
+            let unseen = !window.occlusionState.contains(.visible)
+            context.duration = unseen || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0 : 0.45
             context.timingFunction = CAMediaTimingFunction(controlPoints: 0.3, 1.1, 0.5, 1)
-            context.allowsImplicitAnimation = true
-            dockLeading.animator().constant = width
+            context.allowsImplicitAnimation = !unseen
+            if unseen { dockLeading.constant = width } else { dockLeading.animator().constant = width }
             window.contentView?.layoutSubtreeIfNeeded()
         }
     }
@@ -4091,25 +4093,44 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         }
     }
 
+    /// 경로를 찾을 폴더와 읽어도 되는 곳. 한 화면의 경로 수백 개가 같은 값을 씀.
+    /// 예전에는 경로 하나마다 폴더 목록과 링크 풀기를 다시 했음(2026-12-28).
+    private struct LinkPlaces {
+        let folders: [URL]
+        let roots: [String]
+        let worktrees: [String]
+        func allows(_ url: URL) -> Bool { Self.inside(url, roots) }
+        func isInWorktree(_ url: URL) -> Bool { Self.inside(url, worktrees) }
+        private static func inside(_ url: URL, _ roots: [String]) -> Bool {
+            let path = url.resolvingSymlinksInPath().path
+            return roots.contains { path == $0 || path.hasPrefix($0 + "/") }
+        }
+    }
+    private func linkPlaces(_ conversation: AssistantConversation?) -> LinkPlaces {
+        let worktrees = conversation.map { store.worktrees($0) } ?? []
+        return LinkPlaces(folders: worktrees + repos.map { URL(fileURLWithPath: $0.path) },
+                          roots: readableRoots(conversation).map { $0.resolvingSymlinksInPath().path },
+                          worktrees: worktrees.map { $0.resolvingSymlinksInPath().path })
+    }
+
     /// 답이나 작업 줄에 적힌 경로를 실제 파일로. 읽어도 되는 곳 안에 있고 실제로 있을 때만.
-    private func resolveLink(_ token: String, _ conversation: AssistantConversation?) -> URL? {
+    private func resolveLink(_ token: String, _ conversation: AssistantConversation?, _ given: LinkPlaces? = nil) -> URL? {
         var raw = token.trimmingCharacters(in: .whitespacesAndNewlines)
         if let colon = raw.range(of: #":\d+(:\d+)?$"#, options: .regularExpression) { raw.removeSubrange(colon) }
         guard !raw.isEmpty, raw.count < 400, !raw.contains("\n"), !raw.hasPrefix("-") else { return nil }
-        let roots = readableRoots(conversation)
+        let places = given ?? linkPlaces(conversation)
         var candidates: [URL] = []
         if raw.hasPrefix("~/") { candidates = [FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(String(raw.dropFirst(2)))] }
         else if raw.hasPrefix("/") { candidates = [URL(fileURLWithPath: raw)] }
         else {
             guard raw.contains(".") || raw.contains("/") else { return nil }
-            let first = conversation.map { store.worktrees($0) } ?? []
-            candidates = (first + repos.map { URL(fileURLWithPath: $0.path) }).map { $0.appendingPathComponent(raw) }
+            candidates = places.folders.map { $0.appendingPathComponent(raw) }
         }
         var isDir: ObjCBool = false
-        let found = candidates.filter { FileManager.default.fileExists(atPath: $0.path, isDirectory: &isDir) && !isDir.boolValue && isInside($0, roots) }
+        let found = candidates.filter { FileManager.default.fileExists(atPath: $0.path, isDirectory: &isDir) && !isDir.boolValue && places.allows($0) }
         // 여러 레포에 같은 이름이 있으면 작업 폴더 것이 먼저. 그것도 아니면 하나일 때만.
         if raw.hasPrefix("/") || raw.hasPrefix("~/") { return found.first }
-        if let conversation, let inWorktree = found.first(where: { isInside($0, store.worktrees(conversation)) }) { return inWorktree }
+        if let inWorktree = found.first(where: places.isInWorktree) { return inWorktree }
         return Set(found.map(\.path)).count == 1 ? found.first : nil
     }
 
@@ -4122,10 +4143,12 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         return url
     }
 
+    private static let codePattern = try? NSRegularExpression(pattern: "`([^`\n]{2,300})`")
+
     /// 화면 기록에서 경로처럼 보이는 것을 모아 실제 파일 표를 만듦. 웹은 이 표에 있는 것만 링크로 만듦.
     private func pageLinks(_ entries: [AssistantEntry], _ conversation: AssistantConversation) -> [String: [String: String]] {
         var tokens = Set<String>()
-        let code = try? NSRegularExpression(pattern: "`([^`\n]{2,300})`")
+        let code = Self.codePattern
         for entry in entries.suffix(400).reversed() {
             switch entry.role {
             case .assistant, .output:
@@ -4144,8 +4167,9 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
             if tokens.count > 300 { break }
         }
         var links: [String: [String: String]] = [:]
+        let places = linkPlaces(conversation)
         for token in tokens {
-            if let url = resolveLink(token, conversation) { links[token] = ["p": url.path, "n": url.lastPathComponent] }
+            if let url = resolveLink(token, conversation, places) { links[token] = ["p": url.path, "n": url.lastPathComponent] }
         }
         return links
     }
