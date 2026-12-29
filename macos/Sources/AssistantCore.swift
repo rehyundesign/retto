@@ -94,7 +94,7 @@ struct AssistantConversation: Codable, Equatable {
     var pinned: Bool? = nil
     /// 고정한 때. 고정 묶음 안 순서(끌어서 바꿈).
     var pinnedAt: Double? = nil
-    /// 이 대화가 레포를 고칠 때 쓰는 브랜치. 첫 실행 때 제목으로 정하고 바꾸지 않는다.
+    /// 이 대화가 레포를 고칠 때 쓰는 브랜치. AI 가 작업 폴더를 만들 때 정하고 바꾸지 않는다.
     var branch: String? = nil
     /// luxia 가 고른 레포 폴더. 비면 자동(AI 가 대화 내용으로 고름).
     var repoPath: String? = nil
@@ -344,31 +344,39 @@ func assistantTitle(from text: String) -> String {
     return trimmed.count > 30 ? String(trimmed.prefix(30)) + "…" : trimmed
 }
 
-/// 대화 제목으로 브랜치 이름을 만든다. Orca 와 같은 `<GitHub 아이디>/<제목>`. 제목이 비면 ID.
-/// 이미 있는 이름이면 뒤에 숫자를 붙인다. 아이디를 모르면 겹치지 않는 예전 이름 `retto/<제목>-<ID 앞 4자>`를 쓴다.
-func assistantBranchName(title: String, id: String, owner: String = "", taken: (String) -> Bool = { _ in false }) -> String {
-    var slug = ""
-    var lastDash = false
-    for scalar in title.unicodeScalars {
-        let allowed = CharacterSet.letters.contains(scalar) || CharacterSet.decimalDigits.contains(scalar)
-        if allowed {
-            slug.unicodeScalars.append(scalar)
-            lastDash = false
-        } else if !lastDash, !slug.isEmpty {
-            slug.append("-")
-            lastDash = true
+/// 새 브랜치 이름 규칙: `<종류>/<작업 이름>`. 작업 이름은 영어 소문자 2~4단어. 하는 일을 아는 AI 가 `retto-worktree` 를 부를 때 지음.
+let assistantBranchKinds = ["feat", "fix", "docs", "test", "ci", "chore"]
+let assistantBranchUsage = "retto-worktree <레포 폴더> <종류>/<작업 이름>. 종류는 \(assistantBranchKinds.joined(separator: ", ")) 중 하나, 작업 이름은 하는 일을 알 수 있는 영어 소문자 2~4단어를 하이픈으로 이어서. 예: fix/bubble-badge-width"
+
+func assistantBranchFollowsRule(_ name: String) -> Bool {
+    name.range(of: "^(\(assistantBranchKinds.joined(separator: "|")))/[a-z0-9]+(-[a-z0-9]+){1,3}\\z", options: .regularExpression) != nil && name.count <= 60
+}
+
+/// AI 가 지은 이름을 확인하고, 이미 있는 이름이면 뒤에 숫자를 붙인다.
+func assistantBranchName(_ proposed: String, taken: (String) -> Bool) throws -> String {
+    guard assistantBranchFollowsRule(proposed) else {
+        throw AssistantAskRefusal(message: "새 작업 폴더에는 규칙에 맞는 브랜치 이름이 필요해요\(proposed.isEmpty ? "" : "(받은 이름: \(proposed))"). 쓰는 법: \(assistantBranchUsage)")
+    }
+    for next in [proposed] + (2...20).map({ "\(proposed)-\($0)" }) where !taken(next) { return next }
+    throw AssistantAskRefusal(message: "같은 이름의 브랜치가 너무 많아요: \(proposed). 하는 일이 더 드러나는 이름으로 다시 불러 주세요.")
+}
+
+/// 새 브랜치 이름을 정한다. 한 대화가 여러 레포에서 같은 이름을 쓰므로, 만들 레포(repo)뿐 아니라 고칠 수 있는 레포(places) 모두에서 겹치지 않아야 한다.
+/// 한 곳만 보면 다른 레포에 있는 luxia 의 브랜치를 이 대화의 것으로 열어 줄 수 있다(2026-12-29 감사).
+func assistantClaimBranch(_ proposed: String, repo: String, places: [String], used: Set<String>, git: (String, [String]) -> (Int32, String)) throws -> String {
+    guard git(repo, ["rev-parse", "--git-dir"]).0 == 0 else {
+        throw AssistantAskRefusal(message: "레포를 확인하지 못해 브랜치 이름을 정하지 않았어요: \(repo)")
+    }
+    let kind = String(proposed.prefix { $0 != "/" })
+    if assistantBranchFollowsRule(proposed), git(repo, ["show-ref", "--verify", "--quiet", "refs/heads/" + kind]).0 == 0 {
+        throw AssistantAskRefusal(message: "이 레포에는 \(kind) 브랜치가 있어서 git 이 \(kind)/ 로 시작하는 이름을 만들지 못해요. 다른 종류로 이름을 지어 주세요.")
+    }
+    return try assistantBranchName(proposed) { name in
+        used.contains(name) || ([repo] + places).contains { place in
+            let found = git(place, assistantBranchLookup(name))
+            return !found.1.isEmpty || (place == repo && found.0 != 0)
         }
     }
-    while slug.hasSuffix("-") { slug.removeLast() }
-    if slug.count > 30 { slug = String(slug.prefix(30)) }
-    while slug.hasSuffix("-") { slug.removeLast() }
-    let suffix = String(id.prefix(4))
-    let untitled = slug.isEmpty || slug == "새-대화"
-    if owner.range(of: "^[A-Za-z0-9][A-Za-z0-9-]*$", options: .regularExpression) != nil, owner.lowercased() != "retto" {
-        let name = owner + "/" + (untitled ? String(id.prefix(8)) : slug)
-        for next in [name] + (2...20).map({ "\(name)-\($0)" }) where !taken(next) { return next }
-    }
-    return "retto/" + (untitled ? String(id.prefix(8)) : "\(slug)-\(suffix)")
 }
 
 /// 이 이름을 쓰는 브랜치가 이 맥이나 GitHub 쪽에 있는지 묻는 git 인자. 맥은 대소문자만 다른 이름도 같은 파일로 본다.
@@ -845,8 +853,8 @@ private func assistantBaseInstructions(owner: String, repos: [AssistantRepo], me
     - 읽기: GitHub 전체. `gh` 로 어느 레포든 PR, 이슈, 코드, 커밋을 볼 수 있어.
     - 쓰기: GitHub 계정 \(owner.isEmpty ? "(확인 안 됨)" : owner) 가 주인인 아래 레포만 고칠 수 있어.
     \(repoLines)
-    - 레포를 고칠 땐 원래 폴더를 건드리지 말고, 먼저 `retto-worktree <레포 폴더>` 를 실행해. 이 대화 전용 작업 폴더 경로가 출력돼.
-      브랜치는 이 대화 전용(`$RETTO_BRANCH`)이야. 그 폴더 안에서만 파일을 고치고 로컬 커밋해. 같은 레포를 다시 부르면 같은 폴더가 나와.
+    - 레포를 고칠 땐 원래 폴더를 건드리지 말고, 먼저 `retto-worktree <레포 폴더> <종류>/<작업 이름>` 을 실행해. 이 대화 전용 작업 폴더 경로가 출력돼.
+      뒤의 것은 이 대화 전용 새 브랜치의 이름이야. 종류는 \(assistantBranchKinds.joined(separator: ", ")) 중 하나, 작업 이름은 하는 일을 알 수 있는 영어 소문자 2~4단어를 하이픈으로 이어서 지어(예: `fix/bubble-badge-width`). 이미 브랜치가 있는 대화면 그 브랜치를 그대로 써. 그 폴더 안에서만 파일을 고치고 로컬 커밋해. 같은 레포를 다시 부르면 같은 폴더가 나와.
       같은 작업 폴더를 다른 대화도 동시에 쓰고 있을 수 있어. 커밋할 땐 이 대화에서 고친 파일만 골라 담고(`git add <파일>`), 내가 안 만든 변경은 건드리지 마.
       새 브랜치는 레포의 기본 브랜치(보통 main)나 luxia 가 창에서 고른 시작 브랜치에서 갈라져. 어디서 갈라졌는지도 함께 출력돼.
     - 다 고치면 작업 폴더 경로와 브랜치 이름을 알려 줘. 합치기와 push 는 luxia 가 시켰을 때만 아래 `retto-run` 으로 해.
@@ -873,7 +881,7 @@ private func assistantBaseInstructions(owner: String, repos: [AssistantRepo], me
       다른 폴더의 파일 내용을 고칠 땐 지금 폴더에 새 내용을 만들고 `replace` 로 넣어.
       git: `push`, `merge`, `pull`, `fetch`, `commit`, `add`, `switch`, `branch`, `tag`. 폴더는 `git -C <폴더>` 로 줘.
       gh: PR, 이슈, 릴리스 만들기와 고치기, 댓글, 리뷰, 합치기, 닫기, 자동 작업 돌리기, 레포 만들기. 프로그램 설치는 `brew install <이름>`.
-      위 목록에 없는 레포(회사 레포 등)를 고칠 땐 `retto-run retto-worktree <레포 폴더>` 로 작업 폴더를 받고, 그 안의 커밋도 `retto-run git -C <작업 폴더> add`, `commit -m` 으로 해. 먼저 담고, `-a` 없이 커밋해.
+      위 목록에 없는 레포(회사 레포 등)를 고칠 땐 `retto-run retto-worktree <레포 폴더> <종류>/<작업 이름>` 으로 작업 폴더를 받고, 그 안의 커밋도 `retto-run git -C <작업 폴더> add`, `commit -m` 으로 해. 먼저 담고, `-a` 없이 커밋해.
       종료 코드 75 면 아직 답을 기다리는 중이야. 새로 부탁하지 말고 나온 `retto-run --wait <번호>` 를 실행해.
       거절하면 다른 길로 하지 말고 어떻게 할지 물어봐. 완전 삭제, 강제 push, 휴지통 비우기는 안 돼.
     - 환경 변수, API 키, 토큰 값은 출력하지 마(`env`, `gh auth token` 같은 명령 포함). 대화 기록에 그대로 남아.
@@ -2021,7 +2029,7 @@ func assistantGhGuardScript(real: String) -> String {
 }
 
 /// 대화 전용 작업 폴더(worktree)를 만들고 경로를 출력한다. 이미 있으면 경로만.
-/// 폴더 자리(`RETTO_WORKTREES`)와 브랜치(`RETTO_BRANCH`)는 레토가 실행할 때 환경 변수로 넘긴다.
+/// 폴더 자리(`RETTO_WORKTREES`)와 이미 정한 브랜치(`RETTO_BRANCH`)는 레토가 실행할 때 환경 변수로 넘긴다. 브랜치가 아직 없으면 둘째 인자의 이름을 레토 앱에 확인받는다.
 /// luxia 가 고른 레포(`RETTO_REPO`)와 시작 브랜치(`RETTO_BASE`)도 있으면 넘긴다. 없으면 기본 브랜치에서 시작한다.
 func assistantWorktreeScript(git: String) -> String {
     """
@@ -2040,8 +2048,8 @@ func assistantWorktreeScript(git: String) -> String {
       exit 0
     fi
     repo="${1:-$RETTO_REPO}"
-    if [ -z "$repo" ] || [ -z "$RETTO_WORKTREES" ] || [ -z "$RETTO_BRANCH" ]; then
-      echo "쓰는 법: retto-worktree <레포 폴더>" >&2
+    if [ -z "$repo" ] || [ -z "$RETTO_WORKTREES" ]; then
+      echo "쓰는 법: \(assistantBranchUsage)" >&2
       exit 2
     fi
     top=$("$GIT" -C "$repo" rev-parse --show-toplevel 2>/dev/null) || { echo "git 레포가 아니에요: $repo" >&2; exit 1; }
@@ -2080,6 +2088,11 @@ func assistantWorktreeScript(git: String) -> String {
       echo "$dest"
       exit 0
     fi
+    if [ -z "$RETTO_BRANCH" ]; then
+      # 이름 규칙과 겹침은 앱이 확인하고, 이 대화의 브랜치로 적어 둔다.
+      RETTO_BRANCH=$("$(dirname "$0")/retto-run" retto-branch "$top" "$2") || { code=$?; printf '%s\\n' "$RETTO_BRANCH" >&2; exit "$code"; }
+      [ -n "$RETTO_BRANCH" ] || exit 1
+    fi
     # Finder 등으로 폴더만 지웠으면 이 자리의 등록만 지운다. 남의 등록은 건드리지 않는다.
     "$GIT" -C "$top" worktree remove "$dest" >/dev/null 2>&1
     mkdir -p "$RETTO_WORKTREES" || exit 1
@@ -2109,7 +2122,7 @@ func assistantWorktreeScript(git: String) -> String {
     case "$RETTO_BRANCH" in
       retto/*) ;;
       *)
-        # 아이디로 시작하는 이름은 luxia 의 브랜치와 같은 자리에 있다. 이미 있는 브랜치는 절대 옮기지 않고(-B 를 안 씀),
+        # 이 이름들은 luxia 의 브랜치와 같은 자리에 있다. 이미 있는 브랜치는 절대 옮기지 않고(-B 를 안 씀),
         # 이 대화가 만든 바로 그 브랜치일 때만 이어 간다. 지웠다 같은 이름으로 다시 만든 것은 첫 기록(시각과 커밋)이 달라 가려진다.
         made="$RETTO_WORKTREES/.branches"
         tab=$(printf '\\t')
@@ -2424,14 +2437,11 @@ func runAssistantSelfTest() -> Int32 {
         && claudeModel.arguments.contains("Skill") && claudeModel.arguments.contains("Agent")
         && shortTokenCount(1234) == "1k" && shortTokenCount(1_000_000) == "1M" && shortTokenCount(36024) == "36k"
 
-    let branchOK = assistantBranchName(title: "retto 최근 PR 정리!", id: "abcd1234") == "retto/retto-최근-PR-정리-abcd"
-        && assistantBranchName(title: "새 대화", id: "abcd1234") == "retto/abcd1234"
-        && assistantBranchName(title: "?!", id: "abcd1234") == "retto/abcd1234"
-        && assistantBranchName(title: "최근 PR 정리!", id: "abcd1234", owner: "octo") == "octo/최근-PR-정리"
-        && assistantBranchName(title: "새 대화", id: "abcd1234", owner: "octo") == "octo/abcd1234"
-        && assistantBranchName(title: "etc", id: "abcd1234", owner: "octo", taken: { ["octo/etc", "octo/etc-2"].contains($0) }) == "octo/etc-3"
-        && assistantBranchName(title: "etc", id: "abcd1234", owner: "octo", taken: { _ in true }) == "retto/etc-abcd"
-        && assistantBranchName(title: "etc", id: "abcd1234", owner: "../x") == "retto/etc-abcd"
+    let branchOK = ["feat/kakao-photo", "fix/bubble-badge-width", "ci/windows-checks", "chore/release-0-12-2"].allSatisfy(assistantBranchFollowsRule)
+        && ["", "etc", "feat/etc", "feat/현재-작업", "Feat/a-b", "feat/A-b", "octo/a-b", "main", "feat/a-b-c-d-e", "feat/a--b", "feat/a-b/c", "feat/a-b\n", "feat/../main-x", "-feat/a-b"].allSatisfy { !assistantBranchFollowsRule($0) }
+        && (try? assistantBranchName("fix/a-b", taken: { _ in false })) == "fix/a-b"
+        && (try? assistantBranchName("fix/a-b", taken: { ["fix/a-b", "fix/a-b-2"].contains($0) })) == "fix/a-b-3"
+        && (try? assistantBranchName("fix/a-b", taken: { _ in true })) == nil && (try? assistantBranchName("이름", taken: { _ in false })) == nil
         && {
             let parsed = parseAssistantBranches("refs/heads/etc\t\nrefs/remotes/origin/etc\t\nrefs/remotes/origin/fix\t\nrefs/heads/main\t\nrefs/remotes/origin/HEAD\trefs/remotes/origin/main\n")
             return parsed.defaultName == "main" && parsed.others == [AssistantBaseBranch(ref: "refs/heads/etc", label: "etc"),
@@ -2535,6 +2545,16 @@ func runAssistantSelfTest() -> Int32 {
         let foreign = ["octo/mine", "octo/MINE"].allSatisfy { start("foreign", [repo.path], ["RETTO_BRANCH": $0]).0 == 1 }
             && run(git, ["-C", repo.path, "rev-parse", "octo/mine"]).1 == mineAt && !fm.fileExists(atPath: temp.appendingPathComponent("wt-foreign/wt-repo").path)
         let lookup = !run(git, ["-C", repo.path] + assistantBranchLookup("octo/Mine")).1.isEmpty && run(git, ["-C", repo.path] + assistantBranchLookup("octo/none")).1.isEmpty
+        // 새 이름: 다른 레포에 있는 이름도 피하고, 종류와 같은 이름의 브랜치가 있으면 만들기 전에 알린다.
+        _ = run(git, ["-C", other.path, "branch", "fix/user-work"])
+        _ = run(git, ["-C", repo.path, "branch", "docs"])
+        func claim(_ name: String, places: [String] = [], used: Set<String> = []) -> String? {
+            try? assistantClaimBranch(name, repo: repo.path, places: places, used: used) { run(git, ["-C", $0] + $1) }
+        }
+        let claimOK = claim("fix/user-work") == "fix/user-work" && claim("fix/user-work", places: [other.path]) == "fix/user-work-2"
+            && claim("fix/user-work", used: ["fix/user-work"]) == "fix/user-work-2" && claim("docs/usage-guide") == nil
+            && (try? assistantClaimBranch("fix/a-b", repo: "/nope", places: [], used: []) { run(git, ["-C", $0] + $1) }) == nil
+        if !claimOK { FileHandle.standardError.write(Data("branch claim failed\n".utf8)) }
         let named = ["RETTO_BRANCH": "octo/일", "RETTO_REPO": repo.path]
         let ownNamed = start("named", [], named)
         _ = run(git, ["-C", ownNamed.1, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "named work"])
@@ -2575,7 +2595,7 @@ func runAssistantSelfTest() -> Int32 {
         }
         let both = !together[0].isEmpty && together[0] == together[1]
         if !both { FileHandle.standardError.write(Data("together: \(together)\n".utf8)) }
-        let namedOK = both && foreign && lookup && reborn && far && half && ownNamed.0 == 0 && subject(ownAgain.1) == "named work"
+        let namedOK = claimOK && both && foreign && lookup && reborn && far && half && ownNamed.0 == 0 && subject(ownAgain.1) == "named work"
             && run(git, ["-C", ownAgain.1, "branch", "--show-current"]).1 == "octo/일"
         if !namedOK { FileHandle.standardError.write(Data("branch names: foreign=\(foreign) lookup=\(lookup) reborn=\(reborn) far=\(far) half=\(half) \(broke) \(mended) made=\(ownNamed) again=\(ownAgain)\n".utf8)) }
         // 고른 브랜치에서 시작만 하고 자기 커밋이 없으면, 갈라진 다른 브랜치로도 옮겨진다.
