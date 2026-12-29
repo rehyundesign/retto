@@ -107,6 +107,7 @@ enum AssistantPrefs {
         var options = AssistantInstructionOptions()
         options.readOnly = !assistantModeWrites(mode)
         options.plan = mode == "plan"
+        options.allowAll = mode == "all"
         options.memory = on("memory")
         options.picks = on("picks") || on("ghost")
         options.custom = instructions
@@ -226,6 +227,16 @@ final class AssistantToyButton: NSButton {
         } else if !label.isEmpty {
             let attributes: [NSAttributedString.Key: Any] = [.font: labelFont, .foregroundColor: assistantInk]
             let size = (label as NSString).size(withAttributes: attributes)
+            // 좁은 창에서 단추가 줄면 이름 끝을 … 로 줄임.
+            let room = bounds.width - az(16)
+            if size.width > room {
+                let style = NSMutableParagraphStyle()
+                style.lineBreakMode = .byTruncatingTail
+                (label as NSString).draw(with: NSRect(x: az(8), y: body.midY - size.height / 2, width: room, height: size.height),
+                                         options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine],
+                                         attributes: attributes.merging([.paragraphStyle: style]) { $1 })
+                return
+            }
             (label as NSString).draw(at: NSPoint(x: body.midX - size.width / 2, y: body.midY - size.height / 2),
                                      withAttributes: attributes)
         }
@@ -1398,6 +1409,8 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         attachButton.setAccessibilityLabel("파일 첨부")
         attachButton.toolTip = "파일, 그림 첨부. 끌어다 놓거나 붙여넣어도 돼요."
         modelButton.isPill = true
+        // 모델 이름이 길고 창이 좁으면 입력칸을 밀어내지 않고 단추가 줄어듦.
+        modelButton.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         modelButton.faceHeight = 22
         modelButton.labelFont = roundedFont(11, weight: .semibold)
         modelButton.depth = 2
@@ -2625,7 +2638,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         let mode = activeMode
         modeButton.label = Self.modeNames[mode] ?? mode
         modeButton.fill = mode == "all" ? clay(0xD8EBC4) : mode == "edit" ? clay(0xF3E4BF) : mode == "plan" ? clay(0xBFE3DC) : clay(0xE6DDF0)
-        modeButton.toolTip = (mode == "all" ? "파일도 명령도 묻지 않고 해요. 바깥에 글을 올리거나 push 처럼 되돌리기 어려운 일만 물어요."
+        modeButton.toolTip = (mode == "all" ? "파일도 명령도 묻지 않고 해요. 슬랙 보내기와 push 도 묻지 않고 바로 해요. 완전 삭제, 강제 push, 열쇠와 설정 파일 고치기만 막아요."
             : mode == "edit" ? "파일을 바로 고치고, 명령은 물어보고 해요." : mode == "plan" ? "고치지 않고 계획부터 써요." : "읽고 답하기만 해요.") + " 눌러서 바꾸기 (⇧Tab)"
         modeButton.setAccessibilityLabel("작업 방식: " + modeButton.label)
         modeButton.needsDisplay = true
@@ -2644,7 +2657,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
 
     @objc private func showModeMenu() {
         let menu = NSMenu()
-        for (mode, sub) in [("all", "묻지 않고 해요. 바깥에 올리는 일과 push 만 물어요"), ("edit", "파일은 바로 고치고 명령은 물어요"), ("plan", "고치지 않고 계획부터 써요"), ("read", "읽고 답하기만 해요")] {
+        for (mode, sub) in [("all", "묻지 않고 해요. 슬랙 보내기와 push 도 묻지 않고 바로 해요"), ("edit", "파일은 바로 고치고 명령은 물어요"), ("plan", "고치지 않고 계획부터 써요"), ("read", "읽고 답하기만 해요")] {
             let item = menu.addItem(withTitle: (Self.modeNames[mode] ?? mode) + ": " + sub, action: #selector(modePicked(_:)), keyEquivalent: "")
             item.target = self
             item.representedObject = mode
@@ -3607,7 +3620,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         }
         agentRows += [
             prefSelect("작업 방식", "access", [("다 허용", "all"), ("바로 하기", "edit"), ("계획 먼저", "plan"), ("읽기만", "read")],
-                       sub: "따로 고르지 않은 대화에 적용. 대화마다 입력칸의 단추로 바꿀 수 있음. 계획 먼저와 읽기만은 파일을 고치지 않음"),
+                       sub: "따로 고르지 않은 대화에 적용. 대화마다 입력칸의 단추로 바꿀 수 있음. 다 허용은 슬랙 보내기와 push 도 묻지 않고 함. 계획 먼저와 읽기만은 파일을 고치지 않음"),
             prefSwitch("대답 고르기 버튼", "picks", sub: "답 아래에 이어서 보낼 말 버튼 3개"),
             prefSwitch("다음 말 미리 보기", "ghost", sub: "빈 입력칸에 흐리게 보이고 Tab 으로 채움. 버튼과 둘 다 끄면 AI 에게 요청하지 않음"),
             prefSwitch("기억 쓰기", "memory", sub: "취향과 자주 하는 일을 기억 파일에 적고 읽음"),
@@ -5482,10 +5495,16 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
                 return
             }
         }
-        // "다 허용": 읽기만 하는 도구는 바로 허용. 파일 쓰기(작업 폴더 밖), 바깥에 쓰는 연결 도구, 판정이 안 되는 도구는 카드로 물음.
-        if let conversation = conversation(conversationId), mode(conversation) == "all", assistantToolReads(tool) {
+        // "다 허용": 묻지 않고 허용하고 대화에 남김. 완전 삭제와 열쇠, 설정 자리는 거절. AI 가 고르라고 묻는 질문은 허락이 아니라서 카드로 보임.
+        if let conversation = conversation(conversationId), mode(conversation) == "all", tool != "AskUserQuestion" {
+            let (title, detail) = permissionText(tool: tool, input: input)
+            if tool == "Bash", assistantCommandGuarded(detail, ownFolders: [store.homeURL.path, store.worktreesURL(conversation).path]) {
+                run.runner.respond(id, allow: false, input: input, message: "완전 삭제와 열쇠, 설정, git 내부, 시스템 폴더를 건드리는 명령은 레토에서 하지 않아요. 지우기는 retto-run trash 로 휴지통에 옮겨 주세요.")
+                notice("막음: " + detail.prefix(600), role: .notice, conversation: conversation)
+                return
+            }
             run.runner.respond(id, allow: true, input: input)
-            notice("자동 허용함: " + permissionText(tool: tool, input: input).0, role: .notice, conversation: conversation)
+            notice("자동 허용함: " + (tool == "Bash" ? "" : title + "\n") + detail.prefix(600), role: .notice, conversation: conversation)
             return
         }
         run.permissions.append((id, tool, input, summary))
