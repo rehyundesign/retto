@@ -217,7 +217,7 @@ func runAssistantTasksSelfTest() -> Bool {
         && assistantAssignFaces(["a", "b"], names: ["x"], previous: [:]) == ["a": "x", "b": "x"]
         && assistantAssignFaces(["a"], names: [], previous: first).isEmpty
     print("assistant tasks: order \(order), apps \(apps), same \(same), text \(text), faces \(faces)")
-    return order && apps && same && text && faces && assistantTaskShelfSelfTest() && assistantTaskLineSelfTest()
+    return order && apps && same && text && faces && assistantRepoFacesSelfTest() && assistantTaskShelfSelfTest() && assistantTaskLineSelfTest()
 }
 
 func assistantTasksStyle() -> String {

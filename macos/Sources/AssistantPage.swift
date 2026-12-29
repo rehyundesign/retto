@@ -698,18 +698,20 @@ a.flink{color:inherit;text-decoration:underline;text-decoration-color:#B9A27C;te
 \#(assistantExtrasCSS)
 \#(kakaoCSS)
 \#(kakaoLookCSS)
+\#(assistantRepoRailCSS)
 </style>
 <style>
 \#(assistantTasksStyle())
 </style>
 <div class="win" id="win" data-t="낮">
- <aside class="side"><button class="ico toy clay" style="--c:#F3E4BF" id="tog" aria-label="대화 목록 여닫기" title="대화 목록 여닫기"><svg class="i" viewBox="0 0 24 24"><path d="M5 6h14M5 12h9M5 18h12"/></svg></button><div class="pad clay"><div class="sign pickr" role="button" tabindex="0" aria-haspopup="menu" aria-label="레포 고르기, 지금 전체"><b>Retto-Terminal</b></div>
+ <aside class="side"><nav class="rrail" id="rrail" aria-label="레포"><div class="rrl" id="rrl"></div></nav><button class="ico toy clay" style="--c:#F3E4BF" id="tog" aria-label="대화 목록 여닫기" title="대화 목록 여닫기"><svg class="i" viewBox="0 0 24 24"><path d="M5 6h14M5 12h9M5 18h12"/></svg></button><div class="pad clay"><div class="sign pickr" role="button" tabindex="0" aria-haspopup="menu" aria-label="레포 고르기, 지금 전체"><b>Retto-Terminal</b></div>
   <div class="mrow"><button class="new toy clay" id="new" title="새 대화 (⌘N)" aria-label="새 대화"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>새 대화</span></button><button class="mfind" id="mfind" aria-label="대화 찾기" title="대화 찾기 (⌘K)"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M15.700 15.700L20 20"/></svg></button></div>
   <div class="lhd" id="lhd"></div>
   <nav id="list" aria-label="대화 목록"></nav><p class="none" id="none" hidden>찾는 대화가 없어요</p>
   <div class="find" id="fd" hidden><input id="q" type="search" placeholder="대화 제목으로 찾기" aria-label="대화 찾기"></div>
   <div class="base"><button class="ico toy clay" style="--c:#FBE9C4" id="set" aria-label="설정" title="설정"><svg class="i" viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg></button><button class="ico toy clay seek" style="--c:#FBE9C4" id="sk" aria-label="대화 찾기" title="대화 찾기" aria-expanded="false"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M15.700 15.700L20 20"/></svg></button><div class="lft"><button id="help" aria-label="단축키와 도움말" title="단축키와 도움말"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.500 9.300a2.600 2.600 0 1 1 3.600 2.500c-.7.300-1.100.8-1.100 1.600M12 16.700v.1"/></svg></button><button id="use" aria-label="사용량" title="사용량"><svg viewBox="0 0 24 24"><path d="M4 17a9 9 0 1 1 16 0M12 14l4-5"/></svg></button></div></div>
  </div><div class="sgrip" id="sgrip" role="separator" aria-label="목록 폭" aria-orientation="vertical" tabindex="0"></div></aside>
+ <div class="rpick" id="rpick" role="dialog" aria-label="레포 동물 고르기" hidden></div>
  <div class="pal" id="pal" role="dialog" aria-label="대화와 명령 찾기" hidden><input id="palq" placeholder="대화 제목, 대화 글, 명령 찾기" aria-label="찾기"><div id="pall"></div></div>
  <section class="main">
   
@@ -762,26 +764,27 @@ function groups(){const ln=S.ln||{};let v=S.items.filter(inScope);if(LN.only)v=v
   const keys=LN.only?['확인 필요']:ln.group==='status'?['확인 필요','답하는 중','끝남']:['오늘','어제','이전'];const m=new Map(keys.map(k=>[k,[]]));
  rest.forEach(c=>{const x=stat(c),k=LN.only?'확인 필요':ln.group==='status'?(x==='run'?'답하는 중':x==='ask'?'확인 필요':needs(c)||x==='fail'?'확인 필요':'끝남'):(c.up>=d0?'오늘':c.up>=d0-864e5?'어제':'이전');m.get(k).push(c)});
  m.forEach((cs,k)=>{if(cs.length)out.set(k,cs)});return{out,hid}}
-function row(c){const ln=S.ln||{},x=stat(c),on=c.id===S.cur,sub=[S.scope!=null?'':c.repo||'레포 없음',c.br?c.br.replace(/^retto\//,''):'',c.files?`파일 ${c.files}개`:'',c.eng].filter(Boolean).join(', ');
+/* 둘째 줄: 상태나 지난 시간, 그리고 묶음 이름에 없는 레포와 브랜치. under 는 브랜치 묶음 안의 줄 */
+function row(c,under){const ln=S.ln||{},x=stat(c),on=c.id===S.cur,t=ago(c.up),sub=[x?ST[x][0]:t==='방금'?t:t+' 전',S.scope!=null||ln.group==='repo'&&!c.pin&&!LN.only?'':c.repo||'레포 없음',!under&&c.br?c.br.replace(/^retto\//,''):''].filter(Boolean).join(', ');
  return `<button class="rowb${on?' on':''}${x==='new'?' un':''}${x==='run'?' busy':''}" data-id="${esc(c.id)}" title="${esc(c.t)}"${c.pin?' draggable="true"':''}${on?' aria-current="true"':''} aria-label="${esc(c.t)}, ${ST[x][0]}, ${ago(c.up)}${c.q?`, 이어서 보낼 말 ${c.q}개`:''}"><span class="ini">${esc([...c.t][0]||'?')}</span><span class="tx"><span class="nm">${esc(c.t)}</span>${ln.two?`<small>${esc(sub)}</small>`:''}</span>${c.q?`<em class="qn">+${c.q}</em>`:''}<span class="stx">${ST[x][1]}</span></button>`}
 const svgi=p=>`<svg viewBox="0 0 24 24" aria-hidden="true">${p}</svg>`;
 /* 레포 아래 작업 폴더(브랜치) 묶음. Orca 처럼 레포, 작업 폴더, 대화 순서. 작업 폴더가 아직 없는 대화는 레포 바로 아래 */
 const BRI='<path d="M7 5v14M7 15a4 4 0 0 0 4-4h2a4 4 0 0 0 4-4M17 5v2"/><circle cx="7" cy="5" r="1.600"/><circle cx="7" cy="19" r="1.600"/><circle cx="17" cy="5" r="1.600"/>';
 function wsRows(cs){const m=new Map(),loose=[];cs.forEach(c=>{if(c.ws&&c.br){if(!m.has(c.ws))m.set(c.ws,[]);m.get(c.ws).push(c)}else loose.push(c)});
  let h='';m.forEach((list,ws)=>{const head=list.find(c=>c.id===ws)||list[0],br=head.br.replace(/^retto\//,''),f=LN.fold.has('ws:'+ws),run=list.filter(c=>stat(c)==='run').length;
-  h+=`<div class="wsh"><button class="wsb" data-ws="${esc(ws)}" aria-expanded="${!f}" title="작업 폴더(브랜치) ${esc(head.br)}">${svgi('<path d="M9 6l6 6-6 6"/>')}${svgi(BRI)}<span class="wsn">${esc(br)}</span>${list.length>1?`<em>대화 ${list.length}개</em>`:''}</button><button class="wsadd" data-wsnew="${esc(ws)}" aria-label="${esc(br)} 작업 폴더에서 새 대화" title="이 작업 폴더에서 새 대화">${svgi('<path d="M12 5v14M5 12h14"/>')}</button></div>`+(f?'':`<div class="wsl">${list.map(row).join('')}</div>`)});
- return h+loose.map(row).join('')}
+  h+=`<div class="wsh"><button class="wsb" data-ws="${esc(ws)}" aria-expanded="${!f}" title="작업 폴더(브랜치) ${esc(head.br)}">${svgi('<path d="M9 6l6 6-6 6"/>')}${svgi(BRI)}<span class="wsn">${esc(br)}</span>${list.length>1?`<em>대화 ${list.length}개</em>`:''}</button><button class="wsadd" data-wsnew="${esc(ws)}" aria-label="${esc(br)} 작업 폴더에서 새 대화" title="이 작업 폴더에서 새 대화">${svgi('<path d="M12 5v14M5 12h14"/>')}</button></div>`+(f?'':`<div class="wsl">${list.map(c=>row(c,true)).join('')}</div>`)});
+ return h+loose.map(c=>row(c)).join('')}
 function drawList(fx){if(renaming){listLater=true;return}const box=$('list');box.classList.toggle('drop',fx==='drop');
  if(LN.only&&!S.items.some(c=>inScope(c)&&needs(c)))LN.only=false;
  const {out,hid}=groups(),n=S.items.filter(c=>inScope(c)&&needs(c)).length;
  $('lhd').innerHTML=(n?`<button class="need" data-l="need" aria-pressed="${LN.only}" title="오류, 안 읽은 답만 보기">확인 필요 ${n}</button>`:'<span>대화</span>')+`<button data-l="opt" aria-label="목록 옵션" title="묶기, 정렬, 줄 모양">${svgi('<path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3.500"/>')}</button>`;
  // 팻말: 고른 레포 이름. 다른 레포에 확인할 대화가 있으면 주황 점.
- const sign=document.querySelector('.sign');sign.querySelector('b').textContent=S.scope==null?'Retto-Terminal':S.scope===''?'레포 없음':S.scope;
- const other=S.scope!=null&&S.items.some(c=>!inScope(c)&&needs(c));sign.classList.toggle('other',other);sign.title='레포 고르기 (전체로: ⌘⇧0)';sign.setAttribute('aria-label','레포 고르기, 지금 '+(S.scope==null?'전체':S.scope===''?'레포 없음':S.scope)+(other?', 다른 레포에 확인할 대화 있음':''));
- let html='';out.forEach((cs,k)=>{const f=LN.fold.has(k);html+=`<button class="day gh" data-g="${esc(k)}" aria-expanded="${!f}">${svgi('<path d="M5 9l7 7 7-7"/>')}${esc(k)}${f?`<em>${cs.length}</em>`:''}</button>`+(f&&!win.classList.contains('shut')?'':((S.ln||{}).group==='repo'&&k!=='고정'&&!LN.only&&!win.classList.contains('shut')?wsRows(cs):cs.map(row).join('')))});
+ const sign=document.querySelector('.sign');sign.querySelector('b').textContent=S.scope==null?'전체 레포':S.scope===''?'레포 없음':S.scope;
+ const other=S.scope!=null&&S.items.some(c=>!inScope(c)&&needs(c));sign.classList.toggle('other',other);sign.title=S.scope?'이 레포의 동물 바꾸기':'레포 고르기';sign.setAttribute('aria-label',(S.scope?'동물 바꾸기, 지금 ':'레포 고르기, 지금 ')+(S.scope==null?'전체':S.scope===''?'레포 없음':S.scope)+(other?', 다른 레포에 확인할 대화 있음':''));
+ let html='';out.forEach((cs,k)=>{/* 레포를 골랐으면 같은 이름의 묶음 머리는 뺌 */const same=!LN.only&&(S.ln||{}).group==='repo'&&S.scope!=null&&k===(S.scope||'레포 없음'),f=!same&&LN.fold.has(k);html+=(same?'':`<button class="day gh" data-g="${esc(k)}" aria-expanded="${!f}">${svgi('<path d="M5 9l7 7 7-7"/>')}${esc(k)}${f?`<em>${cs.length}</em>`:''}</button>`)+(f&&!win.classList.contains('shut')?'':((S.ln||{}).group==='repo'&&k!=='고정'&&!LN.only&&!win.classList.contains('shut')?wsRows(cs):cs.map(c=>row(c)).join('')))});
  if(!out.size)html+=`<p class="lnone">${S.scope!=null?'이 레포에는 대화가 없어요.':'대화가 없어요. "새 대화"를 눌러 시작해 보세요.'}</p>`;if(hid)html+=`<button class="arch" data-l="show">끝난 대화 숨김<b>${hid}</b></button>`;
- box.innerHTML=html;let k=1;box.querySelectorAll('.rowb').forEach(b=>{if(k<10)b.dataset.n=k++});$('none').hidden=true}
-function list(d){const moved=S.cur!==d.cur;S=d;drawList(d.fx||(moved?'pick':''));drawTabs()}
+ box.innerHTML=html;let k=1;box.querySelectorAll('.rowb').forEach(b=>{if(k<10)b.dataset.n=k++});$('none').hidden=true;drawRail()}
+function list(d){const moved=S.cur!==d.cur;S=d;/* 그림은 한 번만 오므로 목록을 못 그리는 때(이름 바꾸는 중)에도 받아 둠 */if(d.rail)Object.assign(RART,d.rail.art);drawList(d.fx||(moved?'pick':''));drawTabs()}
 $('lhd').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const l=b.dataset.l;if(l==='need'){LN.only=!LN.only;drawList()}else if(l==='find')pal(true);else if(l==='opt')post('opt')});
 $('list').addEventListener('click',e=>{const t=e.target;if(t.closest('.nmin'))return;const wn=t.closest('[data-wsnew]');if(wn){post('cmd',{c:'newIn',ws:wn.dataset.wsnew});return}const wb=t.closest('[data-ws]');if(wb){const k='ws:'+wb.dataset.ws;LN.fold.has(k)?LN.fold.delete(k):LN.fold.add(k);drawList();return}const g=t.closest('[data-g]');if(g){const k=g.dataset.g;LN.fold.has(k)?LN.fold.delete(k):LN.fold.add(k);drawList();return}
  if(t.closest('[data-l="show"]')){post('cmd',{c:'showquiet'});return}const b=t.closest('.rowb');if(b)post('select',{id:b.dataset.id})});
@@ -793,7 +796,7 @@ $('list').addEventListener('dragstart',e=>{const b=e.target.closest('.rowb[dragg
 $('list').addEventListener('dragover',e=>{const b=e.target.closest('.rowb[draggable]');if(!dragId||!b)return;e.preventDefault();document.querySelectorAll('.dragto').forEach(x=>x.classList.remove('dragto'));b.classList.add('dragto')});
 $('list').addEventListener('drop',e=>{const b=e.target.closest('.rowb[draggable]');document.querySelectorAll('.dragto').forEach(x=>x.classList.remove('dragto'));if(dragId&&b&&b.dataset.id!==dragId){e.preventDefault();post('pinmove',{id:dragId,before:b.dataset.id})}dragId=null});
 $('list').addEventListener('dragend',()=>{dragId=null;document.querySelectorAll('.dragto').forEach(x=>x.classList.remove('dragto'))});
-document.querySelector('.sign').onclick=()=>post('scope');document.querySelector('.sign').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();post('scope')}};
+const signHit=()=>S.scope?rpick(RPICK===S.scope?null:S.scope):post('scope');document.querySelector('.sign').onclick=signHit;document.querySelector('.sign').onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();signHit()}};
 $('help').onclick=()=>post('cmd',{c:'keys'});$('use').onclick=()=>{const r=$('use').getBoundingClientRect();post('cmd',{c:'usage',r:[r.left,r.top]})};
 // 목록 자리에서 이름 바꾸기. 바꾸는 중에는 목록을 다시 그리지 않음.
 function rename(id,tab){const b=document.querySelector(`.rowb[data-id="${CSS.escape(id)}"]`);const shut=win.classList.contains('shut');
@@ -805,9 +808,9 @@ function rename(id,tab){const b=document.querySelector(`.rowb[data-id="${CSS.esc
  const born=performance.now();x.onblur=e=>{if(tab&&e.isTrusted&&performance.now()-born<700&&x.isConnected){setTimeout(()=>{if(renaming===id){post('focusPage');x.focus()}});return}done(true)}}
 // 목록 폭 끌어서 조절
 $('sgrip').onpointerdown=e=>{e.preventDefault();const g=$('sgrip');g.setPointerCapture(e.pointerId);const side=document.querySelector('.side');side.style.transition='none';
- g.onpointermove=v=>{const w=Math.max(200,Math.min(400,v.clientX));win.style.setProperty('--sw',w+'px');post('side',{w})};
+ g.onpointermove=v=>{const w=Math.max(240,Math.min(400,v.clientX));win.style.setProperty('--sw',w+'px');post('side',{w})};
  g.onpointerup=()=>{g.onpointermove=null;side.style.transition=''}};
-$('sgrip').onkeydown=e=>{const d={ArrowLeft:-13,ArrowRight:13}[e.key];if(!d)return;e.preventDefault();const cur=parseFloat(getComputedStyle(win).getPropertyValue('--sw'))||245,w=Math.max(200,Math.min(400,cur+d));win.style.setProperty('--sw',w+'px');post('side',{w})};
+$('sgrip').onkeydown=e=>{const d={ArrowLeft:-13,ArrowRight:13}[e.key];if(!d)return;e.preventDefault();const cur=parseFloat(getComputedStyle(win).getPropertyValue('--sw'))||245,w=Math.max(240,Math.min(400,cur+d));win.style.setProperty('--sw',w+'px');post('side',{w})};
 // 보이는 목록 순서로 옮기기
 const visible=()=>[...document.querySelectorAll('#list .rowb')].map(b=>b.dataset.id);
 function nth(n){const id=visible()[n-1];if(id)post('select',{id})}
@@ -1136,6 +1139,7 @@ function drawPane(){const q=paneOf(),k=q.on,p=$('pmain');if(FB.scope==='pane'){F
 \#(assistantExtrasJS)
 \#(kakaoJS)
 \#(kakaoLookJS)
+\#(assistantRepoRailJS)
 bindSplit();
 /* 도구 탭. 상태는 대화마다(pk) 따로. 앱은 같은 열쇠(k)로 답함 */
 const TERM={},GIT={},FIND={};let FILEL={k:null,items:[],at:0};
@@ -1441,7 +1445,7 @@ function isleTick(){const els=win.classList.contains('home')&&!document.hidden?[
  else{const d=now-isleAt;isleMoves.forEach(a=>{a.currentTime=(a.currentTime||0)+d})}
  isleAt=now;setTimeout(isleTick,isleMoves.length?66:1000)}
 isleTick();
-window.R={md,softWrap,kakaoInfo,kkTick,kkLook:()=>({KK,kkAsk,kkRows}),replaced,hunkInfo,histInfo,histDiff,portsInfo,problemsInfo,schedInfo,webInfo,picked,notesSent,prInfo,cpInfo,filesRestored,where:()=>{const q=paneOf();return{tabs:q.tabs,on:q.on,side:q.side,low:q.low,notes:notesOf().length,shown:['pmain','pside','plow'].filter(i=>!$(i).hidden)}},key,term,sideChat,sideLive,sideGone,list,chat,settings,prefs,findBar,toolRekey,toolStale:id=>{if(pk()!==id)return;const q=paneOf();gitOf(id).pr=true;if(q.side==='retto:git'&&!$('pane').hidden)post('git');else{const g=GIT[id];if(g)g.repos=null;post('git')}},tool,termReady,termRefused,termOut,termEnd,termGone,termBusy,termInfo,gitInfo,gitDone,found,fileList,openAt,ask:d=>{askDlg(d.title,d.text,d.btns,false,d.hole||[],d.form).then(r=>post('answer',d.form?{id:d.id,n:r.n,v:r.v}:{id:d.id,n:r}))},paneFile,openSide,editPane:extra=>{const k=paneOf().on;if(!k||!canEdit(k))return 'no';pview='edit';if(extra)BUF[k]=(FILES[k].text||'')+extra;tellDirty();drawPane();return 'ok'},saveResult,fileChanged,saveAll:()=>{let blocked=false;Object.keys(BUF).filter(dirty).forEach(k=>{if(!save(k,false))blocked=true});if(blocked)post('saveBlocked')},dropUnsaved:()=>{Object.keys(BUF).forEach(k=>delete BUF[k]);CLASH.clear()},find:()=>pal(true),pal,palres:d=>{if($('pal').hidden||d.q!==$('palq').value)return;palRes=d;palAt=0;drawPal()},rename,nth,step,need,nums:b=>win.classList.toggle('num',!!b),side:w=>win.style.setProperty('--sw',w+'px'),bottom:()=>{follow=true;end()},live,time:t=>{win.dataset.t=t},shut:b=>{win.classList.toggle('shut',!!b);if(someOpen(paneOf()))setTimeout(layoutPane,480);drawList('drop')},dock:h=>document.documentElement.style.setProperty('--dock',h+'px')};
+window.R={railFaces,md,softWrap,kakaoInfo,kkTick,kkLook:()=>({KK,kkAsk,kkRows}),replaced,hunkInfo,histInfo,histDiff,portsInfo,problemsInfo,schedInfo,webInfo,picked,notesSent,prInfo,cpInfo,filesRestored,where:()=>{const q=paneOf();return{tabs:q.tabs,on:q.on,side:q.side,low:q.low,notes:notesOf().length,shown:['pmain','pside','plow'].filter(i=>!$(i).hidden)}},key,term,sideChat,sideLive,sideGone,list,chat,settings,prefs,findBar,toolRekey,toolStale:id=>{if(pk()!==id)return;const q=paneOf();gitOf(id).pr=true;if(q.side==='retto:git'&&!$('pane').hidden)post('git');else{const g=GIT[id];if(g)g.repos=null;post('git')}},tool,termReady,termRefused,termOut,termEnd,termGone,termBusy,termInfo,gitInfo,gitDone,found,fileList,openAt,ask:d=>{askDlg(d.title,d.text,d.btns,false,d.hole||[],d.form).then(r=>post('answer',d.form?{id:d.id,n:r.n,v:r.v}:{id:d.id,n:r}))},paneFile,openSide,editPane:extra=>{const k=paneOf().on;if(!k||!canEdit(k))return 'no';pview='edit';if(extra)BUF[k]=(FILES[k].text||'')+extra;tellDirty();drawPane();return 'ok'},saveResult,fileChanged,saveAll:()=>{let blocked=false;Object.keys(BUF).filter(dirty).forEach(k=>{if(!save(k,false))blocked=true});if(blocked)post('saveBlocked')},dropUnsaved:()=>{Object.keys(BUF).forEach(k=>delete BUF[k]);CLASH.clear()},find:()=>pal(true),pal,palres:d=>{if($('pal').hidden||d.q!==$('palq').value)return;palRes=d;palAt=0;drawPal()},rename,nth,step,need,nums:b=>win.classList.toggle('num',!!b),side:w=>win.style.setProperty('--sw',w+'px'),bottom:()=>{follow=true;end()},live,time:t=>{win.dataset.t=t},shut:b=>{win.classList.toggle('shut',!!b);if(someOpen(paneOf()))setTimeout(layoutPane,480);drawList('drop')},dock:h=>document.documentElement.style.setProperty('--dock',h+'px')};
 \#(assistantTasksScript())
 post('ready');
 })();

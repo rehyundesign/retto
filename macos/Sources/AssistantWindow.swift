@@ -19,7 +19,7 @@ private func az(_ value: CGFloat) -> CGFloat { value * assistantScale }
 
 /// 대화 열 최대 폭. 시안의 .col, .dock 폭.
 /// 왼쪽 목록 폭(펼침, 접음). 시안의 .side, .shut .side.
-/// 왼쪽 목록 폭(펼침). 시안 px 를 배율로 줄임. 설정에 저장한 폭(150~300pt)을 씀.
+/// 왼쪽 목록 폭(펼침). 시안 px 를 배율로 줄임. 설정에 저장한 폭(180~300pt)을 씀.
 private var assistantSideWidth: CGFloat { az(AssistantPrefs.sideWidth) }
 private let assistantSideShutWidth: CGFloat = az(88)
 
@@ -60,7 +60,7 @@ enum AssistantPrefs {
         "sendKey": "enter", "escStops": "on", "scrollOnSend": "on", "timestamps": "on", "width": "normal",
         "textSize": "normal", "tasks": "off", "picks": "on", "ghost": "on", "typing": "on", "ring": "always",
         "notify": "off", "cleanup": "never", "timeOfDay": "auto", "access": "all", "memory": "on",
-        "listGroup": "repo", "listSort": "recent", "listRows": "one", "listHide": "off",
+        "listGroup": "repo", "listSort": "recent", "listRows": "two", "listHide": "off",
     ]
     /// 키마다 고를 수 있는 값. 이 밖의 값은 저장하지 않음.
     static let choices: [String: Set<String>] = [
@@ -82,10 +82,10 @@ enum AssistantPrefs {
         assistantDefaults.set(value, forKey: "assistantPref.\(key)")
     }
     static func on(_ key: String) -> Bool { get(key) == "on" }
-    /// 왼쪽 목록 폭(시안 px). 200~400px, 배율 0.75 로 150~300pt.
+    /// 왼쪽 목록 폭(시안 px). 240~400px, 배율 0.75 로 180~300pt.
     static var sideWidth: CGFloat {
-        get { let v = assistantDefaults.double(forKey: "assistantPref.sideWidth"); return v > 0 ? min(400, max(200, CGFloat(v))) : 245 }
-        set { assistantDefaults.set(Double(min(400, max(200, newValue))), forKey: "assistantPref.sideWidth") }
+        get { let v = assistantDefaults.double(forKey: "assistantPref.sideWidth"); return v > 0 ? min(400, max(240, CGFloat(v))) : 272 }
+        set { assistantDefaults.set(Double(min(400, max(240, newValue))), forKey: "assistantPref.sideWidth") }
     }
     /// 내 지시문. AI 지시문 끝에 붙임. 4000자까지.
     static var instructions: String {
@@ -1005,6 +1005,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
     private var tasksOpen = false
     private var tasks: [AssistantTask] = []
     private var taskDeck = AssistantTaskDeck()
+    private var repoFaces = AssistantRepoFaces()
     /// 정리함과 고정.
     private var taskShelf = AssistantTaskShelf()
     /// 목록에서 "가기"를 누른 작업의 ID. AppDelegate 가 그 세션을 엶.
@@ -1352,6 +1353,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
                 self.contextLoaded = !login.isEmpty
                 self.contextFailed = login.isEmpty
                 self.updateChrome()
+                self.pushList()
                 self.flushContextWaiters()
             }
         }
@@ -1685,6 +1687,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
             // 처음 / 를 치기 전에 목록을 미리 받아 둠.
             if asksSkills { _ = skills(for: .claude) }
             taskDeck.reset()
+            repoFaces.reset()
             pushAll()
             checkKakaoNews()
             pushSettings()
@@ -1730,6 +1733,12 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
             else if let current { callPage("rename", current.id) }
         case "opt": showListOptions()
         case "scope": showScopeMenu()
+        case "scopeTo": applyScope(message["v"] as? String)
+        case "repoFaces": callPage("railFaces", repoFaces.all())
+        case "repoFace":
+            guard let repo = message["r"] as? String, let face = message["f"] as? String else { return }
+            repoFaces.choose(face, for: repo)
+            pushList()
         case "side":
             guard let width = message["w"] as? Double else { return }
             AssistantPrefs.sideWidth = CGFloat(width)
@@ -1977,6 +1986,16 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         var payload: [String: Any] = ["items": items, "cur": current?.id ?? NSNull(), "scope": listScope ?? NSNull(),
                                       "ln": ["group": AssistantPrefs.get("listGroup"), "sort": AssistantPrefs.get("listSort"),
                                              "two": AssistantPrefs.get("listRows") == "two", "hide": AssistantPrefs.on("listHide")]]
+        // 왼쪽 레포 막대. 대화가 아직 없어도 직접 추가한 레포와 지금 고른 레포는 보임.
+        if pageReady {
+            var names = Set(items.flatMap { ($0["repo"] as? String ?? "").components(separatedBy: ", ") })
+            // 레포 목록을 다 읽기 전에는 이름이 폴더 이름으로 나와 같은 레포가 둘로 보일 수 있음.
+            if contextLoaded || contextFailed { names.formUnion(AssistantPrefs.addedRepos.map(repoTitle)) }
+            if let listScope { names.insert(listScope) }
+            names.remove("")
+            let sorted = names.sorted { $0.localizedStandardCompare($1) == .orderedAscending }, faces = repoFaces.faces(for: sorted)
+            payload["rail"] = ["names": sorted, "map": faces, "art": repoFaces.art(Array(faces.values))] as [String: Any]
+        }
         if let effect { payload["fx"] = effect }
         callPage("list", payload)
     }
@@ -2298,7 +2317,12 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
     }
 
     @objc private func setScope(_ sender: NSMenuItem) {
-        listScope = (sender.representedObject as? [String])?.first
+        applyScope((sender.representedObject as? [String])?.first)
+    }
+
+    /// nil 은 전체, 빈 글자는 레포 없음.
+    private func applyScope(_ scope: String?) {
+        listScope = scope
         assistantDefaults.set(listScope, forKey: "assistantPref.listScope")
         pushList()
     }
@@ -6087,6 +6111,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         contextLoaded = true
         // --tasks: 작업 LP 예시. --taskroom: 전체 목록을 연 모습.
         taskDeck = AssistantTaskDeck(defaults: nil)
+        repoFaces = AssistantRepoFaces(defaults: nil)
         taskShelf = AssistantTaskShelf(defaults: nil)
         if arguments.contains("--tasks") { tasks = previewAssistantTasks() }
         owner = "rehyundesign"
@@ -7452,8 +7477,52 @@ extension AssistantWindow {
         clickDialog()
         see("예약 지움", "document.querySelectorAll('#pbody .schi').length", "0")
 
+        // 왼쪽 레포 막대: 누르면 그 레포만, 한 번 더 누르면 동물 고르기, 답하는 중이면 고리가 돎.
+        let faceFolder = store.root.appendingPathComponent("faces")
+        try? FileManager.default.createDirectory(at: faceFolder, withIntermediateDirectories: true)
+        for name in ["bear", "cat"] {
+            try? "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8'><circle cx='4' cy='4' r='4'/></svg>".write(to: faceFolder.appendingPathComponent(name + ".svg"), atomically: true, encoding: .utf8)
+        }
+        repoFaces = AssistantRepoFaces(folder: faceFolder, defaults: nil)
+        pushList()
+        let tile = "document.querySelector('#rrl [data-r=app]')"
+        see("막대에 레포와 얼굴", "!!\(tile)&&!!\(tile).querySelector('img')", "true")
+        _ = js("(\(tile).click(),1)"); wait(3, until: { self.listScope == "app" })
+        check("막대로 레포 고르기", listScope == "app")
+        see("고른 표시", "\(tile).classList.contains('on')", "true")
+        see("고른 레포의 대화가 보임", "!!document.querySelector('#list [data-id=\"\(first.id)\"]')&&!document.querySelector('#list [data-g=app]')", "true")
+        _ = js("(\(tile).click(),1)")
+        see("한 번 더 누르면 동물 고르기", "document.querySelectorAll('#rpick:not([hidden]) .rface').length", "2")
+        let nextFace = repoFaces.faces(for: ["app"])["app"] == "cat" ? "bear" : "cat"
+        _ = js("(document.querySelector('#rpick [data-face=\(nextFace)]').click(),1)")
+        wait(3, until: { self.repoFaces.faces(for: ["app"])["app"] == nextFace })
+        check("동물 바꾸기", repoFaces.faces(for: ["app"])["app"] == nextFace && js("document.getElementById('rpick').hidden") == "true")
+        // 우클릭으로 열어도 Esc 는 고르는 창만 닫음. 찾기를 열면 고르는 창이 비켜 줌.
+        window.makeFirstResponder(input)
+        _ = js("(\(tile).dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true})),1)")
+        wait(3, until: { self.window.firstResponder !== self.input })
+        check("고르는 창이 글쇠를 받음", window.firstResponder !== input)
+        _ = js("(document.getElementById('mfind').click(),1)")
+        see("다른 칸으로 가면 닫힘", "document.getElementById('rpick').hidden&&!document.getElementById('pal').hidden", "true")
+        _ = js("(document.body.dispatchEvent(new MouseEvent('mousedown',{bubbles:true})),1)")
+        // 이름을 바꾸는 중에 온 그림도 잃지 않음.
+        _ = js("(document.querySelector('#list .rowb').dispatchEvent(new MouseEvent('dblclick',{bubbles:true})),1)")
+        repoFaces.reset(); _ = js("(R.list({items:[],cur:null,rail:{names:['x'],map:{x:'new'},art:{new:'data:,'}}}),1)")
+        pushList(); wait(0.2)
+        _ = js("(document.querySelector('.nmin')&&document.querySelector('.nmin').dispatchEvent(new Event('blur')),1)")
+        _ = js("(R.list({items:[],cur:null,rail:{names:['x'],map:{x:'new'},art:{}}}),1)")
+        see("이름 바꾸는 중에 온 그림", "!!document.querySelector('#rrl [data-r=x] img')", "true")
+        pushList()
+        runs[first.id] = AssistantActiveRun(); pushList()
+        see("답하는 중이면 고리", "\(tile).classList.contains('run')&&getComputedStyle(\(tile),':before').animationName", "rkspin")
+        runs[first.id] = nil; pushList()
+        see("끝나면 멈춤", "\(tile).classList.contains('run')", "false")
+        _ = js("(document.querySelector('#rrl [data-rall]').click(),1)"); wait(3, until: { self.listScope == nil })
+        check("전체로 돌아가기", listScope == nil)
+
         // 작업 모아보기: 웹 화면과 입력칸을 덮고, 앱으로 골라 보고, 가기를 누르면 그 작업을 엶. ⌘W 는 목록만 닫음.
         taskDeck = AssistantTaskDeck(defaults: nil)
+        repoFaces = AssistantRepoFaces(defaults: nil)
         taskShelf = AssistantTaskShelf(defaults: nil)
         var went = ""
         onOpenTask = { went = $0 }
