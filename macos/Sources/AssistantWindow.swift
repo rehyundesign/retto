@@ -1169,6 +1169,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
             }
         }
         installEditMenuIfNeeded()
+        followLastUsedScreen()
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
         // 설정이 열려 있으면 숨은 입력칸에 글이 들어가지 않게 입력칸에 포커스를 주지 않음.
@@ -1179,6 +1180,39 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         timeTimer?.invalidate()
         watchKakaoNews()
         timeTimer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in self?.refreshTimeOfDay() }
+    }
+
+    /// 마지막으로 쓰던(마우스가 있는) 모니터와 지금 보는 데스크탑에서 창을 엶. 떠나는 모니터의 자리는 적어 뒀다가 다시 씀.
+    /// 자동 저장은 마지막 자리 하나만 기억해, 다른 모니터에서 레토를 눌러도 늘 그 자리에 떴음(2026-12-29).
+    private func followLastUsedScreen() {
+        // 자체 시험과 미리보기 창은 화면 밖 자리를 지켜야 해서 옮기지 않음.
+        guard !CommandLine.arguments.dropFirst().contains(where: { $0.hasPrefix("--") }),
+              !window.styleMask.contains(.fullScreen) else { return }
+        // 여는 동안만 켬. 계속 켜 두면 확인 창이 뜰 때도 창이 데스크탑을 옮겨 다님.
+        window.collectionBehavior.insert(.moveToActiveSpace)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            self?.window.collectionBehavior.remove(.moveToActiveSpace)
+        }
+        let mouse = NSEvent.mouseLocation
+        guard let target = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) else { return }
+        // 숨긴 창은 window.screen 이 비어 있을 수 있어 가장 많이 겹친 화면을 직접 찾음.
+        func overlap(_ screen: NSScreen) -> CGFloat {
+            let shared = screen.frame.intersection(window.frame)
+            return shared.isNull ? 0 : shared.width * shared.height
+        }
+        let current = NSScreen.screens.max { overlap($0) < overlap($1) }.flatMap { overlap($0) > 0 ? $0 : nil }
+        guard current != target else { return }
+        func key(_ screen: NSScreen) -> String? {
+            guard let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber,
+                  let id = CGDisplayCreateUUIDFromDisplayID(number.uint32Value)?.takeRetainedValue() else { return nil }
+            return CFUUIDCreateString(nil, id) as String
+        }
+        let store = UserDefaults.standard, name = "RettoAssistantWindow.byScreen"
+        var frames = store.dictionary(forKey: name) as? [String: String] ?? [:]
+        if let current, let id = key(current) { frames[id] = NSStringFromRect(window.frame) }
+        store.set(frames, forKey: name)
+        let saved = key(target).flatMap { frames[$0] }.map(NSRectFromString)
+        window.setFrame(chatFrame(window.frame, from: current?.visibleFrame, to: target.visibleFrame, saved: saved), display: false)
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
