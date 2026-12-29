@@ -105,10 +105,10 @@ const WEB={};let webTold='',webRaf=0,widN=0,PICK=null;
 const wid=(q,k)=>{q.w=q.w||{};return q.w[k]||(q.w[k]='w'+(++widN))};
 const isPage=k=>!isWeb(k)&&/\.html?$/i.test(k)&&FILES[k]&&FILES[k].text!=null&&!dirty(k);
 function syncWeb(){if(webRaf)return;webRaf=requestAnimationFrame(()=>{webRaf=0;syncWebNow()});setTimeout(()=>{if(webRaf){cancelAnimationFrame(webRaf);webRaf=0;syncWebNow()}},60)}
-function syncWebNow(){const h=$('whole'),q=paneOf(),k=q.on,cover=['dlg','pal','setp','hov','rpick'].some(i=>!$(i).hidden)||R.tasksOpen();
+function syncWebNow(){const h=$('whole'),q=paneOf(),k=q.on,cover=['dlg','pal','setp','hov','rpick'].some(i=>!$(i).hidden)||rhovOver(h)||R.tasksOpen();
  if(!h||!k||$('pane').hidden||$('pmain').hidden||cover){if(webTold!=='-'){webTold='-';post('webHide')}return}
  const r=h.getBoundingClientRect().toJSON();if($('pgrid').classList.contains('over'))r.width=$('pside').getBoundingClientRect().left-r.left;const d={w:wid(q,k),r:[r.left,r.top,r.width,r.height]};if(isWeb(k))d.u=k;else d.f=k;const m=JSON.stringify(d);if(m===webTold)return;webTold=m;post('webRect',d)}
-['dlg','pal','setp','hov','rpick'].forEach(i=>new MutationObserver(syncWeb).observe($(i),{attributes:true,attributeFilter:['hidden']}));
+['dlg','pal','setp','hov','rpick','rhov'].forEach(i=>new MutationObserver(syncWeb).observe($(i),{attributes:true,attributeFilter:['hidden']}));
 const holeSee=new ResizeObserver(syncWeb);
 function webDrop(q,k){if(q.w&&q.w[k]){post('webClose',{w:q.w[k]});delete WEB[q.w[k]];delete q.w[k]}if(PICK&&PICK.k===k)PICK=null}
 const WI={back:'<path d="M14 6l-6 6 6 6"/>',next:'<path d="M10 6l6 6-6 6"/>',reload:'<path d="M19 12a7 7 0 1 1-2.200-5.100M19 4v4.500h-4.500"/>',stop:'<path d="M7 7l10 10M17 7L7 17"/>',pick:'<path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M4 15v4a1 1 0 0 0 1 1h4"/><path d="M12 11l8 3.200-3.500 1.300L15.200 19z"/>'};

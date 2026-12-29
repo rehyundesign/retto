@@ -108,7 +108,7 @@ let assistantRepoRailCSS = #"""
 .rrail{position:absolute!important;left:0;top:46px;bottom:0;width:58px;display:flex;flex-direction:column;align-items:center;padding:0 0 10px;border-radius:0 18px 0 0;background:var(--lrail)}
 .rrl{flex:0 1 auto;min-height:0;width:100%;display:flex;flex-direction:column;align-items:center;gap:13px;padding:13px 0 9px;overflow:hidden auto;scrollbar-width:none}.rrl::-webkit-scrollbar{display:none}
 .rk{position:relative;flex:none;display:grid;place-items:center;width:38px;height:38px;border-radius:50%;background:var(--c,#fff);color:#3D3426;font:400 18px/1 Jua,ui-rounded,sans-serif}
-.rk.all{--c:#14646C;color:#fff;font-size:15px}.rk.none{--c:#D5E4E6;color:#2F4F58;font-size:13px}#win[data-t="밤"] .rk.all{--c:#2D5863}
+.rk.all{--c:#FBF6DF}.rk.all svg{width:28px;height:28px}.rk.all:hover svg{transform:rotate(-8deg)}.rk.none{--c:#D5E4E6;color:#2F4F58;font-size:13px}
 .rk img{width:30px;height:30px;object-fit:contain;pointer-events:none}
 .rk:hover img{transform:scale(1.08)}
 /* 고리: 고른 레포는 흰 고리, 답하는 중이면 노란 조각이 돎 */
@@ -131,6 +131,18 @@ let assistantRepoRailCSS = #"""
 .rpick h2{flex:none;margin:0;padding:13px 17px 9px;font:400 18px/24px Jua,ui-rounded,sans-serif;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rpick p{margin:0;padding:0 17px 17px;font-size:14.5px;line-height:21px}
 .rgrid{min-height:0;overflow-y:auto;display:grid;grid-template-columns:repeat(6,1fr);gap:7px 0;justify-items:center;padding:5px 12px 15px}
 .rface{display:grid;place-items:center;width:46px;height:46px;border-radius:50%;background:#EAF3F1}.rface:hover{background:#D3ECEE}.rface.on{background:#F7D778;box-shadow:0 0 0 3px #1C7F88}.rface img{width:36px;height:36px;object-fit:contain}
+/* 올려 보기: 레포 이름과 브랜치별 대화 묶음(오르카 목록과 같은 짜임) */
+.rhov{position:fixed;z-index:41;width:352px;max-height:calc(100vh - var(--dock) - 60px);min-height:0;display:flex;flex-direction:column;border-radius:20px;background:var(--lbg);color:var(--link);box-shadow:0 12px 34px rgba(20,60,70,.32)}.rhov[hidden]{display:none}
+.rhh{flex:none;display:flex;align-items:center;gap:8px;padding:11px 10px 6px 17px}.rhh h2{flex:1;min-width:0;margin:0;font:400 20px/28px Jua,ui-rounded,sans-serif;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rhh button{flex:none;height:28px;padding:0 10px;border-radius:9px;font-size:13.4px;font-weight:600;color:var(--lsub)}.rhh button:hover,.rhr:hover,.rhm:hover{background:var(--lhov)}
+.rhl{min-height:0;overflow-y:auto;padding:0 8px 10px}
+.rhg{padding:6px 5px 7px;border-radius:14px}.rhg+.rhg{margin-top:5px}.rhg.on{background:var(--lon)}.rhg.on :is(.rhr,.rhm):hover{background:var(--lbg)}
+.rhb{display:flex;align-items:center;gap:8px;height:30px;padding:0 7px;font-size:15.5px;font-weight:650}.rhb b{flex:1;min-width:0;font-weight:inherit;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rhov time{flex:none;min-width:40px;text-align:right;font-size:13.4px;font-weight:400;color:var(--lsub)}
+.rhn{padding:0 7px 2px 31px;font-size:13.4px;line-height:20px;color:var(--lsub)}
+.rhr{display:flex;align-items:center;gap:7px;width:100%;height:32px;padding:0 7px 0 31px;border-radius:9px;text-align:left;font-size:14.7px}.rhr span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rhr.on span{font-weight:700}
+.rhov :is(.rhs,.rhe){flex:none;display:grid;place-items:center;width:16px;height:16px}.rhov svg{display:block;width:16px;height:16px}
+.rhm{height:28px;margin-left:24px;padding:0 7px;border-radius:9px;font-size:13.4px;font-weight:600;color:var(--lsub)}
 @media (prefers-reduced-motion:reduce){.rk.run:before{animation:none}}
 """#
 
@@ -138,28 +150,56 @@ let assistantRepoRailJS = #"""
 /* ===== 왼쪽 레포 막대 ===== */
 const RART={};let RNAMES=null,RPICK=null;
 const RTINT=['#F8E2A0','#CFE0B4','#BFE3DC','#F6CDBF','#D9CDEB','#F3D6E2'],rtint=n=>RTINT[[...n].reduce((a,c)=>(a*31+c.charCodeAt(0))>>>0,7)%RTINT.length];
+/* 전체 레포: 벌레 먹은 자리가 있는 나뭇잎 */
+const LEAF='<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M27.500 4.500C18 2.500 8.500 5 5.500 12.500c-1.900 4.800-.6 9.400 2.300 12.200 3.600 2.700 9 3 13.200-.1 2-1.500 3.400-3.500 4.300-5.700-2.300.4-4.100-.9-4.100-2.800 0-2 2-3.300 5.300-2.900.7-2.900.6-5.900 1-8.700z" fill="#6DB33F"/><path d="M4.500 28.500C8 22 13 15.500 20.500 10.500" fill="none" stroke="#3F7D26" stroke-width="2.400" stroke-linecap="round"/><path d="M12.300 17.800l-.6-5.300M11.600 18.700l5.700.6" fill="none" stroke="#3F7D26" stroke-width="1.900" stroke-linecap="round"/></svg>';
 $('rrail').append($('set'));
 function drawRail(){const r=S.rail||{map:{},names:[]};
  const tile=(v,label,cls,inner,style)=>{const cs=S.items.filter(c=>v===null||(v===''?!c.repo:repos(c).includes(v))),run=cs.some(c=>c.busy&&!c.ask),n=v===null?0:cs.filter(needs).length,on=S.scope==null?v===null:S.scope===v;
   const say=label+(run?', 답하는 중':'')+(n?`, 확인 필요 ${n}개`:'');
-  return `<button class="rk ${cls}${on?' on':''}${run&&v!==null?' run':''}" ${v===null?'data-rall':`data-r="${esc(v)}"`} aria-pressed="${on}" aria-label="${esc(say)}" title="${esc(say)}${v?(on?'. 누르면 동물 바꾸기':'. 우클릭하면 동물 바꾸기'):''}"${style?` style="--c:${style}"`:''}>${inner}${n?`<u>${n>99?'99+':n}</u>`:''}</button>`};
+  return `<button class="rk ${cls}${on?' on':''}${run&&v!==null?' run':''}" ${v===null?'data-rall':`data-r="${esc(v)}"`} aria-pressed="${on}" aria-label="${esc(say)}"${v===null?` title="${esc(say)}"`:''}${style?` style="--c:${style}"`:''}>${inner}${n?`<u>${n>99?'99+':n}</u>`:''}</button>`};
  const box=$('rrl'),top=box.scrollTop,at=document.activeElement&&box.contains(document.activeElement)?document.activeElement.dataset.r:null;
- const html=tile(null,'전체 레포','all','전체')
+ const html=tile(null,'전체 레포','all',LEAF)
   +r.names.map(n=>{const a=RART[r.map[n]];return tile(n,n,'',a?`<img src="${a}" alt="">`:esc([...n][0]||'?'),rtint(n))}).join('')
   +(S.items.some(c=>!c.repo)?tile('','레포 없음','none','없음'):'')+`<button class="radd" data-radd aria-label="레포 추가" title="레포 추가">${svgi('<path d="M12 5v14M5 12h14"/>')}</button>`;
  // 바뀐 것이 있을 때만 다시 그림. 매번 그리면 도는 고리가 처음부터 다시 돎.
  if(box.dataset.h!==html){box.innerHTML=html;box.dataset.h=html;box.scrollTop=top;if(at!=null){const b=[...box.querySelectorAll('[data-r]')].find(x=>x.dataset.r===at);if(b)b.focus()}}
- if(RPICK!==null)drawRpick()}
-function rpick(repo){RPICK=repo;$('rpick').hidden=repo===null;if(repo===null)return;post('focusPage');drawRpick();if(!RNAMES)post('repoFaces');else rpickFocus()}
+ if(RPICK!==null)drawRpick();if(RHOV!==null)drawRhov()}
+function rpick(repo){rhov(null);RPICK=repo;$('rpick').hidden=repo===null;if(repo===null)return;post('focusPage');drawRpick();if(!RNAMES)post('repoFaces');else rpickFocus()}
 function rpickFocus(){const b=$('rpick').querySelector('.rface.on')||$('rpick').querySelector('.rface');if(b){b.focus();b.scrollIntoView({block:'center'})}}
 function drawRpick(){const now=((S.rail||{}).map||{})[RPICK],g=$('rpick').querySelector('.rgrid');
  if(g&&$('rpick').dataset.r===RPICK){g.querySelectorAll('.rface').forEach(b=>{const on=b.dataset.face===now;b.classList.toggle('on',on);b.setAttribute('aria-pressed',on)});return}
  $('rpick').dataset.r=RNAMES&&RNAMES.length?RPICK:'';
  $('rpick').innerHTML=`<h2>${esc(RPICK)} 동물 고르기</h2>`+(!RNAMES?'<p>동물을 불러오는 중이에요</p>':!RNAMES.length?'<p>동물 그림이 아직 없어요. ~/Library/Application Support/Retto/task-faces 폴더에 SVG 그림을 넣고 레토를 다시 켜면 고를 수 있어요.</p>'
   :`<div class="rgrid">${RNAMES.map(n=>`<button class="rface${n===now?' on':''}" data-face="${esc(n)}" aria-pressed="${n===now}" aria-label="${esc(n)}" title="${esc(n)}"><img src="${RART[n]||''}" alt=""></button>`).join('')}</div>`)}
+/* 올려 보기 */
+let RHOV=null,rhT=0,rhHtml='',RHMUTE=null;/* RHMUTE: 방금 누른 레포. 마우스가 나갔다 올 때까지 카드를 띄우지 않음 */
+const RHOK=lsv('<path d="M3.500 8.500l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.700" stroke-linecap="round" stroke-linejoin="round" opacity=".6"/>');
+const RHE={Claude:lsv('<path d="M8 1.500v13M1.500 8h13M3.400 3.400l9.200 9.200M12.600 3.400l-9.200 9.200" stroke="#D97757" stroke-width="1.700" stroke-linecap="round"/>'),Codex:lsv('<rect x="1.500" y="2.500" width="13" height="11" rx="3" fill="none" stroke="#5B7FC4" stroke-width="1.500"/><path d="M4.700 6l2 2-2 2M8.500 10.200h2.800" fill="none" stroke="#5B7FC4" stroke-width="1.500" stroke-linecap="round" stroke-linejoin="round"/>')};
+function rhov(repo){clearTimeout(rhT);RHOV=repo;if(repo===null){$('rhov').hidden=true;rhHtml='';return}drawRhov()}
+function drawRhov(){const h=$('rhov'),v=RHOV,tile=[...document.querySelectorAll('#rrl [data-r]')].find(b=>b.dataset.r===v);if(!tile){rhov(null);return}
+ const cs=S.items.filter(c=>v===''?!c.repo:repos(c).includes(v)).sort((a,b)=>b.up-a.up),m=new Map();cs.forEach(c=>{const k=c.ws&&c.br?c.ws:'';if(!m.has(k))m.set(k,[]);m.get(k).push(c)});
+ const mark=x=>`<i class="rhs">${x?ST[x][1]:RHOK}</i>`;let html='';
+ m.forEach((list,k)=>{const top=list.map(stat).sort((a,b)=>RANK[a]-RANK[b])[0],br=k?(list.find(c=>c.id===k)||list[0]).br.replace(/^retto\//,''):'브랜치 없음';
+  html+=`<section class="rhg${list.some(c=>c.id===S.cur)?' on':''}"><div class="rhb">${mark(top)}<b title="${esc(br)}">${esc(br)}</b><time>${ago(list[0].up)}</time></div><div class="rhn">대화 ${list.length}개</div>`
+   +list.slice(0,5).map(c=>`<button class="rhr${c.id===S.cur?' on':''}" data-hid="${esc(c.id)}" aria-label="${esc(c.t)}, ${ST[stat(c)][0]}, ${esc(c.eng)}, ${ago(c.up)}">${mark(stat(c))}<i class="rhe" title="${esc(c.eng)}">${RHE[c.eng]||''}</i><span>${esc(c.t)}</span><time>${ago(c.up)}</time></button>`).join('')
+   +(list.length>5?`<button class="rhm" data-hmore>${list.length-5}개 더 보기</button>`:'')+'</section>'});
+ html=`<div class="rhh"><h2>${esc(v||'레포 없음')}</h2>${v?'<button data-hface>동물 바꾸기</button>':''}</div><div class="rhl">${html||'<p class="lnone">아직 대화가 없어요.</p>'}</div>`;
+ if(html!==rhHtml){const l=h.querySelector('.rhl'),at=l&&h.dataset.r===v?l.scrollTop:0;h.innerHTML=html;rhHtml=html;h.dataset.r=v;h.querySelector('.rhl').scrollTop=at}
+ h.hidden=false;const r=tile.getBoundingClientRect(),dock=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--dock'))||0;
+ h.style.left=$('rrail').getBoundingClientRect().right+8+'px';h.style.top=Math.max(48,Math.min(r.top-10,innerHeight-dock-12-h.offsetHeight))+'px';syncWeb()}
+/* 카드가 옆 보기의 웹 화면 자리와 겹치는지. 겹칠 때만 웹 화면이 비킴 */
+function rhovOver(o){const h=$('rhov');if(h.hidden||!o)return false;const a=h.getBoundingClientRect(),b=o.getBoundingClientRect();return a.right>b.left&&a.left<b.right&&a.bottom>b.top&&a.top<b.bottom}
+/* 0.25초 머물면 뜨고, 카드로 옮겨 가는 동안은 닫지 않음. 이미 떠 있으면 다른 동물로 바로 바뀜 */
+document.addEventListener('mouseover',e=>{const t=e.target,b=t.closest&&t.closest('#rrl [data-r]');
+ if(b?b.dataset.r!==RHMUTE:true)RHMUTE=null;
+ if(b){const v=b.dataset.r;if(RPICK!==null||v===RHMUTE)return;clearTimeout(rhT);if(v!==RHOV)rhT=setTimeout(()=>{if(RPICK===null)rhov(v)},RHOV===null?250:60)}
+ else if(t.closest&&t.closest('#rhov'))clearTimeout(rhT);
+ else{clearTimeout(rhT);if(RHOV!==null)rhT=setTimeout(()=>rhov(null),260)}});
+document.documentElement.addEventListener('mouseleave',()=>{clearTimeout(rhT);if(RHOV!==null)rhT=setTimeout(()=>rhov(null),260)});
+$('rhov').onclick=e=>{const b=e.target.closest('button');if(!b)return;const v=RHOV;if(b.dataset.hface!=null){rpick(v);return}rhov(null);/* 목록을 다른 레포로 좁혀 두었으면 전체로 돌려 고른 대화가 보이게 함 */if(b.dataset.hid){const c=S.items.find(x=>x.id===b.dataset.hid);post('select',{id:b.dataset.hid,all:!!c&&!inScope(c)})}else if(b.dataset.hmore!=null){post('scopeTo',{v});if(win.classList.contains('shut'))post('toggle')}};
 function railFaces(d){Object.assign(RART,d.art);RNAMES=d.names;if(RPICK!==null){$('rpick').dataset.r='';$('rpick').innerHTML='';drawRpick();rpickFocus()}}
 $('rrl').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.radd!=null){post('cmd',{c:'addRepo'});return}
- const v=b.dataset.rall!=null?null:b.dataset.r;if(v&&S.scope===v&&!win.classList.contains('shut')){rpick(RPICK===v?null:v);return}
+ const v=b.dataset.rall!=null?null:b.dataset.r;RHMUTE=v;if(v&&S.scope===v&&!win.classList.contains('shut')){rpick(RPICK===v?null:v);return}
  rpick(null);post('scopeTo',v===null?{}:{v});if(win.classList.contains('shut'))post('toggle')};
 $('rrl').oncontextmenu=e=>{const b=e.target.closest('[data-r]');if(!b||!b.dataset.r)return;e.preventDefault();rpick(b.dataset.r)};
 $('rpick').onclick=e=>{const b=e.target.closest('[data-face]');if(!b)return;const r=RPICK;rpick(null);post('repoFace',{r,f:b.dataset.face})};
@@ -167,6 +207,6 @@ $('rpick').onkeydown=e=>{const d={ArrowLeft:-1,ArrowRight:1,ArrowUp:-6,ArrowDown
 document.addEventListener('mousedown',e=>{if(RPICK!==null&&!e.target.closest('#rpick,#rrl,.sign'))rpick(null)});
 /* 찾기, 설정처럼 다른 창이 커서를 가져가면 닫음 */
 document.addEventListener('focusin',e=>{if(RPICK!==null&&!e.target.closest('#rpick,#rrl,.sign'))rpick(null)});
-window.addEventListener('blur',()=>rpick(null));
+window.addEventListener('blur',()=>rpick(null));document.addEventListener('keydown',()=>{if(RHOV!==null)rhov(null)});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&RPICK!==null){e.preventDefault();e.stopPropagation();const r=RPICK;rpick(null);const b=[...document.querySelectorAll('#rrl [data-r]')].find(x=>x.dataset.r===r);if(b)b.focus()}},true);
 """#

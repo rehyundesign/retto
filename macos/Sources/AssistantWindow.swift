@@ -1434,6 +1434,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
             guard let self, !self.completion.isVisible else { return false }
             // 확인 창에 먼저 답해야 함.
             guard !self.isAsking else { return true }
+            if self.sendFirstQueued() { return true }
             let cmdMode = AssistantPrefs.get("sendKey") == "cmd"
             // 답하는 중 바로 보내기(줄 서지 않고 답을 멈춘 뒤 보냄): 엔터로 보내는 설정은 ⌘엔터, ⌘엔터로 보내는 설정은 ⌘⇧엔터.
             if self.currentRun != nil, !cmdMode || NSApp.currentEvent?.modifierFlags.contains(.shift) == true {
@@ -1695,7 +1696,9 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
             if let id = message["id"] as? String, let target = conversations.first(where: { $0.id == id }) {
                 // ⌘K, ⌘⇧U 로 다른 레포 대화를 열면 전체 보기로 돌아감.
                 if message["all"] as? Bool == true, let scope = listScope {
-                    let names = store.worktrees(target).map(\.lastPathComponent)
+                    // 작업 폴더가 없으면 고른 레포 이름(목록의 레포 묶음과 같은 기준).
+                    var names = store.worktrees(target).map(\.lastPathComponent)
+                    if names.isEmpty, let path = target.repoPath { names = [repoTitle(path)] }
                     if scope.isEmpty ? !names.isEmpty : !names.contains(scope) { scopeAll() }
                 }
                 if target.id != current?.id { select(target) } else { closeSettings() }
@@ -1780,6 +1783,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
             case "sendNow":
                 // 대화 화면에서 누른 ⌘엔터: 입력칸 글을 보냄. 답하는 중이면 멈추고 바로.
                 guard !isAsking, !completion.isVisible, !tasksOpen else { return }
+                if sendFirstQueued() { return }
                 let cmdMode = AssistantPrefs.get("sendKey") == "cmd"
                 if currentRun != nil, !cmdMode || message["shift"] as? Bool == true { sendNow() } else { send() }
             case "newIn":
@@ -4623,9 +4627,21 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         return queue.remove(at: mine[order])
     }
 
+    /// 입력칸이 비어 있을 때 ⌘엔터: 대기 중인 말의 맨 위 하나를 "지금 보내기". 누를 때마다 하나씩. 보낼 것이 없으면 false.
+    private func sendFirstQueued() -> Bool {
+        guard let current, pending.isEmpty, input.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              !panelIndices(current.id).isEmpty else { return false }
+        // 키를 누르고 있어서 되풀이된 것이면 보내지 않음(대기 중인 말이 한꺼번에 나가지 않게).
+        if let event = NSApp.currentEvent, event.type == .keyDown, event.isARepeat { return true }
+        queueNow(0)
+        return true
+    }
+
     private func queueNow(_ order: Int) {
         guard let current, var item = takeQueued(order) else { return }
-        if let run = runs[current.id], inject(item.text, items: item.items, conversation: current, run: run) { updateChrome(); return }
+        // "/스킬" 은 답 중간에 끼워 넣으면 스킬로 돌지 않음. 지금 답을 멈추고 새 말로 보냄.
+        let command = current.engine == .claude && assistantIsCommand(item.text)
+        if !command, let run = runs[current.id], inject(item.text, items: item.items, conversation: current, run: run) { updateChrome(); return }
         // 앞 답을 멈추고 보낼 때는 대기 판 대신 대화에 바로 보임.
         item.now = runs[current.id] != nil
         if item.now { addNow(item) } else { queue.insert(item, at: 0) }
@@ -7515,6 +7531,33 @@ extension AssistantWindow {
         pushList()
         runs[first.id] = AssistantActiveRun(); pushList()
         see("답하는 중이면 고리", "\(tile).classList.contains('run')&&getComputedStyle(\(tile),':before').animationName", "rkspin")
+        // 동물에 올리면 레포 이름과 브랜치별 대화 묶음. 누르면 그 대화로 감.
+        let hoverTile = "(\(tile).dispatchEvent(new MouseEvent('mouseover',{bubbles:true})),1)"
+        _ = js(hoverTile); wait(0.6)
+        check("누른 직후에는 카드가 안 뜸", js("document.getElementById('rhov').hidden") == "true")
+        _ = js("(document.body.dispatchEvent(new MouseEvent('mouseover',{bubbles:true})),1)"); _ = js(hoverTile)
+        see("올리면 레포 이름과 브랜치 묶음", "(()=>{const h=document.getElementById('rhov');return !h.hidden&&h.querySelector('h2').textContent==='app'&&h.querySelectorAll('.rhg .rhr').length>0&&!!h.querySelector('.rhb')})()", "true")
+        _ = js("(document.querySelector('#rhov [data-hid=\"\(first.id)\"]').click(),1)"); wait(3, until: { self.current?.id == first.id })
+        check("묶음에서 대화 열기", current?.id == first.id && js("document.getElementById('rhov').hidden") == "true")
+        // 목록을 다른 레포로 좁혀 둔 채 카드에서 고르면 전체로 돌아가 그 대화가 보임.
+        showEmpty(); applyScope(""); wait(0.3)
+        _ = js("(document.body.dispatchEvent(new MouseEvent('mouseover',{bubbles:true})),1)"); _ = js(hoverTile)
+        see("좁힌 채로도 카드", "!document.getElementById('rhov').hidden", "true")
+        _ = js("(document.querySelector('#rhov [data-hid=\"\(first.id)\"]').click(),1)"); wait(3, until: { self.current?.id == first.id })
+        check("다른 레포 대화를 고르면 전체로", current?.id == first.id && listScope == nil)
+        // 레포만 고르고 작업 폴더가 아직 없는 대화도 같음. 같은 레포로 좁혀 두었으면 그대로.
+        if let index = conversations.firstIndex(where: { $0.id != first.id && store.worktrees($0).isEmpty }) {
+            let bare = conversations[index]
+            for (scope, after) in [("", nil), ("app", "app")] as [(String, String?)] {
+                showEmpty(); applyScope(scope)
+                guard let at = conversations.firstIndex(where: { $0.id == bare.id }) else { check("작업 폴더 없는 대화가 남아 있음", false); break }
+                conversations[at].repoPath = "/없는폴더/app"
+                receive(["a": "select", "id": bare.id, "all": true])
+                check("작업 폴더 없는 대화를 고르면 범위 \(scope)", current?.id == bare.id && listScope == after)
+            }
+            if let at = conversations.firstIndex(where: { $0.id == bare.id }) { conversations[at] = bare }
+            applyScope(nil); select(first)
+        } else { check("작업 폴더 없는 대화가 있음", false) }
         runs[first.id] = nil; pushList()
         see("끝나면 멈춤", "\(tile).classList.contains('run')", "false")
         _ = js("(document.querySelector('#rrl [data-rall]').click(),1)"); wait(3, until: { self.listScope == nil })
@@ -7653,6 +7696,15 @@ extension AssistantWindow {
         send()
         check("쓰던 말은 답이 아님", asking.permissions.count == 1 && queue.count == 1)
         queue.removeAll()
+        // 빈 입력칸에서 ⌘엔터: 대기 중인 말의 맨 위 하나만. 쓰던 글이 있으면 대기 중인 말은 그대로.
+        input.string = ""
+        check("보낼 것이 없으면 ⌘Enter 그대로", !sendFirstQueued())
+        queue = ["첫째", "둘째"].map { QueuedSend(conversationId: first.id, text: $0, items: []) }
+        input.string = "쓰던 글"
+        check("쓰던 글이 있으면 대기 중인 말은 그대로", !sendFirstQueued() && queue.count == 2)
+        input.string = " \n"
+        check("빈 입력칸 ⌘Enter 는 맨 위부터", input.onCommandReturn?() == true && queue.filter(\.now).map(\.text) == ["첫째"] && queue.filter { !$0.now }.map(\.text) == ["둘째"])
+        queue.removeAll(); asking.stoppedByUser = false; asking.keepQueue = false
         input.string = "파랑"; asking.answersHere = true; sendNow()
         check("지금 보내기도 답", asking.permissions.isEmpty && store.entries(first).last?.text == "색? 내 답: 파랑")
         asking.permissions = [("p1", "Write", #"{"questions":[{"question":"색?","options":[]}]}"#, "")]

@@ -712,6 +712,7 @@ a.flink{color:inherit;text-decoration:underline;text-decoration-color:#B9A27C;te
   <div class="base"><button class="ico toy clay" style="--c:#FBE9C4" id="set" aria-label="설정" title="설정"><svg class="i" viewBox="0 0 24 24"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg></button><button class="ico toy clay seek" style="--c:#FBE9C4" id="sk" aria-label="대화 찾기" title="대화 찾기" aria-expanded="false"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M15.700 15.700L20 20"/></svg></button><div class="lft"><button id="help" aria-label="단축키와 도움말" title="단축키와 도움말"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.500 9.300a2.600 2.600 0 1 1 3.600 2.500c-.7.300-1.100.8-1.100 1.600M12 16.700v.1"/></svg></button><button id="use" aria-label="사용량" title="사용량"><svg viewBox="0 0 24 24"><path d="M4 17a9 9 0 1 1 16 0M12 14l4-5"/></svg></button></div></div>
  </div><div class="sgrip" id="sgrip" role="separator" aria-label="목록 폭" aria-orientation="vertical" tabindex="0"></div></aside>
  <div class="rpick" id="rpick" role="dialog" aria-label="레포 동물 고르기" hidden></div>
+ <div class="rhov" id="rhov" role="group" aria-label="레포의 브랜치와 대화" hidden></div>
  <div class="pal" id="pal" role="dialog" aria-label="대화와 명령 찾기" hidden><input id="palq" placeholder="대화 제목, 대화 글, 명령 찾기" aria-label="찾기"><div id="pall"></div></div>
  <section class="main">
   
@@ -819,7 +820,7 @@ function need(){const v=S.items.filter(needs).map(c=>c.id);if(!v.length)return;c
 // ⌘K 대화와 명령 찾기
 let palAt=0,palIt=[],palRes={q:'',items:[]},palT=0,PM='';
 /* mode 'file': 파일 빨리 열기. 목록은 앱이 보낸 작업 폴더(없으면 내 레포) 파일 */
-function pal(open,mode){$('pal').hidden=!open;if(open){PM=mode||'';$('palq').value='';$('palq').placeholder=PM==='file'?'파일 이름으로 찾기':PM==='sym'?'이 파일의 함수, 클래스, 제목 찾기':'대화 제목, 대화 글, 명령 찾기';$('pal').setAttribute('aria-label',PM==='file'?'파일 빨리 열기':PM==='sym'?'기호로 가기':'대화와 명령 찾기');palAt=0;if(PM==='file'){if(FILEL.k!==pk()||Date.now()-FILEL.at>20000){FILEL={k:pk(),items:null,at:Date.now()};post('files')}}else palRes={q:'',items:S.items.map(c=>({id:c.id,t:c.t}))};drawPal();$('palq').focus()}}
+function pal(open,mode){if(open)rhov(null);$('pal').hidden=!open;if(open){PM=mode||'';$('palq').value='';$('palq').placeholder=PM==='file'?'파일 이름으로 찾기':PM==='sym'?'이 파일의 함수, 클래스, 제목 찾기':'대화 제목, 대화 글, 명령 찾기';$('pal').setAttribute('aria-label',PM==='file'?'파일 빨리 열기':PM==='sym'?'기호로 가기':'대화와 명령 찾기');palAt=0;if(PM==='file'){if(FILEL.k!==pk()||Date.now()-FILEL.at>20000){FILEL={k:pk(),items:null,at:Date.now()};post('files')}}else palRes={q:'',items:S.items.map(c=>({id:c.id,t:c.t}))};drawPal();$('palq').focus()}}
 /* 주소처럼 쓴 글이면 완전한 주소로 */
 function webAddr(t){t=t.trim();if(!t||/\s/.test(t))return '';if(/^https?:\/\/[^/]+/i.test(t))return t;if(/^(localhost|\d+\.\d+\.\d+\.\d+)(:\d+)?(\/|$)/i.test(t))return 'http://'+t;return /^[a-z0-9-]+(\.[a-z0-9-]+)*\.(com|net|org|io|dev|app|kr|co|ai|me|page|site)(:\d+)?(\/|$)/i.test(t)?'https://'+t:''}
 function fuzzy(items,q){q=q.toLowerCase();const out=[];for(const it of items){const r=it[1].toLowerCase(),b=r.slice(r.lastIndexOf('/')+1);let s;if(!q)s=3;else if(b.startsWith(q))s=0;else if(b.includes(q))s=1;else if(r.includes(q))s=2;else{let j=0;for(const ch of r){if(ch===q[j])j++;if(j===q.length)break}if(j<q.length)continue;s=3}out.push([s,r.length,it]);if(!q&&out.length>=60)break}return out.sort((a,b)=>a[0]-b[0]||a[1]-b[1]).slice(0,60).map(x=>x[2])}
@@ -1298,7 +1299,7 @@ const tipEl=document.createElement('div');tipEl.className='tip';tipEl.setAttribu
 let tipFor=null,tipTimer=0;
 function tipText(b){return b.title||b.dataset.tip||b.getAttribute('aria-label')||''}
 function tipHide(){clearTimeout(tipTimer);tipTimer=0;tipEl.hidden=true;if(tipFor&&tipFor.dataset.tip&&!tipFor.title)tipFor.title=tipFor.dataset.tip;tipFor=null}
-document.addEventListener('mouseover',e=>{const b=e.target.closest&&e.target.closest('button,[role=button],a.ico,[data-tip],[title]');if(b===tipFor)return;tipHide();if(!b||b.closest('.tip'))return;
+document.addEventListener('mouseover',e=>{const b=e.target.closest&&e.target.closest('button,[role=button],a.ico,[data-tip],[title]');if(b===tipFor)return;tipHide();if(!b||b.closest('.tip')||b.matches('#rrl [data-r]'))return;
  const shown=[...b.childNodes].some(n=>n.nodeType===3&&n.textContent.trim())||[...b.children].some(c=>c.tagName!=='svg'&&c.tagName!=='I'&&!c.classList.contains('stx')&&c.textContent.trim()&&getComputedStyle(c).visibility!=='hidden'&&getComputedStyle(c).display!=='none');
  const t=tipText(b);if(!t||(shown&&!b.matches('[data-tip],[title]')))return;if(shown&&t===b.textContent.trim())return;
  if(b.title){b.dataset.tip=b.title;b.removeAttribute('title')}tipFor=b;tipTimer=setTimeout(()=>{if(tipFor!==b||!document.contains(b))return;tipEl.textContent=t;tipEl.hidden=false;const r=b.getBoundingClientRect(),w=tipEl.offsetWidth,h=tipEl.offsetHeight;let x=Math.max(6,Math.min(innerWidth-w-6,r.left+r.width/2-w/2)),y=r.bottom+8,wh=$('whole')?$('whole').getBoundingClientRect():null;if(y+h>innerHeight-6||(wh&&webTold!=='-'&&y+h>wh.top&&y<wh.bottom&&x+w>wh.left&&x<wh.right))y=r.top-h-8;tipEl.style.left=x+'px';tipEl.style.top=y+'px'},450)},true);
@@ -1376,7 +1377,7 @@ async function key({n,typing,web}){if(!$('dlg').hidden)return;
  if(n==='save'){if(q.on&&canEdit(q.on))save(q.on,false);return}
  if(n==='findNext'){if($('fbar'))fbGo(1);else{post('focusPage');findBar(true)}}}
 // ⌘Enter: 대화 화면을 누른 뒤에도 입력칸 글을 바로 보냄(답하는 중이면 멈추고 바로). 옆 보기 편집기와 확인 창은 뺌.
-document.addEventListener('keydown',e=>{if(e.key!=='Enter'||!e.metaKey||e.altKey||e.ctrlKey||e.defaultPrevented||e.isComposing)return;if(!$('dlg').hidden||!$('setp').hidden||R.tasksOpen())return;const a=document.activeElement;if(a&&a.closest&&a.closest('#pane,.nmin,textarea,input'))return;e.preventDefault();post('cmd',{c:'sendNow',shift:e.shiftKey})});
+document.addEventListener('keydown',e=>{if(e.key!=='Enter'||!e.metaKey||e.altKey||e.ctrlKey||e.defaultPrevented||e.isComposing)return;if(!$('dlg').hidden||!$('setp').hidden||R.tasksOpen())return;const a=document.activeElement;if(a&&a.closest&&a.closest('#pane,.nmin,textarea,input'))return;e.preventDefault();if(!e.repeat)post('cmd',{c:'sendNow',shift:e.shiftKey})});
 // Esc: 다른 곳(창, 막대, 입력칸 목록, 이름 바꾸기, 설정)에서 쓰지 않았으면 대화 창을 닫음.
 document.addEventListener('keydown',e=>{if(e.key!=='Escape'||e.defaultPrevented||e.isComposing||e.keyCode===229)return;
  if(!$('dlg').hidden||!$('setp').hidden||!$('pal').hidden||$('fbar')||renaming||R.tasksOpen())return;
