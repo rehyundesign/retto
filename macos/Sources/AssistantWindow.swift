@@ -1169,8 +1169,10 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
             }
         }
         installEditMenuIfNeeded()
+        followLastUsedScreen()
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
+        window.orderFrontRegardless()
         // 설정이 열려 있으면 숨은 입력칸에 글이 들어가지 않게 입력칸에 포커스를 주지 않음.
         if !settingsOpen && !tasksOpen { window.makeFirstResponder(input) }
         loadContext()
@@ -1179,6 +1181,39 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
         timeTimer?.invalidate()
         watchKakaoNews()
         timeTimer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in self?.refreshTimeOfDay() }
+    }
+
+    /// 대화 창은 늘 레토나 메뉴를 눌러서 엶. 누른(마우스가 있는) 모니터의 지금 보는 데스크탑에서 엶. 떠나는 모니터의 자리는 적어 뒀다가 다시 씀.
+    /// 자동 저장은 마지막 자리 하나만 기억해, 다른 모니터에서 레토를 눌러도 늘 그 자리에 떴음(2026-12-29).
+    private func followLastUsedScreen() {
+        // 자체 시험과 미리보기 창은 화면 밖 자리를 지켜야 해서 옮기지 않음.
+        guard !CommandLine.arguments.dropFirst().contains(where: { $0.hasPrefix("--") }),
+              !window.styleMask.contains(.fullScreen) else { return }
+        // 여는 동안만 켬. 계속 켜 두면 확인 창이 뜰 때도 창이 데스크탑을 옮겨 다님.
+        window.collectionBehavior.insert(.moveToActiveSpace)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+            self?.window.collectionBehavior.remove(.moveToActiveSpace)
+        }
+        let mouse = NSEvent.mouseLocation
+        guard let target = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) else { return }
+        // 숨긴 창은 window.screen 이 비어 있을 수 있어 가장 많이 겹친 화면을 직접 찾음.
+        func overlap(_ screen: NSScreen) -> CGFloat {
+            let shared = screen.frame.intersection(window.frame)
+            return shared.isNull ? 0 : shared.width * shared.height
+        }
+        let current = NSScreen.screens.max { overlap($0) < overlap($1) }.flatMap { overlap($0) > 0 ? $0 : nil }
+        guard current != target else { return }
+        func key(_ screen: NSScreen) -> String? {
+            guard let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber,
+                  let id = CGDisplayCreateUUIDFromDisplayID(number.uint32Value)?.takeRetainedValue() else { return nil }
+            return CFUUIDCreateString(nil, id) as String
+        }
+        let store = UserDefaults.standard, name = "RettoAssistantWindow.byScreen"
+        var frames = store.dictionary(forKey: name) as? [String: String] ?? [:]
+        if let current, let id = key(current) { frames[id] = NSStringFromRect(window.frame) }
+        store.set(frames, forKey: name)
+        let saved = key(target).flatMap { frames[$0] }.map(NSRectFromString)
+        window.setFrame(chatFrame(window.frame, from: current?.visibleFrame, to: target.visibleFrame, saved: saved), display: false)
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
@@ -3451,6 +3486,20 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
     /// 안 보이는 동안에는 작업 상태를 받지 않아도 됨. 열 때 한 번 받음.
     var isShown: Bool { window.isVisible }
 
+    /// 작업 중인 일을 한 줄로 요약해 받음. 연결 설정의 Claude 계정이나 API 키를 그대로 씀.
+    func summarizeTask(_ prompt: String, done: @escaping (String?) -> Void) {
+        let usesKey = AssistantSettings.auth(.claude) == .apiKey
+        guard let claude = assistantExecutable("claude", searchPath: searchPath) else { DispatchQueue.main.async { done(nil) }; return }
+        DispatchQueue.global(qos: .utility).async {
+            // 키체인이 허락 창을 띄워도 화면이 멈추지 않게 뒤에서 읽음.
+            let key = usesKey ? AssistantKeychain.read(.claude) : nil
+            guard !usesKey || key != nil else { DispatchQueue.main.async { done(nil) }; return }
+            let environment = assistantEnvironment(base: ProcessInfo.processInfo.environment, engine: .claude, apiKey: key)
+            let line = assistantRunTaskLine(executable: claude, environment: environment, prompt: prompt)
+            DispatchQueue.main.async { done(line) }
+        }
+    }
+
     func updateTasks(_ next: [AssistantTask]) {
         guard next != tasks else { return }
         tasks = next
@@ -4156,6 +4205,7 @@ final class AssistantWindow: NSObject, NSMenuItemValidation, NSWindowDelegate, N
                 code?.enumerateMatches(in: entry.text, range: NSRange(location: 0, length: text.length)) { match, _, _ in
                     if let range = match?.range(at: 1) { tokens.insert(text.substring(with: range)) }
                 }
+                if entry.role == .assistant { tokens.formUnion(assistantLinkTokens(entry.text)) }
             case .tool:
                 if let colon = entry.text.firstIndex(of: ":") {
                     entry.text[entry.text.index(after: colon)...].split(separator: ",").forEach { tokens.insert($0.trimmingCharacters(in: .whitespaces)) }
@@ -6352,6 +6402,12 @@ func renderAssistantPreview(to path: String) -> Int32 {
         entries.append(AssistantEntry(at: now - 30, role: .user, text: "다음엔 product-manager 레포 회의록도 같이 봐 줘", engine: .claude))
         entries.append(AssistantEntry(at: now - 28, role: .tool, text: "명령 실행: gh repo view rehyundesign/product-manager", engine: .claude, toolId: "t3"))
     }
+    // --md <파일>: 마지막 답을 그 파일의 글로 바꿈(표, 인용처럼 답 서식을 볼 때).
+    if let index = CommandLine.arguments.firstIndex(of: "--md"), index + 1 < CommandLine.arguments.count,
+       let text = try? String(contentsOfFile: CommandLine.arguments[index + 1], encoding: .utf8) {
+        entries.append(AssistantEntry(at: now - 20, role: .user, text: "둘을 비교해 줘", engine: .claude))
+        entries.append(AssistantEntry(at: now - 10, role: .assistant, text: text, engine: .claude))
+    }
     for entry in entries { store.append(entry, to: conversation) }
     conversation.confirmedModel = "claude-opus-5-6"
     store.save(conversation)
@@ -6946,6 +7002,7 @@ extension AssistantWindow {
         window.setContentSize(NSSize(width: 1280, height: 760))
         window.orderFront(nil)
         wait(15, until: { pageReady }); wait(0.3)
+        for (name, code, value) in assistantMarkdownChecks { see("답 서식: " + name, code, value, 0.5) }
         func finish() -> String {
             wait(15, until: { runs.isEmpty }); wait(0.3)
             return (try? String(contentsOf: seen, encoding: .utf8)) ?? ""
@@ -7577,6 +7634,8 @@ extension AssistantWindow {
         see("좁은 창에서 겹쳐 보임", "document.getElementById('pgrid').classList.contains('over')+','+R.where().shown.join()", "true,pmain,pside")
         _ = js("(document.getElementById('pmain').dispatchEvent(new MouseEvent('mousedown',{bubbles:true})),1)")
         see("문서를 누르면 도구가 닫힘", "R.where().shown.join()", "pmain")
+        // 목록을 접는 움직임이 끝난 뒤에 잼. 맥이 바쁘면 움직임이 늦어 중간 폭을 재던 것(2026-12-28).
+        wait(3, until: { abs(self.dock.frame.minX - self.dockLeading.constant) < 1 })
         let edges = [modeButton, modelButton, sendButton].map { $0.convert($0.bounds, to: card) }
         check("좁은 창에서 입력칸이 안 잘림", edges.allSatisfy { $0.minX >= 0 && $0.maxX <= card.bounds.width } && card.frame.minX >= 0)
         window.orderOut(nil)

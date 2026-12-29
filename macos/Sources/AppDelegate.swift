@@ -72,6 +72,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var liveStatusApplyScheduled = false
     private var taskPushScheduled = false
     private var taskReaders: [String: TranscriptReader] = [:]
+    private lazy var taskLines: AssistantTaskLines = {
+        let lines = AssistantTaskLines()
+        lines.onChange = { [weak self] in self?.scheduleAssistantTasks() }
+        lines.summarize = { [weak self] prompt, done in
+            guard let window = self?.assistantWindow else { return done(nil) }
+            window.summarizeTask(prompt, done: done)
+        }
+        return lines
+    }()
     private let claudeNativeStatusReader = ClaudeNativeStatusReader()
     private let orcaCodexOriginReader = OrcaCodexOriginReader()
     private let orcaChatStatusReader = OrcaChatStatusReader()
@@ -615,7 +624,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             readers[path] = made
             return (made, path)
         }
+        taskLines.retain(Set(sessions.compactMap(\.transcriptPath)))
         assistantWindow.updateTasks(assistantTasks(sessions, state: effectiveState, needsAttention: needsAttention, message: { payload in
+            // 작업 중이면 지금 하는 일, 답 필요면 묻는 것. 아직 모르면 아래의 마지막 말.
+            let kind = assistantTaskKind(state: effectiveState(payload), source: payload.source, needsAttention: needsAttention(payload))
+            if let line = taskLines.line(path: payload.transcriptPath, kind: kind, summarizes: payload.sourceLabel == "Claude") { return line }
             if let text = payload.lastAssistantMessage, !text.isEmpty { return text }
             // 훅 없이 찾은 Codex 작업은 마지막 말이 비어 있어 기록에서 읽음.
             return reader(payload).flatMap { $0.latestAssistantText(at: $1) }

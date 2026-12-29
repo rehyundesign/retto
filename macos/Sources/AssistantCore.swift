@@ -2674,6 +2674,7 @@ func runAssistantSelfTest() -> Int32 {
     let skillOK = catalog == [AssistantSkill(name: "luxia-writing", summary: "문체 검사"), AssistantSkill(name: "retro", summary: "회고")]
         && assistantSkillCatalog(engine: .codex, home: skillHome).isEmpty
         && assistantSkillsSelfTest()
+        && assistantMarkdownSelfTest()
         && assistantFilterSkills(catalog, query: "문체").map(\.name) == ["luxia-writing"]
         && assistantFilterSkills(catalog, query: "re").map(\.name) == ["retro"]
 
